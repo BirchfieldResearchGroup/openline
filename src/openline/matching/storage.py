@@ -59,6 +59,10 @@ def read(voltage: Voltage, directory: Path = DIRECTORY) -> Catalog | None:
     path = directory / f"{int(volts)}.npz"
     if not path.is_file():
         return None
+    try:
+        import lzma  # noqa: F401  # reading the tables needs it; some Pythons are built without
+    except ImportError:
+        return None
     with np.load(path, allow_pickle=False) as archive:
         meta = json.loads(str(archive["metadata"].item()))
         if (meta.get("source"), meta.get("volts")) != (fingerprint(), volts):

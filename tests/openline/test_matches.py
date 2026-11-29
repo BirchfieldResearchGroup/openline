@@ -3,6 +3,8 @@
 import cmath
 import json
 import math
+import sys
+import zipfile
 from collections.abc import Iterable, Iterator
 from dataclasses import replace
 from functools import partial
@@ -706,3 +708,15 @@ def test_a_table_other_code_wrote_requests_a_rebuild(tmp_path: Path) -> None:
     meta = dict(source="other code", volts=69000)
     np.savez(tmp_path / "69000.npz", metadata=json.dumps(meta), z=[1j], y=[1j])
     assert storage.read(kv(69), tmp_path) is None
+
+
+def test_a_python_without_lzma_builds_its_own_tables(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    restrict_structures(monkeypatch, (BURIOLESTES,))
+    monkeypatch.setattr(_candidates, "_phase_conductors", lambda: GIVEN)
+    storage.write(tmp_path, kv(138))
+    assert storage.read(kv(138), tmp_path) is not None
+    monkeypatch.setitem(sys.modules, "lzma", None)  # as in a Python built without it
+    monkeypatch.setattr(zipfile, "lzma", None)
+    assert storage.read(kv(138), tmp_path) is None
