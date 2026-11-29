@@ -14,5 +14,5 @@ year = 2021
 url = "https://standards.iteh.ai/catalog/standards/astm/8e8172de-138c-4f21-ad24-19be07a21b42/astm-b399-b399m-04-2021"
 sha256 = "571b95fda3e0dbeb27fe90e59ade734132ddc5ab9bc09bbd6d4d054871704945"
 retrieved = 2026-10-26
-cited_by = ["openline.types.conductors.astm", "openline.mechanical"]
+cited_by = ["openline.conductors.astm", "openline.mechanical"]
 pending = ["Table 3, the native SI designs, outside this preview."]

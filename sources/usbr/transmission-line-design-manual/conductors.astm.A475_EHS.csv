@@ -1,0 +1,4 @@
+locator,design,code_word,designation,wires.count,reported.diameter[in],reported.area[in²],reported.strength[lbf],reported.mass[lb/ft]
+"p. 469, table C-4, row 3/8 inch extra high strength",IN_3_8,,,7,0.360,0.0792,15400,0.27300
+"p. 469, table C-4, row 7/16 inch extra high strength",IN_7_16,,,7,0.435,0.1156,20800,0.39900
+"p. 469, table C-4, row 1/2 inch extra high strength",IN_1_2,,,7,0.495,0.1497,26900,0.51700

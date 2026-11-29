@@ -19,11 +19,11 @@ group sets: a figure grows with its passes, not its points, and keeps its metals
 import math
 from collections.abc import Iterator
 
-from openline.types import Missing
-from openline.types.conductors import Conductor
-from openline.types.conductors.strands import Band, Hand, HelicalBand, Helix, Layer, Ring, Strand
-from openline.types.materials import Metal
-from openline.types.units import mm, symbol
+from openline.conductors import Conductor
+from openline.conductors.strands import Band, Hand, HelicalBand, Helix, Layer, Ring, Strand
+from openline.materials import Metal
+from openline.records import Missing
+from openline.units import mm
 
 from . import metals, svg
 from .section import wire
@@ -291,7 +291,7 @@ def cutback(record: Conductor, title: str, *, interactive: bool, occurrence: str
                 f'--ol-shine:url(#{prefix}-{index}-shine)"{control}>{heading}{"".join(uses)}</g>'
             )
     half = DIAMETER / 2
-    diameter = f"Ø {record.diameter.to(mm):.4g} {symbol(mm)}"
+    diameter = f"Ø {record.diameter.to(mm):.4g} {mm.symbol}"
     body = f"<defs>{''.join(defs)}</defs>{''.join(groups)}" + svg.dimension(
         XY(0, -half), XY(0, half), diameter, -14
     )

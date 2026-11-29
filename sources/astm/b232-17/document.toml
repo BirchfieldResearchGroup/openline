@@ -1,5 +1,5 @@
 # Table 6's standard increments due to stranding, for mass and resistance, and rating factors,
-# by stranding: the strandings of openline.types.conductors.astm.B232. A construction table 6
+# by stranding: the strandings of openline.conductors.astm.B232. A construction table 6
 # does not list is agreed between manufacturer and purchaser (explanatory note 1), and openline
 # gives it no increment. Clause 12.2: the coated-steel core counts in resistance, as it does in
 # openline.electrical.
@@ -21,4 +21,4 @@ year = 2017
 url = "https://doi.org/10.1520/B0232_B0232M-17"
 sha256 = "94c849e76d8c4af8e09d1dbea27a2d43d41e1b717da2c8ebaf113e5d2cca3be5"
 retrieved = 2026-10-24
-cited_by = ["openline.types.conductors.astm", "openline.electrical"]
+cited_by = ["openline.conductors.astm", "openline.electrical"]

@@ -1,0 +1,25 @@
+# 6.1: "Unless otherwise specified, strand shall have a left lay." 6.3: a 7-wire strand is a
+# center wire with a 6-wire layer, its "uniform pitch of not more than 16×the specified nominal
+# diameter of the strand"; openline lays it at that limit, an educated guess, in
+# openline.conductors.astm.
+# 8.1 and table 1, p. 28: each strand's nominal diameter, number of wires, nominal diameter of
+# coated wires, approximate weight and minimum breaking strength by grade. Entered: the 3/8,
+# 7/16 and 1/2 in 7-wire strands of High-Strength and Extra High-Strength grade. The table's
+# weights are about 1.6% above openline's mass for these strands, laid at the 6.3 limit with
+# coated core wire's density.
+# The standard gives no resistivity, density, modulus or expansion: openline.materials
+# takes coated core wire's for both grades, an educated guess.
+# The copy is the edition incorporated by reference in 7 CFR 1755.370(b).
+
+title = "Standard Specification for Zinc-Coated Steel Wire Strand"
+publisher = "ASTM International"
+designation = "ASTM A 475-78 (Reapproved 1984)"
+year = 1984
+sha256 = "b386be2b7cba60f27cffca88c58d07e99eca1341366566a6de4ceed2f6b48900"
+retrieved = 2026-11-27
+cited_by = ["openline.conductors.astm", "openline.materials"]
+pending = [
+  "p. 28, table 1: the Utilities, Common and Siemens-Martin grades",
+  "p. 28, table 1: the strands of 3, 19 and 37 wires",
+  "p. 28, table 1: the 7-wire strands of 1/8 to 5/16 in and of 9/16 in and larger",
+]

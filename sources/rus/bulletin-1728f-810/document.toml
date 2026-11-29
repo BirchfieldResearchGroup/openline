@@ -2,10 +2,29 @@
 # specification include wood pole structures". Heights are below the pole tops: the line sets
 # the poles. Points are in the drawing's plane: along is 0. Shield wires are held in clamps.
 # Families by the index, p. 169-170: "Tangent H-Frame", "Tangent with Suspension Insulators".
-# "TS-1, TS-2" and "TS-1X, TS-2X" are drawn alike: a structure each, by its name.
+# Minmi covers TS-1 and TS-2; Jakapil covers TS-1X and TS-2X. Each pair shares its geometry.
+# Protoceratops and Torosaurus correspond to TH-1 and TH-1G on p. 83.
+# p. 10 (printed vi), tables 1 and 2, "Lengths of Insulator Strings": the tangent strings
+# TM-1A, TM-1B, TM-2A and TM-2B for 34.5, 46 and 69 kV, in openline.catalog.hardware.disc_string.
+# Drawing TM-1, p. 93, item 1: "Insulator, Suspen'n, 5-3/4x10-3/4 max."; its tangent assembly
+# spaces units 5-3/4 in apart. Drawing TM-2, p. 94, dimensions its tangent assembly the same:
+# 5-3/4 in from one unit to the next, and "10-3/4" Max." across. Drawings TS-1,1X,2,2X
+# (p. 64, item 17) and TH-1,1G (p. 83, item 12) take an "INSULATOR ASSEMBLY, TANGENT" of
+# "TM-__A": TM-1A or TM-2A. Each draws one conductor at each string.
 # TH-1,1G, p. 83: item 1 is a 5-5/8" x 7-3/8" x 22'-0" crossarm (#41, TCD-20).
 # Pole centers are 10'-6" apart. Pole lengths, sections and foundations are selected by the
 # line (note 4): a pole is given by its top.
+# TU-1, TU-1A and TU-1AA, p. 78, repeat the arrangements on p. 64 of Bulletin 1728F-811.
+# TSD-1,1X,2,2X, p. 69, "TANGENT DOUBLE CIRCUIT SUSPENSION (69 kV MAXIMUM)": three crossarms
+# A apart, the top one 9" below the pole top; A is 6'-0" for TSD-1 and TSD-2, 7'-0" for TSD-1X
+# and TSD-2X. Items 14 and 22 are 4-5/8" x 5-5/8" arms, 8'-0" at the top and bottom and
+# 10'-0" in the middle; TSD-2 and TSD-2X double each arm. Each arm holds a "TM-__A" string
+# each side of the pole, 3'-6" out on the 8'-0" arms and 4'-6" on the 10'-0" arm: a circuit
+# each side. The braces join each arm 60" apart and meet the pole 18" below it. No shield
+# wire is drawn. Gargoyleosaurus, Pinacosaurus, Euoplocephalus and Ankylosaurus correspond to
+# TSD-1, TSD-2, TSD-1X and TSD-2X.
+# Each sheet is rated for the bulletin's voltage classes, 34.5, 46 and 69 kV, up to the
+# maximum its title gives.
 
 title = "Electric Transmission Specifications and Drawings, 34.5 kV through 69 kV"
 publisher = "USDA Rural Utilities Service"
@@ -14,8 +33,13 @@ year = 1999
 url = "https://www.rd.usda.gov/sites/default/files/UEP_Bulletin_1728F-810.pdf"
 sha256 = "594bd64a0eab5fb05975a337de95eacaec282d8005e32ee2ac496db9bb77b06f"
 retrieved = 2026-10-22
-cited_by = ["openline.structures.frame", "openline.structures.pole"]
+cited_by = [
+  "openline.catalog.hardware.disc_string",
+  "openline.catalog.structures.frame",
+  "openline.catalog.structures.pole",
+]
 pending = [
+  "p. 10, tables 1 and 2: the angle strings TM-1C and TM-2C and the deadend strings TM-1D or 1E",
   "p. 49, drawing TP-34,46,69",
   "p. 52, drawing TP-34G,46G,69G",
   "p. 55, drawing TP-1,1A,2,2A",
@@ -29,13 +53,11 @@ pending = [
   "p. 63, drawing TPS-1",
   "p. 67, drawing TS-1L,1LX",
   "p. 68, drawing TS-9",
-  "p. 69, drawing TSD-1,1X,2,2X",
   "p. 70, drawing TSS-1,2",
   "p. 73, drawing TSS-1L",
   "p. 74, drawing TSS-9",
   "p. 75, drawing TSSD-1,1X,2,2X",
   "p. 76, drawing TSZ-1",
   "p. 77, drawing TSZ-2",
-  "p. 78, drawing TU-1,1A,1AA",
   "p. 92, drawing TH-9,9G",
 ]

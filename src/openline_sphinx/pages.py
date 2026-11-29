@@ -1,9 +1,9 @@
 """The documentation's generated pages, each tree the generator's alone and ignored by Git.
 
-``openline_catalog`` writes ``conductors/`` and ``structures/`` from the catalog's own modules:
-a page per module, a standard of conductors or a family of structures, holding its catalog table
-and titled by its class's name; a family of conductors lists its standards, and each tree's index
-its families. Each design has its specification page.
+``openline_catalog`` writes ``conductors/``, ``structures/`` and ``hardware/`` from the
+catalog's own modules: a page per module, a standard of conductors or a family of structures or
+hardware, holding its catalog table and titled by its family's name; a family of conductors
+lists its standards, and each tree's index its families. Each design has its specification page.
 
 ``openline_examples``, a folder of example scripts relative to the documentation source, writes
 ``examples/``: a page per script, titled and introduced by its docstring, and an index per group,
@@ -19,29 +19,24 @@ import json
 import os
 import re
 from collections import defaultdict
+from collections.abc import Callable
 from pathlib import Path
 
 from sphinx.application import Sphinx
 
-from openline import _designs
-from openline.types import Design
-from openline.types.conductors import Conductor
+from openline import catalog
+from openline.conductors import Conductor
+from openline.hardware import Yoke
+from openline.records import Design
 
 from .figures.section import wire
-from .presentation import presenter
+from .presentation import family_name, presenter
 from .presentation.conductors import caption, size, stranding
 
 
 def catalogs(collection: str) -> dict[str, tuple[type[Design], dict[str, Design]]]:
     """Each catalog module of a collection: its designs' class, and its designs by name."""
-    found = {}
-    for module in _designs.modules(collection):
-        listed = _designs.designs(module)
-        kinds = {type(design) for design in listed.values()}
-        if len(kinds) != 1:
-            raise ValueError(f"Catalog {module} must list designs of one class")
-        found[module] = (kinds.pop(), listed)
-    return found
+    return {table.key: (table.cls, dict(table.entries)) for table in catalog.groups(collection)}
 
 
 def slug(title: str) -> str:
@@ -60,8 +55,8 @@ def described(description: str, orphan: bool = False) -> str:
 
 def named(design: Design) -> tuple[str, list[str]]:
     """A design's title, and what tells it from others of that title: a conductor's family and
-    name, then its size where its name is not, its stranding and its standard; a structure's
-    title alone."""
+    name, then its size where its name is not, its stranding and its standard; any other
+    design's title alone."""
     if isinstance(design, Conductor):
         sized = [size(design.designation)] if design.code_words else []
         return caption(design), [*sized, stranding(design), design.standard]
@@ -69,8 +64,8 @@ def named(design: Design) -> tuple[str, list[str]]:
 
 
 def summary(design: Design) -> str:
-    """What a design is, beyond its title: a conductor's wires, as its figures name them, or a
-    structure's facts."""
+    """What a design is, beyond its title: a conductor's wires, as its figures name them, or
+    another design's facts."""
     if isinstance(design, Conductor):
         return "; ".join(f"{part.capitalize()}: {wire(strand)}" for part, strand in design.parts)
     return "; ".join(f"{label}: {value}" for label, value in presenter(design).sheet(design).facts)
@@ -105,21 +100,21 @@ def conductor_pages() -> dict[str, str]:
     """``index.md`` and ``<family>/index.md``, then each standard's table and its conductors,
     under it: families and standards by name."""
     families: dict[str, list[tuple[str, type[Conductor], dict[str, Design]]]] = defaultdict(list)
-    for module, (kind, listed) in catalogs("conductors").items():
-        assert issubclass(kind, Conductor)
-        families[kind.family].append((module, kind, listed))
+    for module, (cls, listed) in catalogs("conductors").items():
+        assert issubclass(cls, Conductor)
+        families[cls.family].append((module, cls, listed))
     pages: dict[str, str] = {}
     for family, standards in sorted(families.items()):
         folder = slug(family)
         entries = []
-        for module, kind, listed in sorted(standards, key=lambda given: given[1].standard):
-            page = slug(kind.standard)
+        for module, cls, listed in sorted(standards, key=lambda given: given[1].standard):
+            page = slug(cls.standard)
             entries.append(f"{page}/index")
             pages[f"{folder}/{page}/index.md"] = table(
-                kind.standard,
+                cls.standard,
                 module,
                 f"The {len(listed)} {family} conductors the OpenLine catalog lists to "
-                f"{kind.standard}, by area.",
+                f"{cls.standard}, by area.",
             )
             for name, value in listed.items():
                 pages[f"{folder}/{page}/{name.lower()}.md"] = specification(module, name, value)
@@ -129,23 +124,46 @@ def conductor_pages() -> dict[str, str]:
     return pages
 
 
-def structure_pages() -> dict[str, str]:
-    """``index.md``, then each family's table and each structure's page beside it."""
+def family_pages(
+    collection: str, listed: Callable[[type[Design]], tuple[str, str]]
+) -> dict[str, str]:
+    """``index.md``, then each family's table and each design's page beside it. ``listed``
+    gives, for a family's class, what its table's description calls its designs and what orders
+    them."""
     pages: dict[str, str] = {}
     folders = []
-    for module, (kind, listed) in catalogs("structures").items():
+    for module, (cls, designs) in catalogs(collection).items():
         folder = module.rpartition(".")[2]
         folders.append(f"{folder}/index")
+        listed_as, by = listed(cls)
         pages[f"{folder}/index.md"] = table(
-            kind.__name__,
+            family_name(cls),
             module,
-            f"The {len(listed)} structures of the {kind.__name__} family the OpenLine catalog "
-            "lists, by name.",
+            f"The {len(designs)} {listed_as} of the {family_name(cls)} family the OpenLine "
+            f"catalog lists, by {by}.",
         )
-        for name, value in listed.items():
+        for name, value in designs.items():
             pages[f"{folder}/{name.lower()}.md"] = specification(module, name, value)
-    pages["index.md"] = "# Structures\n\n" + toctree(folders)
+    pages["index.md"] = f"# {collection.capitalize()}\n\n" + toctree(folders)
     return pages
+
+
+def hardware_pages() -> dict[str, str]:
+    """The hardware tree (``family_pages``): insulator strings by voltage class, yokes by the
+    bundle they hold."""
+    return family_pages(
+        "hardware",
+        lambda cls: (
+            ("yokes", "the bundle they hold")
+            if issubclass(cls, Yoke)
+            else ("insulator strings", "voltage class")
+        ),
+    )
+
+
+def structure_pages() -> dict[str, str]:
+    """The structures tree (``family_pages``)."""
+    return family_pages("structures", lambda cls: ("structures", "voltage, then name"))
 
 
 def example_pages(scripts: Path, tree: Path) -> dict[str, str]:
@@ -168,7 +186,7 @@ def example_pages(scripts: Path, tree: Path) -> dict[str, str]:
         pages[f"{group}/index.md"] = (
             f"{heading}\n\n:::{{container}} examples\n"
             + "\n".join(lines)
-            + ":::\n\n"
+            + ":::\n\nUse `python -i script.py` to inspect the results of a downloaded example.\n\n"
             + toctree(names, hidden=True)
         )
     return pages
@@ -209,7 +227,11 @@ def generate(app: Sphinx) -> None:
     source = Path(app.srcdir)
     trees: dict[str, dict[str, str]] = {}
     if app.config.openline_catalog:
-        trees |= {"conductors": conductor_pages(), "structures": structure_pages()}
+        trees |= {
+            "conductors": conductor_pages(),
+            "structures": structure_pages(),
+            "hardware": hardware_pages(),
+        }
     if app.config.openline_examples:
         scripts = (source / app.config.openline_examples).resolve()
         trees["examples"] = example_pages(scripts, source / "examples")

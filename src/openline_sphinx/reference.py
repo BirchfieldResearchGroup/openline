@@ -3,18 +3,18 @@ every unit openline reads under the SI unit it measures in; and every standard t
 conductors to. What a table does not hold follows, or precedes, as the API documents it."""
 
 import re
-import typing
 from collections.abc import Callable, Iterator, Sequence
-from inspect import isclass, isfunction, signature
+from inspect import isclass
 from typing import Any, NamedTuple
 
 from docutils import nodes
 
-from openline import _designs
-from openline.types import Missing, materials, units
-from openline.types.conductors import ASTM, BS, CSA, IEC, Conductor
-from openline.types.materials import ByDiameter, Material, Metal
-from openline.types.units import (
+from openline import catalog, materials, units
+from openline.conductors import ASTM, BS, CSA, IEC, Conductor
+from openline.materials import ByDiameter, ByTemperature, Material, Metal
+from openline.records import Missing
+from openline.units import (
+    Conversion,
     OhmMeter,
     OhmMeterPerKelvin,
     Quantity,
@@ -23,7 +23,6 @@ from openline.types.units import (
     j_per_kg_k,
     kg_per_m3,
     mpa,
-    symbol,
 )
 
 from . import depends
@@ -50,6 +49,15 @@ def strengths(given: ByDiameter) -> str:
     return str(low) if low == high else f"{low}\u2013{high}"
 
 
+def permeability(given: float | ByTemperature) -> str:
+    """Format a relative permeability. Values measured by temperature are shown as the range
+    of their real parts."""
+    if not isinstance(given, ByTemperature):
+        return f"{given:.7g}"
+    measured = [round(value.real) for _, value in given.points]
+    return f"{min(measured)}\u2013{max(measured)}"
+
+
 GROUPS: tuple[tuple[str, tuple[Property, ...]], ...] = (
     (
         "Electrical",
@@ -64,7 +72,7 @@ GROUPS: tuple[tuple[str, tuple[Property, ...]], ...] = (
                 ("Rise", f"n{OhmMeterPerKelvin.symbol}"),
                 lambda v: f"{v.si * 1e9:.4g}",
             ),
-            Property("relative_permeability", ("Permeability", "relative"), lambda v: f"{v:.7g}"),
+            Property("relative_permeability", ("Permeability", "relative"), permeability),
         ),
     ),
     (
@@ -72,7 +80,7 @@ GROUPS: tuple[tuple[str, tuple[Property, ...]], ...] = (
         (
             Property(
                 "specific_heat",
-                ("Specific heat", symbol(j_per_kg_k)),
+                ("Specific heat", j_per_kg_k.symbol),
                 lambda v: f"{v.to(j_per_kg_k):.4g}",
             ),
             Property("expansion", ("Expansion", "10⁻⁶/K"), lambda v: f"{v.si * 1e6:.4g}"),
@@ -81,10 +89,10 @@ GROUPS: tuple[tuple[str, tuple[Property, ...]], ...] = (
     (
         "Mechanical",
         (
-            Property("density", ("Density", symbol(kg_per_m3)), lambda v: f"{v.to(kg_per_m3):.4g}"),
-            Property("modulus", ("Modulus", symbol(gpa)), lambda v: f"{v.to(gpa):.4g}"),
-            Property("tensile_strength", ("Tensile strength", symbol(mpa)), strengths),
-            Property("extension_stress", ("At 1% extension", symbol(mpa)), strengths),
+            Property("density", ("Density", kg_per_m3.symbol), lambda v: f"{v.to(kg_per_m3):.4g}"),
+            Property("modulus", ("Modulus", gpa.symbol), lambda v: f"{v.to(gpa):.4g}"),
+            Property("tensile_strength", ("Tensile strength", mpa.symbol), strengths),
+            Property("extension_stress", ("At 1% extension", mpa.symbol), strengths),
         ),
     ),
 )
@@ -158,8 +166,7 @@ def tree(roots: Sequence[type[Material]], depth: int = 1) -> Iterator[tuple[type
 
 class Units(TableDirective):
     """Every unit openline reads, under the SI unit it measures in and each quantity measured in
-    it: its function, its symbol, one of it in SI, and its name; then what the table does not
-    hold."""
+    it. Each row gives the callable unit, its symbol, its conversion to SI and its name."""
 
     def run(self) -> list[nodes.Node]:
         depends.note(self.env)
@@ -170,24 +177,29 @@ class Units(TableDirective):
         ]
         measured: dict[type[Unit], list[type[Quantity[Any]]]] = {}
         for quantity in quantities:
-            measured.setdefault(unit_of(quantity), []).append(quantity)
-        readers = [value for value in public(units) if isfunction(value) and reads(value)]
+            measured.setdefault(quantity.dimension, []).append(quantity)
+        conversions = [
+            (name, value) for name, value in vars(units).items() if isinstance(value, Conversion)
+        ]
         rows: list[Row | list[Cell]] = []
         for unit, kinds in measured.items():
             rows.append(Row([self.measured(unit, kinds)], ("group",)))
-            for function in readers:
-                if unit_of(typing.get_type_hints(function)["return"]) is unit:
-                    known = function in units.SYMBOLS.values()
+            for name, conversion in conversions:
+                if conversion.quantity.dimension is unit:
+                    scale = number(conversion.scale)
+                    if conversion.offset:
+                        factor = "x" if conversion.scale == 1 else f"{scale} × x"
+                        scale = f"{factor} + {number(conversion.offset)}"
                     rows.append(
                         [
-                            self.named(function, "function", call(function)),
-                            nodes.literal(text=symbol(function)) if known else "",
-                            scale(function),
-                            self.inline(" ".join((function.__doc__ or "").split()).rstrip(".")),
+                            self.named(f"{units.__name__}.{name}", "data", name),
+                            nodes.literal(text=conversion.symbol),
+                            scale,
+                            self.inline(conversion.description),
                         ]
                     )
-        headers = [("Function", ""), ("Symbol", ""), ("One is", "in SI"), ("Name", "")]
-        tabulated = {*quantities, *measured, *readers}
+        headers = [("Unit", ""), ("Symbol", ""), ("One is", "in SI"), ("Name", "")]
+        tabulated = {*quantities, *measured}
         rest = [value for value in public(units) if value not in tabulated]
         return [
             table(headers, rows, numeric={2}),
@@ -213,40 +225,6 @@ class Units(TableDirective):
         return result
 
 
-def unit_of(quantity: type[Quantity[Any]]) -> type[Unit]:
-    """The SI unit a quantity measures in: ``Meter`` of ``Length``."""
-    (unit,) = typing.get_args(quantity.__orig_bases__[0])  # type: ignore[attr-defined]
-    return typing.cast(type[Unit], unit)
-
-
-def reads(function: Callable[..., Any]) -> bool:
-    """Whether a function reads a quantity from numbers or text as printed: a unit."""
-    hints = typing.get_type_hints(function)
-    returned = hints.pop("return", None)
-    return (
-        isclass(returned)
-        and issubclass(returned, Quantity)
-        and all(hint in (float, str) for hint in hints.values())
-    )
-
-
-def call(function: Callable[..., Any]) -> str:
-    """How a unit is called: ``mm``; ``ft_in(feet, inches)`` where it takes more than a number."""
-    names = list(signature(function).parameters)
-    single = len(names) == 1 and typing.get_type_hints(function)[names[0]] is float
-    return function.__name__ if single else f"{function.__name__}({', '.join(names)})"
-
-
-def scale(function: Callable[..., Any]) -> str:
-    """One of a unit in SI: ``0.0254``; ``x + 273.15`` where it starts from other than zero; a
-    dash for one that takes more than a number."""
-    if call(function) != function.__name__:
-        return "—"
-    zero = function(0).si
-    one = function(1).si - zero
-    return f"x + {number(zero)}" if zero else number(one)
-
-
 def number(value: float) -> str:
     """A number to seven figures, written as a power of ten below a thousandth or from a
     million: ``6.213712 \u00d7 10\u207b\u2074``."""
@@ -269,8 +247,9 @@ class Standards(TableDirective):
     def run(self) -> list[nodes.Node]:
         depends.note(self.env)
         written: dict[type[Conductor], list[tuple[str, list[Conductor]]]] = {}
-        for module in _designs.modules("conductors"):
-            given = _designs.designs(module).values()
+        for family in catalog.groups("conductors"):
+            module = family.key
+            given = family.entries.values()
             listed = sorted((d for d in given if isinstance(d, Conductor)), key=lambda d: d.order)
             body = next(each for each in BODIES if isinstance(listed[0], each))
             written.setdefault(body, []).append((module, listed))

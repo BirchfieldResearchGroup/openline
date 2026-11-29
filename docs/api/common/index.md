@@ -1,7 +1,6 @@
 # Common
 
-Import shared inputs such as `Line`, `Circuit`, `Environment`, and `Surface` directly from
-`openline`. Import unit constructors with `from openline import units as u`.
+Import line assemblies from `openline.lines`, weather from `openline.environment`, and unit constructors from `openline.units`.
 
 ```{toctree}
 :maxdepth: 1
@@ -10,6 +9,8 @@ Import shared inputs such as `Line`, `Circuit`, `Environment`, and `Surface` dir
 lookup
 conductors
 environment
+hardware
+limits
 lines
 materials
 structures
@@ -18,5 +19,5 @@ units
 
 ## Base classes
 
-```{openline:api} openline.types
+```{openline:api} openline.records
 ```

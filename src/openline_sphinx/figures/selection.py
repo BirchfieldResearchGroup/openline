@@ -1,6 +1,5 @@
 """A table cell that selects the same point in its specification's diagram."""
 
-from html import escape
 from typing import Any
 
 from docutils import nodes
@@ -12,8 +11,11 @@ class Selection(nodes.Inline, nodes.TextElement):
 
 
 def visit_html(writer: Any, node: Selection) -> None:
+    attrs = {"data-ol-key": node["key"]} if node["key"] else {}
+    if choice := node.get("choice"):
+        attrs |= {"data-ol-option": choice.axis, "data-ol-value": choice.key}
     writer.body.append(
-        f'<span class="ol-selection" data-ol-key="{escape(node["key"], quote=True)}">'
+        writer.starttag(node, "span", "", CLASS="ol-selection" if node["key"] else "", **attrs)
     )
 
 

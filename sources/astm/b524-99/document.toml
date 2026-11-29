@@ -3,7 +3,7 @@
 # note 1); table 2, by metric size, in SI units. Each row gives its conductor's wires one
 # diameter, aluminum 1350 and alloy 6201 alike. Table 6's rating factors, a layer of both
 # metals counting as one of each (note A), 6.1's lay ratio for each layer, 13.5 preferred, and
-# 6.2's hand are the strandings of openline.types.conductors.astm.B524; 8.1's stress for each
+# 6.2's hand are the strandings of openline.conductors.astm.B524; 8.1's stress for each
 # metal is its stress. Table 8's increments by size approximate what the lay gives (10.1,
 # note 4), as openline.mechanical calculates it.
 # On hand: eleven page images of a web reproduction, joined in page order into one PDF.
@@ -26,4 +26,4 @@ year = 1999
 url = "https://doi.org/10.1520/B0524_B0524M-99"
 sha256 = "d27f5648910f860a82ff60275ae4f09965e59049796b48b7f6053a99158b0f6f"
 retrieved = 2026-10-26
-cited_by = ["openline.types.conductors.astm", "openline.mechanical"]
+cited_by = ["openline.conductors.astm", "openline.mechanical"]

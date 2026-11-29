@@ -1,0 +1,63 @@
+# By Holland H. Farr. Its examples use the 1977 edition of the NESC.
+# p. 27: "Both the NESC and California codes recommend that conductors and overhead ground
+# wires be strung at tensions such that the final unloaded tension at 15.5 °C (60 °F) will not
+# exceed 25 percent of the ultimate strength", in openline.limits.nesc.
+# p. 34: "Assume 213.4-m (700-ft) ruling span", an example's: the span of every candidate of
+# openline.matching.matches, an educated guess.
+# p. 108: "On transmission lines for voltages up to and including 161 kV, 10-mm (3/8-in),
+# 7-wire, high-strength galvanized steel strand is used for overhead ground wires. On 230 kV
+# and above lines, 13-mm (1/2-in), 7-wire, high-strength galvanized steel strand overhead
+# ground wires are used.": the shield wires of those candidates.
+# Appendix C, table C-4, p. 469, "STEEL STRAND OVERHEAD GROUND WIRE (7-WIRE)": the 3/8, 7/16
+# and 1/2 inch strands of high strength and extra high strength, each with its diameter, area,
+# ultimate strength, coefficient of linear expansion, 0.0000064 per °F, and weight; listed
+# against the ASTM A475 strands. The table gives no wire diameter: a third of the strand's
+# diameter gives the table's area.
+# Table B-3, pp. 357–358: the 60 ft class 1 Douglas fir or southern yellow pine pole has
+# circumferences of 27 in at the top and 48 in at 54 ft below it. The table assumes uniform
+# taper. This is a reference installation for the RUS TU davits, not a required pole size.
+# Figures 59 and 60, pp. 154-155, "TYPE HS STRUCTURE" and "TYPE HSB STRUCTURE": by voltage,
+# 69 to 161 kV, the crossarm A below the pole tops and L long, on poles Z apart, and the
+# X-brace's top P below the crossarm. HS and HSB rows read alike at 138 and 161 kV, and the
+# HSB rows at 69 and 115 kV alike. Figures 73 and 74, pp. 187 and 189, space the phases 3658 mm
+# (12 ft) apart on 3658 mm poles: the outer phases are Z from the center one, 6 in inside the
+# crossarm ends in every row. The shield wires are entered at the pole tops, as figures 59 and
+# 60 draw them; figures 73 and 74 put them 4023 mm apart. p. 153: the HS crossarm of figure
+# 59 is "67 by 241 by 7620 mm (2-5/8 by 9-1/2 in by 25 ft)", taken for every HS and HSB row,
+# an educated guess. p. 153: HSB's "knee braces at 45° slope", entered from the poles to the
+# crossarm's center and outer phases; at 161 kV they would pass the pole tops, so they meet
+# them there, an educated guess. One X-brace is entered, at 45° as p. 215 has it at 230 kV;
+# a second is added on poles of 24.4 m (80 ft) and over.
+# Figures 95 to 97, pp. 214-219, types HS and HSB at 230 kV: poles 22 ft apart, the crossarm
+# and the X-brace's top each 10 ft lower, the shield wires 0.5 ft above the pole tops; p. 216
+# takes the outer phase 3352.8 mm past the pole, and a double "3-1/8- by 10-1/2-in laminated
+# arm". Figure 97 rises its knee braces 2.591 m over 3.353 m. The arm length is not given:
+# 45 ft, 6 in past the outer phases, an educated guess, and HSB's arm section is HS's.
+# Styracosaurus, Pachyrhinosaurus, Pentaceratops and Einiosaurus are HS at 69, 115, 138 and
+# 161 kV; Kosmoceratops, Nasutoceratops and Diabloceratops are HSB at 69 and 115, 138 and 161
+# kV; Utahceratops and Achelousaurus are HS and HSB at 230 kV.
+# pp. 112-113, a 345 kV example: "18 insulator units per string, 146 by 267 mm (5-3/4 by
+# 10-1/2 in)", "Length per string (single conductor) = 3099 mm (122 in)", in
+# openline.catalog.hardware.disc_string. Tables 16 to 18, pp. 107-109, rate 12 units at 230
+# kV and 6 at 115 kV, and p. 106 adds units for maintenance; the RUS strings cover those.
+# Figures 48 to 51 and 54 draw the type 30S and 30A towers' clearance patterns and V-string,
+# not their outlines: the towers are not entered.
+
+title = "Transmission Line Design Manual"
+publisher = "United States Department of the Interior, Water and Power Resources Service"
+designation = "A Water Resources Technical Publication"
+year = 1980
+url = "https://www.usbr.gov/tsc/techreferences/mands/mands-pdfs/TrnsLine.pdf"
+sha256 = "e4d5334e3f106bc0c399d2a36c3be8bead95ec756fdeb1649df87e2922f70608"
+retrieved = 2026-11-27
+cited_by = [
+  "openline.matching.search",
+  "openline.limits.nesc",
+  "openline.catalog.hardware.disc_string",
+  "openline.catalog.structures.frame",
+  "openline.catalog.structures.pole",
+  "openline.materials",
+]
+pending = [
+  "figures 61, 70, 71 and 72: the three-pole types 3AC, 3A, 3AB and 3TA, for line angles",
+]

@@ -4,12 +4,8 @@ import ast
 import hashlib
 import os
 import runpy
-from contextlib import redirect_stdout
-from importlib import import_module
-from io import StringIO
 from pathlib import Path
-from types import ModuleType
-from typing import ClassVar
+from typing import Any, ClassVar
 from urllib.parse import urlparse
 
 from docutils import nodes
@@ -18,9 +14,8 @@ from sphinx import addnodes
 from sphinx.util.docutils import SphinxDirective
 from sphinx.util.typing import OptionSpec
 
-import openline
-from openline import _designs
-from openline.types import Design
+from openline import catalog
+from openline.records import Design
 
 from . import depends, figures, plots, provenance, tables, validation
 from .presentation import presenter
@@ -34,25 +29,11 @@ MONTHS = (  # as IEEE abbreviates them
 class CatalogDirective(SphinxDirective):
     required_arguments = 1
 
-    def module(self, reference: str) -> ModuleType:
-        """A catalog module, its page depending on it and on the code alone."""
-        if any(not part.isidentifier() or part.startswith("_") for part in reference.split(".")):
-            raise self.error(f"Invalid catalog module: {reference!r}")
+    def design(self, reference: str) -> tuple[str, Design]:
+        group, _, _ = reference.rpartition(".")
         try:
-            module = import_module(f"{openline.__name__}.{reference}")
-        except ImportError as exc:
-            raise self.error(f"Cannot load catalog {reference!r}: {exc}") from exc
-        depends.note(self.env, depends.source(reference))
-        return module
-
-    def design(self, reference: str) -> tuple[str, ModuleType, Design]:
-        """A catalog design, its module's reference and its module."""
-        module_ref, separator, name = reference.rpartition(".")
-        if not separator or name.startswith("_"):
-            raise self.error("Expected a reference such as conductors.astm.b232.DRAKE")
-        module = self.module(module_ref)
-        try:
-            return module_ref, module, _designs.resolve(reference)
+            depends.note(self.env, catalog.group(group).source)
+            return group, catalog.resolve(reference)
         except ValueError as error:
             raise self.error(str(error)) from error
 
@@ -64,13 +45,14 @@ class Catalog(CatalogDirective):
 
     def run(self) -> list[nodes.Node]:
         reference = self.arguments[0]
-        self.module(reference)
-        listed = list(_designs.designs(reference).items())
+        family = catalog.group(reference)
+        depends.note(self.env, family.source)
+        listed = list(family.entries.items())
         if not listed:
             raise self.error(f"No designs in catalog module {reference!r}")
         anchor = target([tables.label(reference)])
         self.state.document.note_explicit_target(anchor)
-        found: list[nodes.Node] = [anchor]
+        body = nodes.container()
         for grid in presenter(listed[0][1]).grids(listed):
             rows: list[list[Cell]] = []
             for name, given in grid.rows:
@@ -81,8 +63,8 @@ class Catalog(CatalogDirective):
             made = table(grid.headers, rows, numeric=grid.numeric)
             if grid.title:
                 made.insert(0, nodes.title(text=grid.title))
-            found.append(made)
-        return found
+            body += made
+        return [anchor, body]
 
 
 class Spec(CatalogDirective):
@@ -95,11 +77,10 @@ class Spec(CatalogDirective):
 
     def run(self) -> list[nodes.Node]:
         reference = self.arguments[0]
-        module_ref, module, value = self.design(reference)
+        module_ref, value = self.design(reference)
+        name = reference.rsplit(".", 1)[1]
         aliases = [
-            tables.label(f"{module_ref}.{key}")
-            for key, item in vars(module).items()
-            if not key.startswith("_") and item is value
+            tables.label(f"{module_ref}.{key}") for key in catalog.group(module_ref).keys_for(name)
         ]
         anchor = target(aliases)
         self.state.document.note_explicit_target(anchor)
@@ -112,7 +93,7 @@ class Spec(CatalogDirective):
             rows[0] = (rows[0][0], link(str(rows[0][1]), module_ref, self.env.docname))
         body += facts(rows)
         for given in sheet.blocks:
-            body += tables.block(given)
+            body += tables.block(given, self.env.docname)
         return [anchor, body]
 
 
@@ -129,26 +110,21 @@ class Diagram(CatalogDirective):
 
 
 class Example(SphinxDirective):
-    """Display a script, what it prints, and the figures it draws. The path is relative to the
+    """Display a script, its named results and its figures. The path is relative to the
     page."""
 
     required_arguments = 1
 
     def run(self) -> list[nodes.Node]:
         _, path = self.env.relfn2path(self.arguments[0], self.env.docname)
-        depends.note(self.env, path)
-        printed = StringIO()
+        depends.note(self.env, path, plots.STYLE_FILE)
         try:
             code = Path(path).read_text(encoding="utf-8")
-            with redirect_stdout(printed), plots.drawing() as drawn:
-                runpy.run_path(path, run_name="__main__")
+            with plots.drawing() as drawn:
+                values = runpy.run_path(path, run_name="__main__")
+            shown = example_code(without_docstring(code), values)
         except Exception as error:
             raise self.error(f"{self.arguments[0]} failed: {error!r}") from error
-        output = printed.getvalue().rstrip("\n")
-        shown = example_code(without_docstring(code))
-        shown.append(
-            nodes.literal_block(output, output, language="none", classes=["openline-output"])
-        )
         shown.append(
             nodes.paragraph(
                 "",
@@ -196,15 +172,38 @@ def without_docstring(code: str) -> str:
     return "\n".join(code.splitlines()[module.body[0].end_lineno or 0 :])
 
 
-def example_code(code: str) -> list[nodes.Node]:
+def display_value(value: object) -> str:
+    """Keep quantity units and show raw numbers to five significant digits."""
+    return format(value, ".5g") if isinstance(value, (float, complex)) else str(value)
+
+
+def example_result(selection: str, values: dict[str, Any]) -> nodes.Element:
+    """Render named values or the rows of a named table."""
+    fields, *headers = (part.strip() for part in selection.split("|"))
+    if headers:
+        rows = [[display_value(item) for item in row] for row in values[fields]]
+        if any(len(row) != len(headers) for row in rows):
+            raise ValueError(f"{fields} needs one value per result column")
+        return table([(header, "") for header in headers], rows)
+
+    names = [field.strip() for field in fields.split(",")]
+    return facts(
+        [(name.replace("_", " ").capitalize(), display_value(values[name])) for name in names]
+    )
+
+
+def example_code(code: str, values: dict[str, Any]) -> list[nodes.Node]:
     """Show calculation code, with optional Setup and Plot script regions collapsed in HTML.
 
     The complete script is always executed and available to download. Other builders retain
     every region as ordinary code. Markers are Python comments, not a second example source.
     """
     regions: list[tuple[str, list[str]]] = [("Calculation", [])]
+    outputs: list[nodes.Node] = []
     for line in code.splitlines():
-        if line in ("# %% Setup", "# %% Calculation", "# %% Plot"):
+        if line.startswith("# Results: "):
+            outputs.append(example_result(line.removeprefix("# Results: "), values))
+        elif line in ("# %% Setup", "# %% Calculation", "# %% Plot"):
             regions.append((line.removeprefix("# %% "), []))
         else:
             regions[-1][1].append(line)
@@ -220,7 +219,7 @@ def example_code(code: str) -> list[nodes.Node]:
         )
         if name != "Calculation":
             shown.append(nodes.raw("", "</details>", format="html"))
-    return shown
+    return [*shown, *outputs]
 
 
 class SourcesDirective(SphinxDirective):
@@ -250,27 +249,30 @@ class References(SourcesDirective):
 
 
 def citation(document: provenance.Document) -> list[nodes.Node]:
-    """Format an IEEE reference with publication details or a web access date."""
-    address = urlparse(document.url)
-    if address.netloc == "doi.org":
-        found: list[nodes.Node] = [nodes.Text("doi: "), web(document.url, address.path[1:])]
-    else:
-        found = [nodes.Text("[Online]. Available: "), web(document.url, address.netloc)]
+    """Format an IEEE reference with publication details or a web access date. A document
+    with no public address is cited without a link."""
+    found: list[nodes.Node] = []
+    if document.url:
+        address = urlparse(document.url)
+        if address.netloc == "doi.org":
+            found = [nodes.Text(" doi: "), web(document.url, address.path[1:]), nodes.Text(".")]
+        else:
+            online = nodes.Text(" [Online]. Available: ")
+            found = [online, web(document.url, address.netloc), nodes.Text(".")]
     if document.published:
         (publication,) = document.published
         return [
             nodes.Text(f"{document.publisher}, "),
             nodes.emphasis(text=document.title),
-            nodes.Text(f", {publication.designation}, {publication.year}. "),
+            nodes.Text(f", {publication.designation}, {publication.year}."),
             *found,
-            nodes.Text("."),
         ]
     retrieved = document.retrieved
     accessed = f"{MONTHS[retrieved.month - 1]} {retrieved.day}, {retrieved.year}"
     return [
-        nodes.Text(f"{document.publisher}, \u201c{document.title}.\u201d "),
+        nodes.Text(f"{document.publisher}, \u201c{document.title}.\u201d"),
         *found,
-        nodes.Text(f". Accessed: {accessed}."),
+        nodes.Text(f" Accessed: {accessed}."),
     ]
 
 
@@ -306,12 +308,6 @@ def compared(found: tuple[provenance.Document, ...]) -> validation.Compared:
     return _COMPARED[stamp]
 
 
-def reference(design: Design) -> str:
-    """A catalog design's reference, its module and constant: ``conductors.astm.b232.DRAKE``."""
-    module = _designs.path(type(design))
-    return next(f"{module}.{n}" for n, d in _designs.designs(module).items() if d is design)
-
-
 def percent(fraction: float) -> str:
     """A fraction as a percentage to two places: ``0.38``."""
     return f"{100 * fraction:.2f}"
@@ -326,7 +322,7 @@ def summary(found: validation.Compared, docname: str) -> list[nodes.Node]:
         worst = validation.largest(comparisons)
         largest: Cell = percent(given.largest)
         if worst.design is not None:  # the conductor's name on hover
-            linked = link(percent(given.largest), reference(worst.design), docname)
+            linked = link(percent(given.largest), catalog.reference(worst.design), docname)
             largest = nodes.abbreviation("", "", linked, explanation=worst.design.title)
         rows.append(
             [

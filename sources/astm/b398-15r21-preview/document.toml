@@ -10,5 +10,5 @@ year = 2021
 url = "https://standards.iteh.ai/catalog/standards/astm/aab99308-7d73-423d-b4b3-edfc84a1da1d/astm-b398-b398m-15-2021"
 sha256 = "84997d02f6e1e2752b6b7e82f3410873f62a4deb31b7d3d25b722509ace11504"
 retrieved = 2026-10-26
-cited_by = ["openline.types.materials"]
+cited_by = ["openline.materials"]
 pending = ["6201-T83 material properties in table 3 and 9.1 are not yet modeled."]

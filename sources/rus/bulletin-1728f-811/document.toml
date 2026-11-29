@@ -1,14 +1,59 @@
 # Bulletin 1728F-811, published 1999-04-09. p. 7: "The drawings provided in this
 # specification include wood pole structures". Heights are below the pole tops: the line sets
-# the poles. Points are in the drawing's plane: along is 0. Shield wires are held in clamps.
+# the poles. H-frame points use the framing plane. Shield wires are held in clamps.
 # Families by the index, p. 175-176: "Tangent H-Frame".
 # TH-230, p. 84: X-arm #81 is "3-5/8" x 9-3/8" solid sawn" (note 3), a double 40'-0" arm. Its
 # braces print no material, its steel OHGW arm no section (drawing TM-7D), and its X-brace's
 # "A" is left blank (note 4; p. 164), so they are not entered. TH-230X is TH-230 "with one
-# additional X-Brace" (note 5).
+# additional X-Brace" (note 5). Triceratops covers both drawings.
+# Chasmosaurus corresponds to TH-1A on p. 67, Centrosaurus to TH-10 Series on p. 75.
+# p. 10 (printed vi), tables 1 and 2, "Lengths of Insulator Strings": the tangent strings
+# TM-1A, TM-1B, TM-2A and TM-2B for 115, 138, 161 and 230 kV, 230 kV with 12 or 14 units, in
+# openline.catalog.hardware.disc_string. Drawing TM-1, p. 92, item 1: "Insulator, Suspen'n,
+# 5-3/4x10-3/4 max."; its tangent assembly spaces units 5-3/4 in apart. Drawing TM-2, p. 93,
+# dimensions its tangent assembly the same: 5-3/4 in from one unit to the next, and
+# "10-3/4" Max." across. Drawings TH-1A (p. 67, item 14), TH-10 Series (p. 75, item 15) and
+# TH-230 (p. 84, item 15) take an "INSULATOR ASSEMBLY, TANGENT" of "TM-____": any of the four.
+# Each draws one conductor at each string.
 # TH-1A, p. 67: item 1 is a 5-5/8" x 7-3/8" x 26'-0" crossarm (#55, TCD-26).
 # Pole centers are 12'-6" apart. Pole lengths, sections and foundations are selected by the
 # line (note 3): a pole is given by its top.
+# TH-10 Series, p. 75 (printed 27): pole centers are 15'-6" apart. Item 1 (TCD-32, #71)
+# gives two 3-5/8" x 9-3/8" x 32'-0" wood beams at 7'-9" below the pole tops.
+# TU-1, TU-1A and TU-1AA, p. 64 (printed 16): A and B are minimum reaches from the local
+# pole face. The upper suspension level is D below the top. For TU-1 the other levels are
+# D + C/2 and D + C; for TU-1A both are D + C; for TU-1AA they are D + C and D + 2C.
+# TM-115, p. 111 (printed 63), table 1: minimum rise at each reach is common to its listed
+# duties. The line selects pole size, arm duty, shield hardware and the tangent strings.
+# TU item 3 calls for one TM-6 shield support and item 5 for one TM-4 tangent clamp.
+# Page 96 dimensions the bolt axis 5 in below pole top. The nominal support is entered
+# at its intersection with the pole axis. The clamp offset depends on the hardware.
+
+# TS-115, TS-115A, TS-138 and TS-138A (pp. 52, 53, 55, 56): mount levels are 6 and
+# 17 ft below the pole top. Beam ends extend 6 in past the outer holes. Single-arm framing
+# (TD-14, p. 146) is on a pole face whose radius the line sets. The paired arms (TD-15,
+# p. 147) straddle the pole. The conductor axis between them is in the framing center plane.
+# TM-6 (p. 96) locates the shield support bolt 5 in below the pole top.
+# TSZ-115/A and TSZ-138/A (pp. 58, 59, 61, 62): the left dimension chains give approximate
+# suspension levels. The separate right chains locate framing bolts. The three inclined
+# crossarm axes are measured in the single-arm elevations, scaled between the lower phase
+# axes horizontally and the dimensioned levels vertically, and rounded to an inch. Each
+# pair shares the nominal transverse profile. Beam count and section follow the materials
+# lists. Braces follow their framing connections. TS upper short braces use the 2 ft 7 in
+# drop on p. 52 and the matching nominal profile on the other TS sheets. The three wood
+# braces use the dimensioned bolt levels. TSZ lower-brace outer connections are measured
+# in the same elevations; TD-17I and J (p. 151) specify single and paired lower braces.
+# The eight sheets specify TM tangent insulators. Tables 1 and 2 give the four A/B
+# suspension assemblies at each voltage. Each drawing shows one conductor per suspension.
+
+# TP-115,TP-138, p. 49, "TANGENT HORIZONTAL LINE POST (138 kV MAXIMUM)": three posts on
+# alternate sides of the pole, the top one 1'-0" + 8'-6" below the pole top, A and B from one
+# to the next; A and B are 8'-0" for TP-115 and 9'-0" for TP-138. Each post holds its
+# conductor 4'-0" (TP-115) or 4'-6" (TP-138) from the pole axis. The shield wire is on a
+# TM-6 support, 5" below the pole top. Eoraptor corresponds to TP-115, Panphagia to TP-138.
+
+# Each sheet is rated for the bulletin's voltage classes, 115, 138, 161 and 230 kV, up to the
+# maximum its title gives; a TU pole up to the column of the table its dimensions are from.
 
 title = "Electric Transmission Specifications and Drawings, 115 kV through 230 kV"
 publisher = "USDA Rural Utilities Service"
@@ -17,18 +62,14 @@ year = 1999
 url = "https://www.rd.usda.gov/sites/default/files/UEP_Bulletin_1728F-811.pdf"
 sha256 = "db1fa98618b1ffa27bfa58c418bfbc22169dc533648d6ca80a7b27a9c46d1778"
 retrieved = 2026-10-22
-cited_by = ["openline.structures.frame"]
+cited_by = [
+  "openline.catalog.hardware.disc_string",
+  "openline.catalog.structures.frame",
+  "openline.catalog.structures.pole",
+]
 pending = [
-  "p. 49, drawing TP-115,TP-138",
-  "p. 52, drawing TS-115",
-  "p. 53, drawing TS-115A",
-  "p. 55, drawing TS-138",
-  "p. 56, drawing TS-138A",
-  "p. 58, drawing TSZ-115",
-  "p. 59, drawing TSZ-115A",
-  "p. 61, drawing TSZ-138",
-  "p. 62, drawing TSZ-138A",
-  "p. 64, drawing TU-1,1A,1AA",
+  "p. 10, tables 1 and 2: the angle strings TM-1C and TM-2C and the deadend strings TM-1D or 1E",
+  "p. 111, drawing TM-115: duty, plates, hardware and load combinations",
   "p. 68, drawing TH-1AA,1AAX",
-  "p. 75, drawing TH-10 Series; p. 163, drawing TPF-40: the poles and crossarms of TH-10 Series",
+  "p. 75, drawing TH-10 Series; p. 163, drawing TPF-40: bracing variants, spacers and pole framing",
 ]

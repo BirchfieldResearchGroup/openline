@@ -1,7 +1,7 @@
 # Conductor data backlog
 
-Internal; not published. Of 2,154 conductors, openline calculates mass and impedance for 2,138
-and rated strength for 2,137. Values no document at hand gives are educated guesses, each with
+Internal; not published. Of 1,932 conductors, openline calculates mass and impedance for all
+and rated strength for 1,931. Values no document at hand gives are educated guesses, each with
 its basis beside it in the code; a document that gives one replaces it.
 
 ## Documents to buy or borrow
@@ -14,13 +14,14 @@ Each replaces educated guesses.
 | ASTM B778 (full) | Rating factors | 90 |
 | CAN/CSA C60889, C60888 | Wire strengths | 191 |
 | CSA C49 | Lay, rating; whether Midal's C49 are C61089's | 86 |
+| ASTM B232 (current) | Lay and rating of 3/4 | 6 |
 | ASTM B227 (current) | Copper-clad wire at 0.0808 in | 6 |
 
 ## Not modeled
 
-- 3/4 strandings, a ring of aluminum and steel wires (16 conductors).
 - Nasturtium/TW's equivalent wire, 0.21004 in, falls between B230's printed bands.
-- Steel permeability with field, temperature and stress.
+- Steel permeability with field and stress: steel takes its small-signal value, measured by
+  temperature (Meyberg et al., 2021).
 
 ## To check
 

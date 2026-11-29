@@ -35,4 +35,4 @@ year = 2003
 url = "https://store.astm.org/b0856-03.html"
 sha256 = "102df43b9904632d275f4a827a6dc9232f38fb8b979e3d43f47f3f72f3fdb73c"
 retrieved = 2026-10-26
-cited_by = ["openline.types.conductors.astm", "openline.types.materials", "openline.mechanical"]
+cited_by = ["openline.conductors.astm", "openline.materials", "openline.mechanical"]

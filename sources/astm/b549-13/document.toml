@@ -16,4 +16,3 @@ year = 2013
 url = "https://store.astm.org/b0549-13.html"
 sha256 = "df96671223b08fd86b368856fa14d1b59cbf63302c07fb00deff099ef2fe0d25"
 retrieved = 2026-10-27
-cited_by = ["openline.types.conductors.astm"]

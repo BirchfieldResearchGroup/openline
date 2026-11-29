@@ -1,10 +1,9 @@
-"""openline.ratings, by IEEE Std 738-2023 (openline.electrical.ieee738), and the records it takes
-(openline.types.ratings): its own sample calculations (4.6) and annex C, for Drake 26/7 ACSR at
-100 °C in 40 °C air, a 0.61 m/s crosswind, and the sun at 11:00 on June 10 at 30° north, on a
-line running east-west, in clear air at sea level. The samples state Drake's diameter, its AC
-resistance, 7.283e-5 Ω/m at 25 °C and 8.688e-5 Ω/m at 75 °C (4.6.1.1), and its heat capacity,
-1310 J/(m·°C) (4.6.3), so each is rated as they state it; then a schedule's temperatures, and
-what a rating takes and refuses."""
+"""openline.ratings, by IEEE Std 738-2023: its own sample calculations (4.6), for Drake 26/7
+ACSR at 100 °C in 40 °C air, a 0.61 m/s crosswind, and the sun at 11:00 on June 10 at 30°
+north, on a line running east-west, in clear air at sea level. The samples state Drake's
+diameter, its AC resistance, 7.283e-5 Ω/m at 25 °C and 8.688e-5 Ω/m at 75 °C (4.6.1.1), and
+its heat capacity, 1310 J/(m·°C) (4.6.3), so each is rated as they state it; then catalog Drake,
+and what a rating takes and refuses."""
 
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -12,21 +11,12 @@ from datetime import datetime, timedelta
 import pytest
 
 from openline import ratings
-from openline.conductors.astm import b232
-from openline.electrical.ieee738 import IEEE738
-from openline.ratings import (
-    ampacity,
-    core_temperature,
-    heat_capacity,
-    temperature,
-    temperature_profile,
-)
-from openline.types import Missing
-from openline.types.conductors import Surface
-from openline.types.environment import Atmosphere, Environment, Sun
-from openline.types.ratings import Interval, Thermal
-from openline.types.units import (
-    Current,
+from openline.catalog.conductors.astm import b232
+from openline.conductors import Surface
+from openline.environment import Atmosphere, Environment, Sun
+from openline.ratings import _heat, _ieee738
+from openline.records import Missing
+from openline.units import (
     ResistancePerLength,
     Temperature,
     amperes,
@@ -39,33 +29,22 @@ from openline.types.units import (
     mm,
     ohm_per_km,
     w_per_m2,
-    w_per_m_k,
 )
 
-AC = hz(60)
-STATED = {celsius(25): ohm_per_km(0.07283), celsius(75): ohm_per_km(0.08688)}
-DRAKE = Thermal.from_resistances(
-    frequency=AC,
-    diameter=mm(28.14),
-    resistances=STATED,
-    heat_capacity=j_per_m_k(1310),
-    core_diameter=b232.DRAKE.core_diameter,
+SURFACE = Surface(emissivity=0.8, absorptivity=0.8)
+STATED = ((celsius(25), ohm_per_km(0.07283)), (celsius(75), ohm_per_km(0.08688)))
+SAMPLE = _ieee738.Rated(
+    diameter=mm(28.14), resistances=STATED, surface=SURFACE, heat_capacity=j_per_m_k(1310)
 )
 # 4.6.3 b): "assume that the increase in resistance is linear past 100 °C"
-HOTTER = Thermal.from_resistances(
-    diameter=DRAKE.diameter,
-    frequency=AC,
-    resistances={**STATED, celsius(200): ohm_per_km(0.1220)},
-    heat_capacity=DRAKE.heat_capacity,
-    core_diameter=DRAKE.core_diameter,
-)
+HOTTER = replace(SAMPLE, resistances=(*STATED, (celsius(200), ohm_per_km(0.1220))))
 SUN = Sun(
     latitude=degrees(30),
     azimuth=degrees(90),
     when=datetime(2026, 6, 10, 11),
     atmosphere=Atmosphere.CLEAR,
 )
-ENVIRONMENT = Environment(
+WEATHER = Environment(
     air=celsius(40),
     wind=m_per_s(0.61),
     wind_angle=degrees(90),
@@ -73,161 +52,119 @@ ENVIRONMENT = Environment(
     elevation=m(0),
 )
 NIGHT = replace(  # 4.6.5: at 50 °C in 25 °C air, a 2.1 m/s wind at 62°, no sun
-    ENVIRONMENT, air=celsius(25), wind=m_per_s(2.1), wind_angle=degrees(62), sun=w_per_m2(0)
+    WEATHER, air=celsius(25), wind=m_per_s(2.1), wind_angle=degrees(62), sun=w_per_m2(0)
 )
-SURFACE = Surface(emissivity=0.8, absorptivity=0.8)
+AC = hz(60)
+DRAKE = b232.DRAKE
 HOUR = timedelta(hours=1)
 
 
 def test_ieee_738_s_drake_loses_82_10_w_per_m_by_convection() -> None:  # 4.6.1
-    assert IEEE738.convection(DRAKE, celsius(100), ENVIRONMENT).si == pytest.approx(82.10, rel=1e-3)
+    assert _ieee738.convection(SAMPLE, celsius(100), WEATHER).si == pytest.approx(82.10, rel=1e-3)
 
 
 def test_ieee_738_s_drake_loses_39_11_w_per_m_by_radiation() -> None:  # 4.6.1
-    radiated = IEEE738.radiation(DRAKE, celsius(100), ENVIRONMENT, surface=SURFACE)
-    assert radiated.si == pytest.approx(39.11, rel=1e-3)
+    assert _ieee738.radiation(SAMPLE, celsius(100), WEATHER).si == pytest.approx(39.11, rel=1e-3)
 
 
 def test_ieee_738_s_drake_gains_22_45_w_per_m_from_the_sun() -> None:  # 4.6.1
-    solar = SURFACE.absorptivity * IEEE738.flux(SUN, m(0)).si * DRAKE.diameter.si
+    solar = SURFACE.absorptivity * _ieee738.flux(SUN, m(0)).si * SAMPLE.diameter.si
     assert solar == pytest.approx(22.45, rel=1e-3)
 
 
 def test_ieee_738_s_drake_resists_9_391e_5_ohm_per_m_at_100_c() -> None:  # 4.6.1, equation 33
-    assert IEEE738.resistance(DRAKE, celsius(100), amperes(1025)).si == pytest.approx(
-        9.391e-5, rel=1e-3
-    )
+    assert SAMPLE.resistance(celsius(100)).si == pytest.approx(9.391e-5, rel=1e-3)
 
 
 def test_ieee_738_s_drake_is_rated_1025_a() -> None:  # 4.6.1
-    rated = ampacity(DRAKE, surface=SURFACE, temperature=celsius(100), environment=ENVIRONMENT)
-    assert rated.si == pytest.approx(1025, abs=1)
+    assert _heat.held_current(SAMPLE, celsius(100), WEATHER).si == pytest.approx(1025, abs=1)
 
 
 def test_ieee_738_s_drake_is_held_at_97_5_c_by_1000_a() -> None:  # 4.6.2
-    held = temperature(DRAKE, surface=SURFACE, current=amperes(1000), environment=ENVIRONMENT)
+    held = _heat.held_temperature(SAMPLE, amperes(1000), WEATHER)
     assert held.to(celsius) == pytest.approx(97.5, abs=0.05)
 
 
 def test_ieee_738_s_drake_warms_0_28_c_in_10_s_at_1200_a() -> None:  # 4.6.3
-    reached = temperature(
-        HOTTER,
-        surface=SURFACE,
-        current=amperes(1200),
-        environment=ENVIRONMENT,
-        duration=timedelta(seconds=10),
-        initial_temperature=celsius(100),
-    )
+    seconds = timedelta(seconds=10)
+    reached = _heat.reached_temperature(HOTTER, amperes(1200), WEATHER, celsius(100), seconds)
     assert reached.to(celsius) == pytest.approx(100.28, abs=0.01)
 
 
 def test_ieee_738_s_drake_settles_at_119_6_c_at_1200_a() -> None:  # 4.6.3
-    reached = temperature(
-        HOTTER,
-        surface=SURFACE,
-        current=amperes(1200),
-        environment=ENVIRONMENT,
-        duration=5 * HOUR,
-        initial_temperature=celsius(100),
-    )
+    reached = _heat.reached_temperature(HOTTER, amperes(1200), WEATHER, celsius(100), 5 * HOUR)
     assert reached.to(celsius) == pytest.approx(119.6, abs=0.1)
 
 
 def test_ieee_738_s_drake_reaches_125_c_in_15_min_at_1312_a() -> None:  # 4.6.4
-    current = ampacity(
-        HOTTER,
-        surface=SURFACE,
-        temperature=celsius(125),
-        environment=ENVIRONMENT,
-        duration=timedelta(minutes=15),
-        initial_temperature=celsius(100),
-    )
+    minutes = timedelta(minutes=15)
+    current = _heat.reached_current(HOTTER, celsius(125), WEATHER, celsius(100), minutes)
     assert current.si == pytest.approx(1312, abs=3)
 
 
 def test_ieee_738_s_drake_loses_63_31_w_per_m_by_convection_at_night() -> None:  # 4.6.5
-    assert IEEE738.convection(DRAKE, celsius(50), NIGHT).si == pytest.approx(63.31, rel=1e-3)
+    assert _ieee738.convection(SAMPLE, celsius(50), NIGHT).si == pytest.approx(63.31, rel=1e-3)
 
 
 def test_ieee_738_s_drake_loses_12_01_w_per_m_by_radiation_at_night() -> None:  # 4.6.5
-    radiated = IEEE738.radiation(DRAKE, celsius(50), NIGHT, surface=SURFACE)
-    assert radiated.si == pytest.approx(12.01, rel=2e-3)
+    assert _ieee738.radiation(SAMPLE, celsius(50), NIGHT).si == pytest.approx(12.01, rel=2e-3)
 
 
 def test_ieee_738_s_drake_resists_7_986e_5_ohm_per_m_at_50_c() -> None:  # 4.6.5
-    assert IEEE738.resistance(DRAKE, celsius(50), amperes(678)).si == pytest.approx(
-        7.986e-5, rel=1e-3
-    )
+    assert SAMPLE.resistance(celsius(50)).si == pytest.approx(7.986e-5, rel=1e-3)
 
 
-def test_ieee_738_s_drake_cools_1_77_c_in_a_minute_at_night() -> None:  # 4.6.5: one 60 s step
-    interval = Interval(current=amperes(678), environment=NIGHT, duration=timedelta(minutes=1))
-    after = temperature_profile(
-        DRAKE, [interval], initial_temperature=celsius(50), surface=SURFACE
-    ).temperatures[-1]
+def test_ieee_738_s_drake_cools_1_77_c_in_a_minute_at_night() -> None:  # 4.6.5
+    minute = timedelta(minutes=1)
+    after = _heat.reached_temperature(SAMPLE, amperes(678), NIGHT, celsius(50), minute)
     assert after.to(celsius) == pytest.approx(48.23, abs=0.1)
 
 
-def test_ieee_738_s_drake_s_core_is_105_4_c() -> None:  # annex C, k_th 1 W/(m·°C)
-    core = core_temperature(
-        DRAKE,
-        conductivity=w_per_m_k(1),
-        current=amperes(1025),
-        surface_temperature=celsius(100),
-    )
-    assert core.to(celsius) == pytest.approx(105.4, abs=0.1)
+def test_the_sun_gives_no_heat_at_night() -> None:
+    assert _ieee738.flux(replace(SUN, when=datetime(2026, 6, 10, 23)), m(0)) == w_per_m2(0)
 
 
 def test_drake_s_wires_hold_ieee_738_s_1310_j_per_m_k() -> None:  # 4.6.3, by its wires
-    assert heat_capacity(b232.DRAKE).si == pytest.approx(1310, rel=0.01)
+    capacity = ratings._rated(DRAKE, AC, SURFACE).heat_capacity
+    assert capacity is not None
+    assert capacity.si == pytest.approx(1310, rel=0.01)
 
 
-def test_drake_s_wires_carry_ieee_738_s_1025_a_without_a_heat_capacity(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:  # a steady rating takes none
-    def unavailable(_: object) -> None:
-        raise AssertionError("a steady rating took a heat capacity")
+def test_a_conductor_is_rated_from_its_resistance_at_25_75_and_200_c() -> None:
+    rated = ratings._rated(DRAKE, AC, SURFACE)
+    assert [at.to(celsius) for at, _ in rated.resistances] == [25, 75, 200]
 
-    monkeypatch.setattr(ratings, "heat_capacity", unavailable)
-    rated = ampacity(
-        b232.DRAKE, frequency=AC, surface=SURFACE, temperature=celsius(100), environment=ENVIRONMENT
-    )
+
+def test_drake_carries_ieee_738_s_1025_a() -> None:  # 4.6.1, by its wires
+    rated = ratings.ampacity(DRAKE, WEATHER, SURFACE, temperature=celsius(100), frequency=AC)
     assert rated.si == pytest.approx(1025, rel=0.01)
 
 
-def test_the_sun_gives_no_heat_at_night() -> None:
-    assert IEEE738.flux(replace(SUN, when=datetime(2026, 6, 10, 23)), m(0)) == w_per_m2(0)
-
-
-def test_a_current_too_great_holds_no_steady_temperature() -> None:
-    with pytest.raises(ValueError, match="above"):
-        temperature(DRAKE, surface=SURFACE, current=amperes(10000), environment=ENVIRONMENT)
-
-
-def test_a_transient_from_a_steady_state_climbs_toward_the_new_one() -> None:
-    held = temperature(DRAKE, surface=SURFACE, current=amperes(1000), environment=ENVIRONMENT)
-    reached = temperature(
+def test_drake_reaches_125_c_in_15_min_at_ieee_738_s_1312_a() -> None:  # 4.6.4, by its wires
+    rated = ratings.ampacity(
         DRAKE,
-        surface=SURFACE,
-        current=amperes(1200),
-        environment=ENVIRONMENT,
+        WEATHER,
+        SURFACE,
+        temperature=celsius(125),
+        frequency=AC,
         duration=timedelta(minutes=15),
-        initial_temperature=held,
+        initial=celsius(100),
     )
-    forever = temperature(DRAKE, surface=SURFACE, current=amperes(1200), environment=ENVIRONMENT)
-    assert held < reached < forever
+    assert rated.si == pytest.approx(1312, rel=0.01)
 
 
-def test_a_conductor_already_at_a_temperature_has_no_current_to_reach_it() -> None:
-    with pytest.raises(ValueError, match="already"):
-        ampacity(
-            DRAKE,
-            surface=SURFACE,
-            temperature=celsius(90),
-            environment=ENVIRONMENT,
-            duration=timedelta(minutes=15),
-            initial_temperature=celsius(100),
-        )
+@pytest.mark.parametrize("degrees", [90, 100, 150])
+def test_a_rating_s_current_holds_its_temperature(degrees: float) -> None:
+    surface = Surface(emissivity=0.9, absorptivity=0.4)
+    rated = ratings.ampacity(DRAKE, WEATHER, surface, temperature=celsius(degrees), frequency=AC)
+    held = ratings.temperature(DRAKE, WEATHER, surface, current=rated, frequency=AC)
+    assert held.to(celsius) == pytest.approx(degrees, abs=0.01)
+
+
+def test_a_conductor_s_resistance_runs_without_a_step() -> None:  # equation 33, nearest two
+    rated = ratings._rated(DRAKE, AC, SURFACE)
+    below, above = (rated.resistance(celsius(at)).si for at in (75 - 1e-9, 75 + 1e-9))
+    assert above == pytest.approx(below, rel=1e-9)
 
 
 @pytest.mark.parametrize(
@@ -237,162 +174,107 @@ def test_a_conductor_already_at_a_temperature_has_no_current_to_reach_it() -> No
 )
 def test_a_cooler_surface_carries_more_current(surface: Surface) -> None:
     base, cooler = (
-        ampacity(DRAKE, surface=each, temperature=celsius(100), environment=ENVIRONMENT)
+        ratings.ampacity(DRAKE, WEATHER, each, temperature=celsius(100), frequency=AC)
         for each in (SURFACE, surface)
     )
     assert base < cooler
 
 
-def test_a_rating_s_current_holds_its_temperature() -> None:
-    surface = Surface(emissivity=0.9, absorptivity=0.4)
-    rated = ampacity(DRAKE, surface=surface, temperature=celsius(100), environment=ENVIRONMENT)
-    held = temperature(DRAKE, surface=surface, current=rated, environment=ENVIRONMENT)
-    assert held.to(celsius) == pytest.approx(100, abs=0.01)
+def test_a_current_too_great_holds_no_steady_temperature() -> None:
+    with pytest.raises(ValueError, match="above"):
+        ratings.temperature(DRAKE, WEATHER, SURFACE, current=amperes(10000), frequency=AC)
 
 
-@pytest.mark.parametrize("surface", [SURFACE, Surface(emissivity=0.6, absorptivity=0.3)])
-def test_a_schedule_s_temperatures_are_its_intervals_in_turn(surface: Surface) -> None:
-    duration, current = timedelta(minutes=2), amperes(1100)
-    night = replace(ENVIRONMENT, air=celsius(25), sun=w_per_m2(0))
-    intervals = [
-        Interval(current=current, environment=weather, duration=duration)
-        for weather in (ENVIRONMENT, night)
-    ]
-    profile = temperature_profile(
-        DRAKE, intervals, surface=surface, initial_temperature=celsius(80)
+def test_a_transient_from_a_steady_state_climbs_toward_the_new_one() -> None:
+    held = ratings.temperature(DRAKE, WEATHER, SURFACE, current=amperes(1000), frequency=AC)
+    reached = ratings.temperature(
+        DRAKE,
+        WEATHER,
+        SURFACE,
+        current=amperes(1200),
+        frequency=AC,
+        duration=timedelta(minutes=15),
+        initial=held,
     )
-    expected = [celsius(80)]
-    for interval in intervals:
-        expected.append(
-            temperature(
-                DRAKE,
-                surface=surface,
-                current=current,
-                environment=interval.environment,
-                duration=duration,
-                initial_temperature=expected[-1],
-            )
-        )
-    assert [t.si for t in profile.temperatures] == pytest.approx(
-        [t.si for t in expected], abs=1e-10
-    )
+    forever = ratings.temperature(DRAKE, WEATHER, SURFACE, current=amperes(1200), frequency=AC)
+    assert held < reached < forever
 
 
-SCHEDULE = (
-    Interval(current=amperes(1200), environment=ENVIRONMENT, duration=timedelta(seconds=125)),
-    Interval(current=amperes(600), environment=ENVIRONMENT, duration=timedelta(seconds=83)),
-)
-
-
-@pytest.mark.parametrize("every", [7, 60], ids=lambda s: f"{s} s")
-def test_sampling_a_schedule_leaves_its_temperatures_at_each_interval_s_end(every: int) -> None:
-    def profile(sample: timedelta | None) -> dict[timedelta, Temperature]:
-        found = temperature_profile(
+def test_two_transients_in_turn_are_one_of_both_their_lengths() -> None:  # 10 s steps either way
+    def after(initial: Temperature, minutes: int) -> Temperature:
+        return ratings.temperature(
             DRAKE,
-            SCHEDULE,
-            surface=SURFACE,
-            initial_temperature=celsius(75),
-            sample_every=sample,
+            WEATHER,
+            SURFACE,
+            current=amperes(1100),
+            frequency=AC,
+            duration=timedelta(minutes=minutes),
+            initial=initial,
         )
-        return dict(zip(found.elapsed, found.temperatures, strict=True))
 
-    ends, sampled = profile(None), profile(timedelta(seconds=every))
-    assert [sampled[at].si for at in ends] == pytest.approx(
-        [t.si for t in ends.values()], abs=1e-10
-    )
+    assert after(after(celsius(80), 2), 2).si == pytest.approx(after(celsius(80), 4).si, abs=1e-10)
 
 
-def test_a_schedule_starts_at_its_initial_temperature() -> None:
-    profile = temperature_profile(DRAKE, SCHEDULE, surface=SURFACE, initial_temperature=celsius(75))
-    assert (profile.elapsed[0], profile.temperatures[0]) == (timedelta(0), celsius(75))
-
-
-def test_an_empty_schedule_is_its_initial_temperature_alone() -> None:
-    profile = temperature_profile(DRAKE, (), surface=SURFACE, initial_temperature=celsius(75))
-    assert (profile.elapsed, profile.temperatures) == ((timedelta(0),), (celsius(75),))
-
-
-def test_a_schedule_is_sampled_at_a_positive_step() -> None:
-    with pytest.raises(ValueError, match="positive"):
-        temperature_profile(
+def test_a_conductor_already_at_a_temperature_has_no_current_to_reach_it() -> None:
+    with pytest.raises(ValueError, match="already"):
+        ratings.ampacity(
             DRAKE,
-            SCHEDULE,
-            surface=SURFACE,
-            initial_temperature=celsius(75),
-            sample_every=timedelta(0),
+            WEATHER,
+            SURFACE,
+            temperature=celsius(90),
+            frequency=AC,
+            duration=timedelta(minutes=15),
+            initial=celsius(100),
         )
-
-
-def test_an_interval_lasts() -> None:
-    with pytest.raises(ValueError, match="positive duration"):
-        Interval(current=amperes(1000), environment=ENVIRONMENT, duration=timedelta(0))
-
-
-def test_stated_resistances_run_straight_between_and_beyond_their_temperatures() -> None:
-    at = {t: DRAKE.resistance(celsius(t), amperes(0)).to(ohm_per_km) for t in (50, 100)}
-    assert at == pytest.approx({50: (0.07283 + 0.08688) / 2, 100: 0.08688 + 0.5 * 0.01405})
-
-
-def test_a_stated_resistance_takes_two_temperatures() -> None:
-    with pytest.raises(ValueError, match="two temperatures"):
-        Thermal.from_resistances(
-            diameter=mm(28.14), frequency=AC, resistances={celsius(25): ohm_per_km(0.07283)}
-        )
-
-
-def test_a_supplied_resistance_is_asked_at_the_rating_s_current() -> None:
-    asked: list[float] = []
-
-    def resistance(at: Temperature, current: Current) -> ResistancePerLength:
-        asked.append(current.si)
-        return ohm_per_km(0.08 * (1 + current.si * 1e-5))
-
-    supplied = Thermal(diameter=mm(28.14), resistance=resistance, frequency=AC)
-    ampacity(supplied, surface=SURFACE, temperature=celsius(100), environment=ENVIRONMENT)
-    assert max(asked) > 0
-
-
-def test_supplied_thermal_data_takes_no_frequency() -> None:  # its resistances have their own
-    with pytest.raises(TypeError, match="omit frequency"):
-        ampacity(
-            DRAKE,
-            frequency=hz(50),
-            surface=SURFACE,
-            temperature=celsius(100),
-            environment=ENVIRONMENT,
-        )
-
-
-def test_a_conductor_s_rating_takes_a_frequency() -> None:
-    with pytest.raises(TypeError, match="requires frequency"):
-        ampacity(b232.DRAKE, surface=SURFACE, temperature=celsius(100), environment=ENVIRONMENT)
 
 
 @pytest.mark.parametrize(
     ("duration", "initial"), [(HOUR, None), (None, celsius(75))], ids=["duration", "initial"]
 )
-def test_a_transient_rating_takes_both_its_duration_and_its_initial_temperature(
+def test_a_rating_over_a_duration_takes_an_initial_temperature_and_only_it_does(
     duration: timedelta | None, initial: Temperature | None
 ) -> None:
-    with pytest.raises(TypeError, match="both duration and initial_temperature"):
-        temperature(
+    with pytest.raises(TypeError, match="takes an initial temperature, and only it does"):
+        ratings.temperature(
             DRAKE,
-            surface=SURFACE,
+            WEATHER,
+            SURFACE,
             current=amperes(1000),
-            environment=ENVIRONMENT,
+            frequency=AC,
             duration=duration,
-            initial_temperature=initial,
+            initial=initial,
+        )
+
+
+def test_a_transient_rating_takes_a_positive_duration() -> None:
+    with pytest.raises(ValueError, match="positive duration"):
+        ratings.temperature(
+            DRAKE,
+            WEATHER,
+            SURFACE,
+            current=amperes(1000),
+            frequency=AC,
+            duration=timedelta(0),
+            initial=celsius(75),
         )
 
 
 def test_a_transient_rating_takes_a_heat_capacity() -> None:
-    without = replace(DRAKE, heat_capacity=None)
+    without = replace(SAMPLE, heat_capacity=None)
     with pytest.raises(Missing, match="heat capacity"):
-        temperature(
-            without,
-            surface=SURFACE,
-            current=amperes(1000),
-            environment=ENVIRONMENT,
-            duration=HOUR,
-            initial_temperature=celsius(75),
-        )
+        _heat.reached_temperature(without, amperes(1000), WEATHER, celsius(75), HOUR)
+
+
+def test_stated_resistances_run_straight_between_and_beyond_their_temperatures() -> None:
+    at = {t: SAMPLE.resistance(celsius(t)).to(ohm_per_km) for t in (50, 100)}
+    assert at == pytest.approx({50: (0.07283 + 0.08688) / 2, 100: 0.08688 + 0.5 * 0.01405})
+
+
+@pytest.mark.parametrize(
+    "given", [STATED[:1], (STATED[1], STATED[0])], ids=["one temperature", "hotter first"]
+)
+def test_resistances_run_from_the_coldest_of_two_temperatures_or_more(
+    given: tuple[tuple[Temperature, ResistancePerLength], ...],
+) -> None:
+    with pytest.raises(ValueError, match="coldest of two temperatures or more"):
+        replace(SAMPLE, resistances=given)

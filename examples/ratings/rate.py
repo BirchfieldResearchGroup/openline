@@ -1,15 +1,16 @@
 """Ampacity, temperature, and sag
 
-Find ampacity at 100 °C and temperature at 1000 A under specified weather. Then use that
-temperature to calculate sag in a 300 m level span. Surface properties and incident sunlight
-are explicit assumptions.
+Find Drake's ampacity at 100 °C, then its temperature and midspan sag at 1000 A.
 """
 
-from openline import Environment, Strung, Surface, conductors, mechanical, ratings
-from openline import units as u
-
 # %% Setup
-drake = conductors.astm.b232.DRAKE
+from openline import mechanical, ratings
+from openline import units as u
+from openline.catalog.conductors.astm.b232 import DRAKE
+from openline.conductors import Surface
+from openline.environment import Environment
+from openline.lines import Strung
+
 weather = Environment(
     air=u.celsius(40),
     wind=u.m_per_s(0.61),
@@ -18,29 +19,15 @@ weather = Environment(
     elevation=u.m(0),
 )
 surface = Surface(emissivity=0.8, absorptivity=0.8)
+frequency = u.hz(60)
+span = u.m(300)
+stringing = Strung(u.kn(28), u.celsius(15))
 
 # %% Calculation
-ampacity = ratings.ampacity(
-    drake,
-    temperature=u.celsius(100),
-    frequency=u.hz(60),
-    environment=weather,
-    surface=surface,
-)
+ampacity = ratings.ampacity(DRAKE, weather, surface, u.celsius(100), frequency)
 temperature = ratings.temperature(
-    drake,
-    current=u.amperes(1000),
-    frequency=u.hz(60),
-    environment=weather,
-    surface=surface,
+    DRAKE, weather, surface, u.amperes(1000), frequency
 )
-print("Ampacity at 100 °C:", ampacity)
-print("Temperature at 1000 A:", temperature)
+midspan_sag = mechanical.sag(DRAKE, stringing, span, temperature)
 
-sag = mechanical.sag(
-    drake,
-    span=u.m(300),
-    strung=Strung(u.kn(28), u.celsius(15)),
-    temperature=temperature,
-)
-print("Midspan sag at 1000 A:", sag)
+# Results: ampacity, temperature, midspan_sag

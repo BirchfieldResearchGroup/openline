@@ -1,56 +1,58 @@
-"""openline._designs, behind ``openline.conductors`` and ``openline.structures``: every design of a
-class, every design known by a word, each once, in its collection's order; a module per class at
-its type's own path; a design by its reference; and the data sheet a design prints."""
+"""openline.catalog, behind ``openline.conductors``, ``openline.structures`` and
+``openline.hardware``: every design of a class, every design known by a word, each once, in
+its collection's order; a module per class at its type's own path; a design by its reference;
+and the data sheet a design prints."""
 
 import re
-from importlib import import_module
 
 import pytest
 
-from openline import _designs, conductors, structures
-from openline.conductors.astm import b231, b856
-from openline.conductors.astm.b232 import DRAKE
-from openline.conductors.csa import c61089
-from openline.structures.frame import TH_230
-from openline.structures.tower import D_2_D_2018_3_T1
-from openline.types import Design
-from openline.types.conductors import ACSR, ASTM, Conductor
-from openline.types.conductors.astm import B231, B232, B779_AW
-from openline.types.conductors.bs import BS_EN50182_AL3
-from openline.types.conductors.iec import A1_Syz
-from openline.types.structures import Frame, Structure, Tower
+from openline import catalog
+from openline.catalog.conductors.astm import b231, b856
+from openline.catalog.conductors.astm.b232 import DRAKE
+from openline.catalog.conductors.csa import c61089
+from openline.catalog.hardware.yoke import Y2TT050S1800
+from openline.catalog.structures.frame import TRICERATOPS
+from openline.catalog.structures.tower import BRACHIOSAURUS
+from openline.conductors import ACSR, ASTM, Conductor
+from openline.conductors.astm import B231, B232, B779_AW
+from openline.conductors.bs import BS_EN50182_AL3
+from openline.conductors.iec import A1_Syz
+from openline.hardware import DiscString, InsulatorString, Yoke
+from openline.records import Design
+from openline.structures import Frame, Structure, Tower
 
 
 def test_of_gives_every_design_of_a_class_and_its_subclasses() -> None:
-    assert all(DRAKE in conductors.of(cls) for cls in (B232, ACSR, ASTM, Conductor))
+    assert all(DRAKE in catalog.of(cls) for cls in (B232, ACSR, ASTM, Conductor))
 
 
 def test_of_gives_conductors_from_the_smallest_up() -> None:
-    areas = [conductor.area for conductor in conductors.of(Conductor)]
+    areas = [conductor.area for conductor in catalog.of(Conductor)]
     assert areas == sorted(areas)
 
 
 def test_of_gives_structures_by_their_names() -> None:
-    names = [structure.name for structure in structures.of(Structure)]
+    names = [structure.name for structure in catalog.of(Structure)]
     assert names == sorted(names)
 
 
 def test_named_finds_every_design_known_by_a_word() -> None:  # ACSR, ACSS, CSA alike
-    assert {DRAKE, b856.DRAKE, c61089.DRAKE} <= set(conductors.named("Drake"))
+    assert {DRAKE, b856.DRAKE, c61089.DRAKE} <= set(catalog.named("Drake", Conductor))
 
 
 def test_named_finds_a_word_in_any_case() -> None:
-    assert structures.named("d-2-d-2018.3 t1") == (D_2_D_2018_3_T1,)
+    assert catalog.named("brachiosaurus", Structure) == (BRACHIOSAURUS,)
 
 
 def test_named_finds_only_designs_known_by_the_word() -> None:
-    assert all("Drake" in drake.code_words for drake in conductors.named("drake"))
-    assert structures.named("drake") == ()
+    assert all("Drake" in drake.code_words for drake in catalog.named("drake", Conductor))
+    assert catalog.named("drake", Structure) == ()
 
 
 def test_a_design_under_two_names_is_listed_once() -> None:  # Bitteroot, printed Bitterroot too
     assert b231.BITTERROOT is b231.BITTEROOT
-    assert conductors.of(B231).count(b231.BITTEROOT) == 1
+    assert catalog.of(B231).count(b231.BITTEROOT) == 1
 
 
 @pytest.mark.parametrize(
@@ -62,25 +64,26 @@ def test_a_design_under_two_names_is_listed_once() -> None:  # Bitteroot, printe
         (BS_EN50182_AL3, "conductors.bs.bs_en50182_al3"),
         (Tower, "structures.tower"),
         (Frame, "structures.frame"),
+        (DiscString, "hardware.disc_string"),
+        (InsulatorString, "hardware.insulator_string"),
+        (Yoke, "hardware.yoke"),
     ],
     ids=lambda value: getattr(value, "__name__", None),
 )
-def test_a_class_s_designs_are_at_its_type_s_own_path(cls: type[Design], path: str) -> None:
-    assert _designs.path(cls) == path
+def test_each_catalog_group_declares_its_kind(cls: type[Design], path: str) -> None:
+    assert catalog.group(path).cls is cls
 
 
-def test_every_listed_design_is_in_its_class_s_module() -> None:
-    listed: tuple[Design, ...] = (*conductors.of(Conductor), *structures.of(Structure))
-    astray = [
-        design.title
-        for design in listed
-        if design not in vars(import_module(f"openline.{_designs.path(type(design))}")).values()
-    ]
-    assert astray == []
+def test_all_catalog_keys_round_trip() -> None:
+    for collection in ("conductors", "structures", "hardware"):
+        for table in catalog.groups(collection):
+            for name, design in table.entries.items():
+                assert catalog.reference(design) == f"{table.key}.{name}"
+                assert catalog.resolve(catalog.reference(design)) is design
 
 
 def test_a_reference_names_its_design() -> None:
-    assert _designs.resolve("conductors.astm.b232.DRAKE") is DRAKE
+    assert catalog.resolve("conductors.astm.b232.DRAKE") is DRAKE
 
 
 @pytest.mark.parametrize(
@@ -90,7 +93,7 @@ def test_a_reference_names_its_design() -> None:
 )
 def test_a_reference_to_no_design_is_refused(reference: str) -> None:
     with pytest.raises(ValueError, match=re.escape(reference)):
-        _designs.resolve(reference)
+        catalog.resolve(reference)
 
 
 def test_a_design_prints_its_title_then_its_values_labeled() -> None:
@@ -99,7 +102,12 @@ def test_a_design_prints_its_title_then_its_values_labeled() -> None:
     assert ["core", str(DRAKE.core)] in [row.split(None, 1) for row in rows]
 
 
-def test_a_design_prints_no_value_it_is_not_given() -> None:  # TH-230 gives no line angles
-    labels = {row.split()[0] for row in str(TH_230).splitlines()[1:]}
-    assert TH_230.line_angles == ()
+def test_a_design_prints_no_value_it_is_not_given() -> None:  # Triceratops gives no line angles
+    labels = {row.split()[0] for row in str(TRICERATOPS).splitlines()[1:]}
+    assert TRICERATOPS.line_angles == ()
     assert ("voltages" in labels, "line_angles" in labels) == (True, False)
+
+
+def test_a_design_prints_a_record_it_holds_by_its_own_text() -> None:  # a yoke's bundle
+    rows = [row.split(None, 1) for row in str(Y2TT050S1800).splitlines()[1:]]
+    assert ["bundle", "2 conductors, 457.2 mm apart"] in rows

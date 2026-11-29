@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.webp" width="100%" alt="ACSR Bluebird to ASTM B232, its four layers of aluminum wires cut back one by one to its steel core">
+  <img src="https://raw.githubusercontent.com/BirchfieldResearchGroup/openline/main/docs/images/banner.webp" width="100%" alt="ACSR Bluebird to ASTM B232, its four layers of aluminum wires cut back one by one to its steel core">
 </p>
 
 # OpenLine
@@ -8,39 +8,41 @@
 [![PyPI](https://img.shields.io/pypi/v/openline?label=PyPI)](https://pypi.org/project/openline/)
 [![Python 3.12 to 3.14](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue)](https://pypi.org/project/openline/)
 [![Documentation](https://img.shields.io/readthedocs/openline?label=docs)](https://openline.readthedocs.io)
-[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/BirchfieldResearchGroup/openline/blob/main/LICENSE)
 
 OpenLine is a Python library for modeling overhead transmission lines. It calculates line
-impedance and admittance, conductor ampacity, sag, and tension, with a catalog of conductors
-and structures drawn from standards and manufacturer documents.
+impedance and admittance, conductor ampacity, sag, and tension, with a catalog of conductors,
+structures and line hardware drawn from standards and manufacturer documents.
 
-[Documentation](https://openline.readthedocs.io): examples, conductors, structures, and API.
+[Documentation](https://openline.readthedocs.io): examples, conductors, structures, hardware,
+and API.
 
 ```bash
 pip install openline
 ```
 
 ```python
-from openline import conductors, electrical, mechanical, units as u
+from openline import electrical, mechanical, units as u
+from openline.catalog.conductors.astm.b232 import DRAKE
 
-drake = conductors.astm.b232.DRAKE
-resistance = electrical.resistance(drake, temperature=u.celsius(75), frequency=u.hz(60))
-print(resistance)  # 0.08559 Ω/km
-print(mechanical.mass(drake))  # 1.63 kg/m
+resistance = electrical.resistance(DRAKE, u.celsius(75), u.hz(60))  # 0.08567 Ω/km
+mass = mechanical.mass(DRAKE)  # 1.63 kg/m
 ```
 
 | Module | Purpose |
 | --- | --- |
-| `conductors` | Conductor designs by standard, with `of` and `named` to search them |
-| `structures` | Tower, frame, and pole designs, with `of` and `named` to search them |
-| `electrical` | Conductor resistance and named line impedance/admittance, including sequence conversion |
-| `ratings` | Ampacity, temperature, and temperature profiles using IEEE Std 738-2023 |
+| `catalog` | Shipped designs, exact references, lookup by type and name |
+| `conductors`, `structures`, `hardware` | Construction rules, geometry and fittings |
+| `lines` | Line assembly, circuits, shield wires and stringing conditions |
+| `matching` | Fit catalog lines to a branch equivalent |
+| `electrical` | Line impedance and admittance, sequence values, wave propagation, and conductor resistance |
+| `ratings` | Ampacity and conductor temperature, steady or transient, by IEEE Std 738-2023 |
 | `mechanical` | Mass, strength, elasticity, expansion, sag, and tension |
+| `limits` | NESC tension and clearance rules, and voltage checks for assembled lines |
+| `materials` | Metal, wood and concrete properties, by class and grade |
+| `environment` | Weather, sun and earth |
+| `records` | Designs and records, and the `Missing` error |
 | `units` | Typed quantities and scalar, complex, or matrix unit conversion |
-| `types` | Detailed construction, material, geometry, and result types |
-
-Common inputs such as `Line`, `Circuit`, `Strung`, `Environment`, and `Surface` are exported
-from `openline`. Advanced component models remain in `electrical.series` and `electrical.shunt`.
 
 Calculations take a conductor's construction, its materials and its standard alone; the catalog
 holds no reported values. The

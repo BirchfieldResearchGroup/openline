@@ -3,13 +3,42 @@
 # Measured coordinates are rounded to 10 mm. Dimensioned mounts replace measured
 # tip positions exactly; body and root boundaries retain their measured positions.
 # The 2000 mm AD90 outrigger and the ADT peak carry the drawn earthwire mounts.
+# Saltasaurus is the nominal AS4 AD10 transverse face in figure 3.4.1. The middle arm spans
+# 22400 mm and the top is 52520 mm above ground. Arm reaches and heights, ground width and
+# dimensioned leg levels use the printed dimensions. Other joints are measured to 10 mm.
+# Only solid front-face steelwork is entered. Projected crossings do not establish joints.
+# The nominal base is 12291 mm square over the heels. The M6, M3, E3, E6, E9 and E12 base
+# widths are 10085, 11188, 13394, 14497, 15600 and 16703 mm; their steelwork is not modeled.
+# Camarasaurus is the nominal AD25 transverse face. Its three pairs of steel arm tips are
+# 9100, 11900 and 10500 mm from the centerline, at 40570, 30870 and 21920 mm above ground.
+# The 54020 mm overall height and vertical dimension chains locate the levels. The base is
+# 14265 mm square over the heels. The 4770 mm leg panel and arm reaches calibrate the
+# intermediate joint offsets. Measured joints are rounded to 10 mm. Only solid front-face
+# members are entered. The AD25 key diagram (TWR_STD-BB-AS4AD25-TOW-KLD-S-0001)
+# dimensions the steel tips. Its schedule lists conductor and earthwire swivel assemblies
+# without a drawing number. The crossarm plans give no dimensioned fitting pin centers.
+# Amargasaurus, Rapetosaurus and Alamosaurus correspond respectively to AD, AD90 and ADT.
 # p. 1, Figure 3.4.1: "AS4 AD TYPE TOWER (0-2 DEG)", "AS4 AD90 TYPE TOWER
 # (55-90 DEG)", "AS4 ADT TYPE TOWER"; dimensions in mm.
 # Heights follow the printed vertical dimension chains.
+# AD, AD90 and ADT use one circuit on each side of the centerline, an educated guess.
+# The figure does not number the circuits. AD10 and AD25 keep their circuits unspecified.
+# AD10 and AD25 each have six nominal phase supports at the dimensioned crossarm tips.
+# Only transverse offset and height are given. Longitudinal pin offsets and strain-string
+# directions depend on the swivel assemblies. A strain string runs along the line from its
+# support, normal to the transverse elevation.
+# The single earthwire is supported at the centered peak on AD10 and AD25. The nominal
+# axis uses the dimensioned steel height. The swivel pin and clamp offsets are unspecified.
 title = "Kintore to Tealing 400 kV Overhead Line: tower design"
 publisher = "SSEN Transmission"
 url = "https://www.ssen-transmission.co.uk/globalassets/projects/kintore-to-tealing-400kv-ohl-section-37-application/volume-3-chapter-3/volume-3---chapter-3---figures-3.4.1---3.4.3---tower-design.pdf"
 sha256 = "cd4e05026525bd5e911f0d8c0669671fbce4d8a081887c97497ae9bae920c5de"
 retrieved = 2026-10-24
-cited_by = ["openline.structures.tower"]
-pending = ["p. 1, Figure 3.4.1: remaining AS4 drawings; AD90 and ADT pilot attachments", "p. 2, Figure 3.4.2", "p. 3, Figure 3.4.3"]
+cited_by = ["openline.catalog.structures.tower"]
+pending = [
+  "p. 1, Figure 3.4.1: AD55, ADJ and BD towers",
+  "AD10 swivel assembly and AD90 and ADT pilot attachments",
+  "AD25 phase and earthwire pin centers: top, middle and bottom crossarm drawings TWR_STD-BB-AS4AD25-XARM-GA-S-0001, -0002 and -0003 and the swivel assembly details",
+  "p. 2, Figure 3.4.2",
+  "p. 3, Figure 3.4.3",
+]

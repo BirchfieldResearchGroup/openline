@@ -1,0 +1,15 @@
+# Printed p. 17, C-IVI-1: phase axes span 19000 mm, earthwires span 13500 mm.
+# From the earthwire plane the centre bundle drops 3650 mm and the outer bundles 9650 mm.
+# The centre yoke dimensions the twin bundle at 450 mm. Mount coordinates are approximate:
+# the V upper links measure ±3.45 m across and 0.8 m below the earthwires (nearest 0.05 m).
+# Heights use the registered earthwire plane of MT-008-004; along is the transverse plane.
+title = "Meath-Tyrone 400 kV Interconnection Development: Tower Outline Evaluation and Selection Report"
+publisher = "ESB International / EirGrid and NIE"
+url = "https://www.pleanala.ie/publicaccess/PCI/PCI1/PCI0001/01%20-%20EirGrid%20North%20South%20Interconnector%20Project%20DAF%20November%202014/North%20South%20-%20Draft%20Application%20File/Reference%20Documents/EirGrid%20and%20NIE%20%282009%29%20Tower%20Outline%20Evaluation%20and%20Selection%20Report.pdf"
+sha256 = "14e004c6147a3fe1914a9731e10a41de5248499ca18accf916b10f09fceeb42d"
+retrieved = 2026-11-28
+cited_by = [
+  "openline.catalog.hardware.insulator_string",
+  "openline.catalog.hardware.yoke",
+  "openline.catalog.structures.tower",
+]

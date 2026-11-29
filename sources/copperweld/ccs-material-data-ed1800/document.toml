@@ -16,4 +16,4 @@ year = 2014
 url = "https://img1.wsimg.com/blobby/go/3b4c01a4-1521-4239-aeb6-f0c1de411f46/downloads/Copperweld_Copper_Conductor.pdf?ver=1720650843017"
 sha256 = "a0d7a39569b0e6b0de137b574310f60317729ec762b78c90b992a8ced32e6ecc"
 retrieved = 2026-10-26
-cited_by = ["openline.types.materials"]
+cited_by = ["openline.materials"]

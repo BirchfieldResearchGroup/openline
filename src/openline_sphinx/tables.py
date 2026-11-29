@@ -104,13 +104,25 @@ def table(
     return result
 
 
-def block(given: Block) -> nodes.table:
-    """A specification's table, under its caption."""
+def block(given: Block, docname: str) -> nodes.table:
+    """A specification's table, under its caption. ``docname`` is the page its links are on."""
     rows: list[list[Cell]] = [list(row) for row in given.rows]
-    if given.keys:
-        for row, key in zip(rows, given.keys, strict=True):
-            row[0] = Selection(text=str(row[0]), key=key)
+    if given.keys or given.choices:
+        column = given.selection_column
+        keys = given.keys or ("",) * len(rows)
+        for index, (row, key) in enumerate(zip(rows, keys, strict=True)):
+            row[column] = Selection(
+                text=str(row[column]),
+                key=key,
+                choice=given.choices[index] if given.choices else None,
+            )
+    if given.links:
+        for row, reference in zip(rows, given.links, strict=True):
+            if reference:
+                row[0] = link(str(row[0]), reference, docname)
     result = table(given.headers, rows, numeric=given.numeric)
+    if given.choices:
+        result["classes"].append("openline-filterable")
     result.insert(0, nodes.title(text=given.title))
     return result
 

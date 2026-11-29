@@ -11,14 +11,14 @@ from dataclasses import replace
 
 import pytest
 
-from openline import conductors
-from openline.conductors.astm import b231, b232, b524, b778, b857
-from openline.conductors.csa.c61089 import OWL
-from openline.conductors.iec.a2_syz import CODE_16_6_1
-from openline.types import Missing
-from openline.types.conductors import ACAR, Conductor
-from openline.types.conductors.strands import Band, Center, Hand, HelicalBand, Helix, Ring
-from openline.types.units import mm, mm2
+from openline import catalog
+from openline.catalog.conductors.astm import b231, b232, b524, b778, b857
+from openline.catalog.conductors.csa.c61089 import OWL
+from openline.catalog.conductors.iec.a2_syz import CODE_16_6_1
+from openline.conductors import ACAR, Conductor
+from openline.conductors.strands import Band, Center, Hand, HelicalBand, Helix, Ring
+from openline.records import Missing
+from openline.units import mm, mm2
 from openline_sphinx.figures import cutback, section
 from openline_sphinx.presentation.conductors import caption, figures
 
@@ -45,7 +45,7 @@ def parts(root: ET.Element) -> dict[str, list[ET.Element]]:
 
 
 def test_every_section_draws_each_wire_openline_lays_once() -> None:
-    for record in conductors.of(Conductor):
+    for record in catalog.of(Conductor):
         layers, filled = section.laid(record)
         root = ET.fromstring(section.section(record, "", interactive=False, occurrence=""))
         groups = parts(root)
@@ -148,7 +148,7 @@ CONSTRUCTIONS = [  # three to eighty-four wires, two metals in one ring, one to 
     b232.BLUEBIRD,
     next(
         c
-        for c in conductors.of(Conductor)
+        for c in catalog.of(Conductor)
         if cutback.helical(c) and any(len(layer.wires) == 3 for layer in c.layers)
     ),
 ]

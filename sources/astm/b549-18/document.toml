@@ -1,0 +1,23 @@
+# Table 2: the aluminum layers' lay ratios by stranding; the core's to ASTM B500/B500M (8.1).
+# Table 3: the rating factors; table 4: the increments for mass and resistance. 8.2: right hand
+# outside, reversed layer to layer. 10.1 rates the core at ASTM B502's stress at 1% extension.
+# 12.2: aluminum-clad steel at 0.08480 ohm mm2/m.
+# Of the mixed strandings (AWAC), 3/4 is entered: Fig. 1 lays it as openline does, one ring of
+# both metals about a core wire, at the lay table 4's 1.5% gives the aluminum, which gives the
+# core its 1.1%. 2/5, 4/3 and 5/2 are not: openline lists no conductor of them, and Fig. 1 lays
+# 4/3 and 5/2 about an aluminum wire, where openline lays the core's wires first.
+# Table 1: 85 conductors by code name, aluminum and core wires, rated strength and mass. Its
+# strengths agree with ASTM B502/B502M-23's AW2, median 0.0%. Its 25 AWAC rows are not entered:
+# openline lists none of them. Swallow/AW is class A alone, whose 6/1 lay table 2 bounds 8 to
+# 16; openline lays class AA's, 12 to 16.
+# Left out as misprinted: the code names Catbrid/AW, Mallary/AW, Sooter/AW and Ospray/AW.
+# Against B549-13: 8.3 is new, each layer's lay ratio at most the one's beneath it, as openline's
+# lays are; table 2 groups its rows anew, at the same ratios; tables 1, 3 and 4 are unchanged.
+
+title = "Standard Specification for Concentric-Lay-Stranded Aluminum Conductors, Aluminum-Clad Steel Reinforced for Use in Overhead Electrical Conductors"
+publisher = "ASTM International"
+designation = "ASTM B549-18"
+year = 2018
+sha256 = "f1bb823bd19835ad9e7592038b1955a1d029eed7d46abc51b42aa00050fcd2a5"
+retrieved = 2026-11-28
+cited_by = ["openline.conductors.astm"]

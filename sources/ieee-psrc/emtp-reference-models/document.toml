@@ -11,4 +11,4 @@ publisher = "IEEE PES Power System Relaying and Control Committee"
 url = "https://www.pes-psrc.org/kb/report/074.pdf"
 sha256 = "9dbadf220557025b14c45b6b81dbce0d5971b1b187d090a3518e3db8f0b532d4"
 retrieved = 2026-10-22
-cited_by = ["openline.electrical.series", "openline.electrical.shunt"]
+cited_by = ["openline.electrical"]

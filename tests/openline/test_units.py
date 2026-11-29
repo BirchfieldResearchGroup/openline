@@ -1,26 +1,18 @@
-"""openline.types.units: quantities stored in SI, each of one kind. A quantity keeps to its kind,
+"""openline.units: quantities stored in SI, each of one kind. A quantity keeps to its kind,
 prints as a number and its unit's symbol, and reads in any unit of its kind; temperatures neither
 add nor subtract. Every unit has one symbol, ``SYMBOLS``; the inch-pound units keep their exact
 definitions, and AWG gauges their diameters."""
 
-import inspect
 from collections import Counter
-from collections.abc import Callable
 from typing import Any
 
 import pytest
 
 from openline import units as u
 
-type UnitFunction = Callable[[float], u.Quantity[Any]]
-
-
-def is_unit(value: object) -> bool:
-    """Whether ``value`` is a unit: a function of a number, ``value``, giving a quantity."""
-    return inspect.isfunction(value) and list(inspect.signature(value).parameters) == ["value"]
-
-
-UNITS: list[UnitFunction] = [f for name in u.__all__ if is_unit(f := getattr(u, name))]
+UNITS: list[u.Conversion[Any]] = [
+    value for name in u.__all__ if isinstance(value := getattr(u, name), u.Conversion)
+]
 SI: list[type[u.Unit]] = [
     unit
     for name in u.__all__
@@ -38,12 +30,12 @@ def read(text: str) -> u.Quantity[Any]:
 
 
 def test_every_unit_has_exactly_one_symbol() -> None:
-    named = Counter(unit.__name__ for unit in u.SYMBOLS.values())
-    assert named == Counter(unit.__name__ for unit in UNITS)
+    assert UNITS
+    assert Counter(u.SYMBOLS.values()) == Counter(UNITS)
 
 
 def test_a_unit_s_symbol_names_it() -> None:
-    assert [unit.__name__ for unit in UNITS if u.SYMBOLS[u.symbol(unit)] is not unit] == []
+    assert all(u.SYMBOLS[unit.symbol] is unit for unit in UNITS)
 
 
 def test_no_two_si_units_share_a_symbol() -> None:
@@ -57,7 +49,7 @@ def test_an_si_unit_s_symbol_names_the_unit_that_measures_in_it() -> None:  # "�
 
 
 def test_a_quantity_prints_as_a_number_and_its_unit_s_symbol() -> None:
-    printed = {unit.__name__: str(unit(1.234)) for unit in UNITS}
+    printed = {unit.symbol: str(unit(1.234)) for unit in UNITS}
     unread = {
         name: text
         for (name, text), unit in zip(printed.items(), UNITS, strict=True)
@@ -82,6 +74,18 @@ def test_a_quantity_reads_in_any_unit_of_its_kind() -> None:
     assert u.mm(28.1432).to(u.inch) == pytest.approx(1.108)
 
 
+def test_reading_or_recasting_an_incompatible_dimension_fails() -> None:
+    with pytest.raises(TypeError, match="Length uses m, Frequency uses Hz"):
+        u.m(1).to(u.hz)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="Length uses m, Frequency uses Hz"):
+        u.Length.of(u.hz(60))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("unit", UNITS, ids=lambda unit: unit.symbol)
+def test_each_conversion_round_trips_to_its_own_unit(unit: u.Conversion[Any]) -> None:
+    assert unit(-3.125).to(unit) == pytest.approx(-3.125)
+
+
 def test_a_temperature_reads_from_its_unit_s_own_zero() -> None:
     assert (u.celsius(75).si, u.Temperature(348.15).to(u.celsius)) == pytest.approx((348.15, 75))
 
@@ -98,6 +102,7 @@ def test_a_reactance_reads_in_a_resistance_s_units() -> None:
         (u.ft, 0.3048),
         (u.mi, 1609.344),
         (u.cmil, 5.067074790974977e-10),
+        (u.lb_per_ft, 0.45359237 / 0.3048),
         (u.lb_per_kft, 0.45359237 / 304.8),
         (u.lbf, 4.4482216152605),
         (u.psi, 6894.757293168361),
@@ -105,9 +110,9 @@ def test_a_reactance_reads_in_a_resistance_s_units() -> None:
         (u.ft_per_s, 0.3048),
         (u.w_per_ft2, 1 / 0.3048**2),
     ],
-    ids=lambda value: getattr(value, "__name__", None),
+    ids=lambda value: getattr(value, "symbol", None),
 )
-def test_an_inch_pound_unit_keeps_its_exact_definition(unit: UnitFunction, si: float) -> None:
+def test_an_inch_pound_unit_keeps_its_exact_definition(unit: u.Conversion[Any], si: float) -> None:
     assert unit(1).si == pytest.approx(si, rel=1e-12, abs=0)
 
 
@@ -135,6 +140,18 @@ def test_quantities_of_different_kinds_do_not_add() -> None:
 def test_a_resistance_and_a_reactance_do_not_add_though_they_share_a_unit() -> None:
     with pytest.raises(TypeError):
         u.ohm_per_km(1) + u.ReactancePerLength(1)  # type: ignore[operator]
+
+
+def test_a_whole_line_s_resistance_and_reactance_are_in_ohms() -> None:
+    resistance, reactance = u.ohms(4.2), u.Reactance.of(u.ohms(27.5))
+    assert (resistance.si, reactance.to(u.ohms)) == (4.2, 27.5)
+    assert (str(resistance), str(reactance)) == ("4.2 Ω", "27.5 Ω")
+    assert u.SYMBOLS[u.Ohm.symbol] is u.ohms
+
+
+def test_a_resistance_and_a_reactance_in_ohms_do_not_add() -> None:
+    with pytest.raises(TypeError):
+        u.ohms(1) + u.Reactance(1)  # type: ignore[operator]
 
 
 def test_a_quantity_scales_only_by_a_number() -> None:

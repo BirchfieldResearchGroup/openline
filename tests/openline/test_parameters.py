@@ -1,13 +1,14 @@
-"""openline.types.parameters: a line's matrices in sequence coordinates, each three-phase circuit
-by its symmetrical components with every coupling kept, and one circuit transposed ideally."""
+"""openline.electrical.results: a line's matrices in sequence coordinates, each three-phase circuit
+by its symmetrical components with every coupling kept; one circuit transposed ideally; and a
+circuit's zero-, positive- and negative-sequence values read from its phase matrices."""
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from openline.types.lines import Phases
-from openline.types.parameters import Parameters
-from openline.types.units import (
+from openline.electrical.matrices import Phases
+from openline.electrical.results import Parameters
+from openline.units import (
     Admittance,
     ConductancePerLength,
     Impedance,
@@ -29,8 +30,13 @@ LINE: Matrix = 1e-5 * np.array(
 )
 
 
+def shunt(matrix: Matrix) -> Matrix:
+    """A different matrix to stand for the admittance, in S/m: half the transpose, times j."""
+    return np.asarray(0.5j * matrix.T, dtype=np.complex128)
+
+
 def parameters(matrix: Matrix, labels: tuple[str, ...]) -> Parameters:
-    """A matrix's numbers as both a line's impedance, in Ω/m, and its admittance, in S/m."""
+    """A line with ``matrix`` as its impedance, in Ω/m, and ``shunt(matrix)`` as its admittance."""
     return Parameters(
         impedance=Phases(
             tuple(
@@ -47,7 +53,7 @@ def parameters(matrix: Matrix, labels: tuple[str, ...]) -> Parameters:
                     Admittance(ConductancePerLength(v.real), SusceptancePerLength(v.imag))
                     for v in row
                 )
-                for row in matrix
+                for row in shunt(matrix)
             ),
             labels,
         ),
@@ -74,10 +80,11 @@ def coupling(given: Parameters) -> float:
 
 def test_sequence_takes_each_circuit_to_its_symmetrical_components_keeping_every_coupling() -> None:
     blocks = np.kron(np.eye(2), COMPONENTS)
-    expected = np.linalg.solve(blocks, SIX @ blocks)
+    series = np.linalg.solve(blocks, SIX @ blocks)
+    across = np.linalg.solve(blocks, shunt(SIX) @ blocks)
     sequence = DOUBLE.sequence()
-    np.testing.assert_allclose(sequence.impedance.to(ohm_per_m), expected, atol=1e-14)
-    np.testing.assert_allclose(sequence.admittance.to(s_per_m), expected, atol=1e-14)
+    np.testing.assert_allclose(sequence.impedance.to(ohm_per_m), series, atol=1e-14)
+    np.testing.assert_allclose(sequence.admittance.to(s_per_m), across, atol=1e-14)
 
 
 def test_sequence_labels_each_circuit_s_zero_positive_and_negative() -> None:
@@ -94,20 +101,45 @@ def test_a_transposed_circuit_s_sequences_do_not_couple() -> None:
 
 
 def test_zero_positive_and_negative_are_the_sequence_matrix_s_diagonal() -> None:
-    sequence = parameters(LINE, abc("main")).sequence()
-    diagonal = [sequence.impedance[f"main.{n}", f"main.{n}"] for n in "012"]
-    found = [each.impedance for each in (sequence.zero, sequence.positive, sequence.negative)]
-    assert found == diagonal
+    given = parameters(LINE, abc("main"))
+    sequence = given.sequence()
+    for n, each in zip("012", (given.zero, given.positive, given.negative), strict=True):
+        series = sequence.impedance[f"main.{n}", f"main.{n}"].to(ohm_per_m)
+        across = sequence.admittance[f"main.{n}", f"main.{n}"].to(s_per_m)
+        assert each.impedance.to(ohm_per_m) == pytest.approx(series, rel=1e-12)
+        assert each.admittance.to(s_per_m) == pytest.approx(across, rel=1e-12)
 
 
-def test_sequence_entries_are_of_sequence_coordinates_alone() -> None:
-    with pytest.raises(ValueError, match="sequence coordinates"):
-        _ = parameters(LINE, abc("main")).positive
+def test_transposing_a_circuit_leaves_its_sequence_values() -> None:
+    given = parameters(LINE, abc("main"))
+    for each in ("zero", "positive", "negative"):
+        whole = getattr(given, each).impedance.to(ohm_per_m)
+        transposed = getattr(given.transposed(), each).impedance.to(ohm_per_m)
+        assert transposed == pytest.approx(whole, rel=1e-12)
 
 
-def test_sequence_entries_are_of_one_circuit_alone() -> None:
-    with pytest.raises(ValueError, match="one circuit"):
-        _ = DOUBLE.sequence().positive
+def test_a_symmetric_circuit_s_positive_and_negative_sequences_are_alike() -> None:
+    given = parameters(LINE, abc("main"))
+    positive, negative = (each.impedance.to(ohm_per_m) for each in (given.positive, given.negative))
+    assert positive == pytest.approx(negative, rel=1e-12)
+
+
+def test_sequence_values_are_read_from_phase_coordinates() -> None:
+    with pytest.raises(ValueError, match="already in sequence coordinates"):
+        _ = parameters(LINE, abc("main")).sequence().positive
+
+
+def test_sequence_values_are_of_one_circuit() -> None:
+    with pytest.raises(ValueError, match=r"one circuit: select it with circuit\(name\)"):
+        _ = DOUBLE.positive
+
+
+def test_a_circuit_s_own_matrices_are_its_block_of_the_line_s() -> None:
+    east = DOUBLE.circuit("east")
+    np.testing.assert_allclose(east.impedance.to(ohm_per_m), SIX[3:, 3:])
+    np.testing.assert_allclose(east.admittance.to(s_per_m), shunt(SIX)[3:, 3:])
+    assert east.impedance.labels == abc("east")
+    assert east.positive == parameters(SIX[3:, 3:], abc("east")).positive
 
 
 def test_only_one_circuit_transposes_ideally() -> None:

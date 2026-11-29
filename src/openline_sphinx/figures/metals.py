@@ -4,7 +4,7 @@ figures.css colors the most particular of them it styles, light or dark."""
 
 from functools import cache
 
-from openline.types.materials import Material
+from openline.materials import Material
 
 
 @cache

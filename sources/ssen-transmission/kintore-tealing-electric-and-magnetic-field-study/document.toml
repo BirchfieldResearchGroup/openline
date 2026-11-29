@@ -1,0 +1,13 @@
+# Section 3.1, table 3.1: three Araucaria subconductors per phase at 500 mm spacing.
+# Applied to the Kintore to Tealing AS4 configurations AD, AD10, AD25, AD90 and ADT.
+# Tables 3.2–3.3 and section 5.4, figure 4 (PDF p. 73): the three levels on each
+# side form one circuit. Numbered left to right in the catalog transverse elevation.
+# WSP input table (PDF p. 34): 24-disc suspension, 6 m; 22-disc tension, 7.6 m.
+# Section 3.3 (p. 36) identifies these as approximate planning lengths. Section 1
+# (p. 33) identifies AD and BD as suspension towers.
+title = "Kintore to Tealing 400 kV Overhead Line: Electric and Magnetic Field Study Report"
+publisher = "SSEN Transmission"
+url = "https://www.ssen-transmission.co.uk/globalassets/projects/kintore-to-tealing-400kv-ohl-section-37-application/electric-and-magnetic-field-study-report/electric-magnetic-field-study-report.pdf"
+sha256 = "5981df5457fd13ea81e775e3e9352d01632f1db5947cd1761be48c2e51f67e72"
+retrieved = 2026-11-28
+cited_by = ["openline.catalog.hardware.disc_string", "openline.catalog.hardware.yoke"]

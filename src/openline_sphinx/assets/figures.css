@@ -60,7 +60,7 @@
 }
 
 /* A wire's metal: the most particular of its material's classes styled here, the general
-   first, as openline.types.materials derives them. */
+   first, as openline.materials derives them. */
 .ol-Metal { --ol-metal: var(--ol-unknown); }
 .ol-Aluminum { --ol-metal: var(--ol-aluminum); }
 .ol-AluminumAlloy { --ol-metal: var(--ol-alloy); }
@@ -178,12 +178,23 @@
   stroke-width: 0.6;
   vector-effect: non-scaling-stroke;
 }
+.ol-elevation .ol-disc {
+  fill: var(--ol-figure-ground);
+  stroke: var(--ol-figure-ink);
+  stroke-width: 0.7;
+  vector-effect: non-scaling-stroke;
+}
+.ol-elevation .ol-conductor { fill: var(--ol-figure-ink); }
 .ol-ground { pointer-events: none; }
 .ol-anchor .ol-dot {
   fill: var(--ol-figure-ground);
   stroke: var(--ol-figure-ink);
   stroke-width: 1.1;
   vector-effect: non-scaling-stroke;
+}
+.ol-anchor[data-ol-wire="phase"] .ol-dot {
+  fill: var(--ol-figure-accent);
+  stroke: var(--ol-figure-ground);
 }
 .ol-anchor .ol-hit, .ol-anchor .ol-ring { display: none; }
 .ol-anchor[role="button"] { cursor: pointer; }
@@ -198,17 +209,6 @@
 .ol-anchor.ol-active .ol-dot { fill: var(--ol-figure-accent); stroke: var(--ol-figure-accent); }
 .ol-anchor:focus-visible { outline: none; }
 
-.ol-dimensions-toggle {
-  padding: 0.25rem 0.5rem;
-  border: 1px solid var(--ol-figure-border);
-  border-radius: 0.2rem;
-  background: var(--ol-figure-ground);
-  color: var(--ol-figure-ink);
-  font: inherit;
-  font-size: 0.8125rem;
-  min-block-size: 2rem;
-  cursor: pointer;
-}
 .ol-dimensions-toggle[aria-pressed="true"] {
   border-color: var(--ol-figure-accent);
   color: var(--ol-figure-accent);
@@ -255,7 +255,7 @@ button.ol-selection.ol-active::before { background: currentColor; }
 .openline-table tr.ol-active > :is(td, th) {
   background: color-mix(in srgb, var(--color-brand-primary) 7%, var(--color-background-primary));
 }
-:is(button.ol-selection, .ol-dimensions-toggle):focus-visible {
+:is(button.ol-selection, .ol-control):focus-visible {
   outline: 2px solid var(--color-brand-primary);
   outline-offset: 3px;
 }
@@ -266,7 +266,6 @@ button.ol-selection.ol-active::before { background: currentColor; }
 }
 @media print {
   .openline-figure { break-inside: avoid; print-color-adjust: exact; }
-  .ol-dimensions-toggle { display: none; }
   .openline-figure[data-dimensions="false"] .ol-dimension { display: block; }
   .ol-anchor .ol-ring { display: none; }
   .ol-anchor.ol-active .ol-dot { fill: var(--ol-figure-ground); stroke: currentColor; }

@@ -6,20 +6,13 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from openline.conductors import Conductor
+from openline.conductors.designations import Code, Designation, Gauge, Inch, Kcmil, Mm2, WireGauge
+from openline.conductors.strands import Hand, Helix, Trapezoidal
+from openline.materials import Steel
 from openline.mechanical import strength
-from openline.types import Missing
-from openline.types.conductors import Conductor
-from openline.types.conductors.designations import (
-    Code,
-    Designation,
-    Gauge,
-    Kcmil,
-    Mm2,
-    WireGauge,
-)
-from openline.types.conductors.strands import Hand, Helix, Trapezoidal
-from openline.types.materials import Steel
-from openline.types.units import Force, aught, awg, kcmil, kn, mm, mm2, symbol
+from openline.records import Missing
+from openline.units import Force, aught, awg, inch, kcmil, kn, mm, mm2
 
 from ..figures import cutback, section
 from ..quantities import QUANTITIES, calculated
@@ -59,29 +52,33 @@ def designation(value: Designation) -> dict[Header, str]:
     """Keep nominal sizes, conductor gauges, wire gauges and codes distinct."""
     match value:
         case Kcmil():
-            return {("Nominal size", symbol(kcmil)): f"{value.kcmil:g}"}
+            return {("Nominal size", kcmil.symbol): f"{value.kcmil:g}"}
         case Mm2():
-            return {("Nominal size", symbol(mm2)): f"{value.mm2:g}"}
+            return {("Nominal size", mm2.symbol): f"{value.mm2:g}"}
         case Gauge():
             return {("Conductor gauge", "AWG"): aught(value.gauge)}
         case WireGauge():
             return {("Wire gauge", "AWG"): aught(value.gauge)}
         case Code():
             return {("Code", ""): str(value.code)}
+        case Inch():
+            return {("Nominal diameter", inch.symbol): value.size}
         case _:
             raise TypeError(f"Unsupported designation: {type(value).__name__}")
 
 
 def size(value: Designation) -> str:
-    """A designation in one cell, its unit after it: 795 kcmil, 4/0 AWG, 240 mm²; a wire gauge
-    and a code as printed: No. 6, 16."""
+    """A designation in one cell, its unit after it: 795 kcmil, 4/0 AWG, 240 mm², 3/8 in; a
+    wire gauge and a code as printed: No. 6, 16."""
     match value:
         case Kcmil():
-            return f"{value.kcmil:g}\u202f{symbol(kcmil)}"
+            return f"{value.kcmil:g}\u202f{kcmil.symbol}"
         case Mm2():
-            return f"{value.mm2:g}\u202f{symbol(mm2)}"
+            return f"{value.mm2:g}\u202f{mm2.symbol}"
         case Gauge():
             return f"{aught(value.gauge)}\u202fAWG"
+        case Inch():
+            return f"{value.size}\u202f{inch.symbol}"
         case WireGauge() | Code():
             return str(value)
         case _:
@@ -91,7 +88,7 @@ def size(value: Designation) -> str:
 def nominal(value: Designation) -> float:
     """A designation's size, in square meters, by which a standard's tables order its conductors:
     an AWG gauge's, its solid wire's area; a code number's, so many mm²; a gauge of wires', one
-    wire's area."""
+    wire's area. A nominal diameter is ordered by the area of its circle."""
     match value:
         case Kcmil():
             return kcmil(value.kcmil).si
@@ -101,6 +98,8 @@ def nominal(value: Designation) -> float:
             return math.pi / 4 * awg(aught(value.gauge)).si ** 2
         case Code():
             return mm2(value.code).si
+        case Inch():
+            return math.pi / 4 * value.diameter.si**2
         case _:
             raise TypeError(f"Unsupported designation: {type(value).__name__}")
 
@@ -139,7 +138,7 @@ def specification(record: Conductor) -> tuple[tuple[str, str], ...]:
         ),
         ("Stranding", stranding(record)),
         *((quantity.label, quantity.text(record)) for quantity in QUANTITIES),
-        *([(STRENGTH, f"{rated.to(kn):.4g}\u202f{symbol(kn)}")] if rated is not None else []),
+        *([(STRENGTH, f"{rated.to(kn):.4g}\u202f{kn.symbol}")] if rated is not None else []),
     )
 
 
@@ -188,7 +187,7 @@ def layers(record: Conductor) -> Block | None:
         ("Part", ""),
         ("Wires", ""),
         ("Lay ratio", ""),
-        ("Lay", symbol(mm)),
+        ("Lay", mm.symbol),
         ("Hand", ""),
     ]
     return Block("Layers", headers, rows, frozenset({2, 3, 4}), tuple(keys))
@@ -214,11 +213,12 @@ def grids(listed: Sequence[tuple[str, Conductor]]) -> list[Grid]:
     size alone, a table for each way of giving it; each with its stranding and quantities, its
     specification giving the rest."""
     sized = {
-        Kcmil: f"By size in {symbol(kcmil)}",
-        Mm2: f"By size in {symbol(mm2)}",
+        Kcmil: f"By size in {kcmil.symbol}",
+        Mm2: f"By size in {mm2.symbol}",
         Gauge: "By AWG gauge",
         Code: "By code number",
         WireGauge: "By wire gauge",
+        Inch: "By nominal diameter",
     }
     groups: list[tuple[str, bool, list[tuple[str, Conductor]]]] = [
         ("By code word", True, [item for item in listed if item[1].code_words]),
@@ -269,7 +269,7 @@ def sheet(record: Conductor) -> Sheet:
                 ("Part", ""),
                 ("Wires", ""),
                 ("Shape", ""),
-                ("Wire diameter", symbol(mm)),
+                ("Wire diameter", mm.symbol),
                 ("Material", ""),
             ],
             [list(part) for part in given],
@@ -283,7 +283,7 @@ def sheet(record: Conductor) -> Sheet:
         blocks.append(
             Block(
                 "Strength by grade",
-                [("Grade", ""), (STRENGTH, symbol(kn))],
+                [("Grade", ""), (STRENGTH, kn.symbol)],
                 [list(g) for g in grades],
                 frozenset({1}),
                 (),

@@ -1,13 +1,15 @@
 """Compare candidate sizes
 
-Compare ampacity and 60 Hz resistance for three ASTM B232 conductors with the same 26/7
-construction, at 100 °C and the stated weather and surface conditions.
+Compare ampacity and 60 Hz resistance for three 26/7 ASTM B232 conductors at 100 °C.
 """
 
-from openline import Environment, Surface, conductors, electrical, ratings
-from openline import units as u
-
 # %% Setup
+from openline import electrical, ratings
+from openline import units as u
+from openline.catalog.conductors.astm.b232 import DRAKE, GROSBEAK, STARLING
+from openline.conductors import Surface
+from openline.environment import Environment
+
 weather = Environment(
     air=u.celsius(40),
     wind=u.m_per_s(0.61),
@@ -16,16 +18,14 @@ weather = Environment(
     elevation=u.m(0),
 )
 surface = Surface(emissivity=0.8, absorptivity=0.8)
+frequency = u.hz(60)
+temperature = u.celsius(100)
 
 # %% Calculation
-catalog = conductors.astm.b232
-for conductor in (catalog.GROSBEAK, catalog.STARLING, catalog.DRAKE):
-    ampacity = ratings.ampacity(
-        conductor,
-        temperature=u.celsius(100),
-        frequency=u.hz(60),
-        environment=weather,
-        surface=surface,
-    )
-    resistance = electrical.resistance(conductor, temperature=u.celsius(100), frequency=u.hz(60))
-    print(f"{conductor.title}: {ampacity}; {resistance}")
+readings = []
+for conductor in (GROSBEAK, STARLING, DRAKE):
+    ampacity = ratings.ampacity(conductor, weather, surface, temperature, frequency)
+    resistance = electrical.resistance(conductor, temperature, frequency)
+    readings.append((conductor.title, ampacity, resistance))
+
+# Results: readings | Conductor | Ampacity | AC resistance

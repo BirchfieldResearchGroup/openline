@@ -1,0 +1,15 @@
+# Souza (2020), printed p. 49, table 1 and p. 51, figure 20. Measured from the pole axis,
+# D, F and E locate the upper ground wire, phases and lower auxiliary ground wire.
+# From the lowest phase, the other two phases are B and 2B up, the upper ground wire
+# is 2B + C up and the auxiliary wire is A down. Section 3.2.4 identifies its steel arm.
+# Figure 35 (p. 78) independently lists all five wire centers for the standard 138 kV pole.
+# Figure 36 (p. 79) is the 138 kV supercompact trial with longer posts on the 69 kV framing.
+
+title = "Modelo e estudo de sobretensões de energização e descarga atmosférica nos padrões compacto e supercompacto urbanos de linhas de distribuição de alta tensão 138 kV"
+publisher = "Universidade Tecnológica Federal do Paraná"
+designation = "Souza, dissertação de mestrado, UTFPR Curitiba"
+year = 2020
+url = "https://riut.utfpr.edu.br/jspui/bitstream/1/5079/1/sobretensoesenergizacaocompactosupercompacto.pdf"
+sha256 = "fbe46137091a7cbae490d10cd6fb718a6070006b94065f8676c448d7f3bcabf6"
+retrieved = 2026-11-28
+cited_by = ["openline.catalog.structures.pole"]

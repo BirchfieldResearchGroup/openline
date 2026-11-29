@@ -5,11 +5,11 @@ none where openline does not have what it takes."""
 from collections.abc import Callable
 from functools import cache
 
+from openline.conductors import Conductor
 from openline.electrical import internal_impedance
 from openline.mechanical import mass
-from openline.types import Missing
-from openline.types.conductors import Conductor
-from openline.types.units import (
+from openline.records import Missing
+from openline.units import (
     Area,
     Length,
     MassPerLength,

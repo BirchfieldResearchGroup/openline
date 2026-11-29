@@ -1,50 +1,39 @@
 """Temperature, sag, and impedance
 
-Calculate how conductor temperature changes sag and phase-A self impedance. Sag is measured
-below the support position, not as clearance above terrain. The line calculation applies the
-supplied temperature to phase and shield-wire sag.
+Compare midspan sag and phase-A self impedance as a 300 m Drake span warms.
 """
 
-from openline import (
-    Circuit,
-    Earth,
-    Line,
-    Shield,
-    Strung,
-    conductors,
-    electrical,
-    mechanical,
-    structures,
-)
-from openline import units as u
-
 # %% Setup
-drake = conductors.astm.b232.DRAKE
-frame = structures.frame.TH_230
-stringing = Strung(tension=u.kn(28), temperature=u.celsius(15))
+from openline import electrical, mechanical
+from openline import units as u
+from openline.catalog.conductors.astm.b232 import DRAKE, TURKEY
+from openline.catalog.hardware.disc_string import TM_1A_230_12
+from openline.catalog.structures.frame import TRICERATOPS
+from openline.environment import Earth
+from openline.lines import Circuit, Line, Shield, Strung
+
+stringing = Strung(u.kn(28), u.celsius(15))
+shield_stringing = Strung(u.kn(8), u.celsius(15))
+circuit = Circuit.uniform(
+    DRAKE, TRICERATOPS.phases, stringing, insulator=TM_1A_230_12, voltage=u.kv(230)
+)
+shields = Shield.each(TURKEY, TRICERATOPS.shields, shield_stringing)
 line = Line(
-    structure=frame,
+    structure=TRICERATOPS,
     height=u.m(22),
     span=u.m(300),
-    circuits=(
-        Circuit.uniform(
-            drake,
-            at=dict(zip("ABC", frame.phases, strict=True)),
-            strung=stringing,
-            insulator_drop=u.m(2.5),
-        ),
-    ),
-    shields=Shield.each(
-        conductors.astm.b232.TURKEY,
-        at=frame.shields,
-        strung=Strung(u.kn(8), u.celsius(15)),
-    ),
-    earth=Earth(resistivity=u.ohm_m(100), relative_permittivity=10),
+    circuits=(circuit,),
+    shields=shields,
+    earth=Earth(u.ohm_m(100), 10),
 )
+frequency = u.hz(60)
 
 # %% Calculation
+readings = []
 for degrees in (15, 75, 150):
     temperature = u.celsius(degrees)
-    sag = mechanical.sag(drake, span=line.span, strung=stringing, temperature=temperature)
-    impedance = electrical.impedance(line, temperature=temperature, frequency=u.hz(60))
-    print(f"{degrees} °C: sag={sag}; phase-A self impedance={impedance['main.A', 'main.A']}")
+    sag = mechanical.sag(DRAKE, stringing, line.span, temperature)
+    impedance = electrical.impedance(line, temperature, frequency)
+    readings.append((temperature, sag, impedance["main.A", "main.A"]))
+
+# Results: readings | Temperature | Midspan sag | Phase A self impedance

@@ -5,7 +5,6 @@ dependencies, not one for each module of the code."""
 
 import ast
 import hashlib
-from importlib import import_module
 from inspect import getfile
 from pathlib import Path
 
@@ -15,7 +14,10 @@ from sphinx.environment import BuildEnvironment
 import openline
 
 STAMP = "openline-code.sha256"
-DATA = ("conductors", "structures")  # openline's catalog: a page depends on its own module
+DATA = {
+    ("catalog", "conductors"),
+    ("catalog", "structures"),
+}  # openline's catalog: a page depends on its own module
 
 
 def code() -> list[Path]:
@@ -25,7 +27,7 @@ def code() -> list[Path]:
     found = [
         path
         for path in sorted(package.rglob("*.py"))
-        if path.relative_to(package).parts[0] not in DATA
+        if path.relative_to(package).parts[:2] not in DATA
     ]
     return found + sorted(extension.rglob("*.py"))
 
@@ -67,8 +69,3 @@ def note(env: BuildEnvironment, *paths: str | Path) -> None:
     env.note_dependency(str(Path(env.doctreedir) / STAMP))
     for path in paths:
         env.note_dependency(str(path))
-
-
-def source(module: str) -> str:
-    """The file of a catalog module, within openline: ``conductors.astm.b232``."""
-    return getfile(import_module(f"{openline.__name__}.{module}"))

@@ -1,14 +1,14 @@
-"""Numerical propagation kernel, imported only by propagation calculations."""
+"""Numerical propagation kernel."""
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.linalg import expm, solve, sqrtm  # type: ignore[import-untyped]
 from scipy.optimize import linear_sum_assignment  # type: ignore[import-untyped]
 
-from ..types.lines import Line, Phases
-from ..types.parameters import Parameters
-from ..types.propagation import Propagation, PropagationMode, PropagationSweep
-from ..types.units import (
+from openline.electrical.matrices import Phases
+from openline.electrical.waves import Propagation, PropagationMode, PropagationSweep
+from openline.lines import Line
+from openline.units import (
     Attenuation,
     CharacteristicAdmittance,
     Conductance,
@@ -19,25 +19,11 @@ from ..types.units import (
     PropagationConstant,
     Susceptance,
     Temperature,
-    ohm_per_m,
-    s_per_m,
 )
-from . import parameters
+
+from ._parameters import prepare
 
 type Matrix = NDArray[np.complex128]
-
-
-def _terminal_blocks(yc: Matrix, h: Matrix) -> tuple[Matrix, Matrix]:
-    """Admittance for equal/opposite end voltages: (I +/- H)^-1 (I -/+ H) Yc.
-
-    Terminal passivity requires both Hermitian parts to be positive semidefinite;
-    decaying modes alone are insufficient. Currents point into both ends.
-    """
-    identity = np.eye(len(h))
-    return (
-        np.linalg.solve(identity + h, identity - h) @ yc,
-        np.linalg.solve(identity - h, identity + h) @ yc,
-    )
 
 
 def minimum_delays(sweep: PropagationSweep, *, magnitude_cutoff: float) -> tuple[Duration, ...]:
@@ -93,9 +79,13 @@ def calculate(
 ) -> PropagationSweep:
     found: list[Propagation] = []
     previous: Matrix | None = None
+    prepared = prepare(line, temperature)
     for frequency in frequencies:
+        z, y = prepared.solve(frequency)
         sample, previous = _sample(
-            parameters(line, temperature=temperature, frequency=frequency),
+            z,
+            y,
+            line.labels,
             frequency,
             length,
             previous,
@@ -105,10 +95,13 @@ def calculate(
 
 
 def _sample(
-    parameters: Parameters, frequency: Frequency, length: Length, previous: Matrix | None
+    z: Matrix,
+    y: Matrix,
+    labels: tuple[str, ...],
+    frequency: Frequency,
+    length: Length,
+    previous: Matrix | None,
 ) -> tuple[Propagation, Matrix]:
-    z = np.asarray(parameters.impedance.to(ohm_per_m), dtype=np.complex128)
-    y = np.asarray(parameters.admittance.to(s_per_m), dtype=np.complex128)
     gamma = np.asarray(sqrtm(y @ z), dtype=np.complex128)
     function = np.asarray(expm(-length.si * gamma), dtype=np.complex128)
     yc = np.asarray(solve(gamma, y), dtype=np.complex128)
@@ -126,7 +119,6 @@ def _sample(
         / np.sum(vectors.conj() * (z @ vectors), axis=0)
     )
 
-    labels = parameters.impedance.labels
     omega = 2 * np.pi * frequency.si
     modes = tuple(
         PropagationMode(

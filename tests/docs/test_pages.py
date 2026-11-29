@@ -3,15 +3,12 @@ written where it changed and every other file of its tree removed."""
 
 import ast
 from pathlib import Path
-from types import SimpleNamespace
-from typing import cast
 
 import pytest
-from sphinx.application import Sphinx
 
-from openline import _designs
-from openline.conductors.astm import b231, b232
-from openline.types.conductors import Conductor
+from openline import catalog
+from openline.catalog.conductors.astm import b231, b232
+from openline.conductors import Conductor
 from openline_sphinx import pages
 from openline_sphinx.presentation.conductors import grids, nominal
 
@@ -21,18 +18,25 @@ def argument(page: str, directive: str) -> str:
     return page.split(f"{{{directive}}} ")[1].partition("\n")[0]
 
 
-@pytest.mark.parametrize("collection", ["conductors", "structures"])
+TREES = {
+    "conductors": pages.conductor_pages,
+    "structures": pages.structure_pages,
+    "hardware": pages.hardware_pages,
+}
+
+
+@pytest.mark.parametrize("collection", TREES)
 def test_each_catalog_module_has_a_table_and_each_design_a_specification(collection: str) -> None:
-    written = (pages.conductor_pages if collection == "conductors" else pages.structure_pages)()
+    written = TREES[collection]()
     tables = [argument(p, "openline:catalog") for p in written.values() if "openline:catalog" in p]
-    assert sorted(tables) == sorted(_designs.modules(collection))
+    assert sorted(tables) == sorted(tuple(g.key for g in catalog.groups(collection)))
     specifications = [page for page in written.values() if "openline:spec" in page]
     assert sorted(argument(page, "openline:spec") for page in specifications) == sorted(
-        f"{module}.{name}" for module in tables for name in _designs.designs(module)
+        f"{module}.{name}" for module in tables for name in catalog.group(module).entries
     )
     for page in specifications:  # an orphan, described, titled by its design's title
         assert page.startswith("---\norphan: true\nmyst:\n  html_meta:\n    description: ")
-        title, details = pages.named(_designs.resolve(argument(page, "openline:spec")))
+        title, details = pages.named(catalog.resolve(argument(page, "openline:spec")))
         assert f"\n# {title}\n" in page
         assert " · ".join(details) in page
         assert ":catalog:\n" in page
@@ -68,25 +72,20 @@ def test_writing_rewrites_what_changed_and_removes_the_rest(tmp_path: Path) -> N
     assert [path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*")] == ["index.md"]
 
 
-def test_a_catalog_module_of_two_classes_writes_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    mixed = {"DRAKE": b232.DRAKE, "ARBUTUS": b231.ARBUTUS}
-    monkeypatch.setattr(_designs, "designs", lambda module: mixed)
-    config = SimpleNamespace(openline_catalog=True, openline_examples="")
-    app = cast(Sphinx, SimpleNamespace(srcdir=tmp_path, config=config))
+def test_a_catalog_group_refuses_a_second_class() -> None:
+    from openline.catalog._group import Group
+
     with pytest.raises(ValueError, match="must list designs of one class"):
-        pages.generate(app)
-    assert not any(tmp_path.iterdir())
+        Group("test.b232", type(b232.DRAKE), __file__, {"ARBUTUS": b231.ARBUTUS})
 
 
-@pytest.mark.parametrize("module", _designs.modules("conductors"))
+@pytest.mark.parametrize("module", tuple(g.key for g in catalog.groups("conductors")))
 def test_a_standard_lists_conductors_by_code_word_then_by_each_way_of_sizing(module: str) -> None:
     # Each conductor once: those known by a code word, then a table for each way the rest are
     # sized, kcmil apart from mm², each table by size, as a standard's tables order them.
     listed = {
         name: design
-        for name, design in _designs.designs(module).items()
+        for name, design in catalog.group(module).entries.items()
         if isinstance(design, Conductor)
     }
     found = grids(list(listed.items()))

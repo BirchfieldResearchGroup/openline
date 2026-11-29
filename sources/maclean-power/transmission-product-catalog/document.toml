@@ -1,0 +1,18 @@
+# Connection hardware, CXH40 to CXH52: yoke plates for two and three conductors, each by its
+# catalog number, the spacing of its conductor holes (A) and its dimensions; CXH40, CXH41,
+# CXH44, CXH46 and CXH50 are in openline.catalog.hardware.yoke. The assemblies DCA3 and TCA7 draw a
+# plate's fittings; CDH8, the LS suspension clamps' heights. A yoke's drop below one
+# conductor held at the same support is read from them, an educated guess.
+
+title = "Transmission Product Catalog"
+publisher = "MacLean Power Systems"
+sha256 = "13b5ad90d6c32aeb0cd7e09cfd1b23a38b8f96afcdc3b4fa449d2ee1fd1feae3"
+retrieved = 2026-10-22
+cited_by = ["openline.catalog.hardware.yoke"]
+pending = [
+  "CXH38-CXH52: the other yoke plates, and the 13 and 24 in spacings their numbers name",
+  "CDH7-CDH22: suspension clamps, by conductor size",
+  "SP-PS2-SP-PS9: phase spacers",
+  "LP3-LP25: line posts, 15 to 230 kV, by section length; they need InsulatorString to take Hold.POST and matches to choose a post at each post support",
+  "TAI3-TAI12: polymer suspension and V-string insulators, 69 to 230 kV, by section length, which leaves out the conductor clamp",
+]

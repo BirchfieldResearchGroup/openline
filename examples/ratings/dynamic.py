@@ -1,20 +1,21 @@
 """Temperature during an overload
 
-Model 900 A for an hour, 1200 A for 40 minutes, then 600 A for an hour. Wind drops halfway
-through the overload. Solar input is fixed. Output sampling does not change the solver's
-time steps; every interval boundary and the initial temperature are included.
+Follow Drake through a 1200 A overload, a wind drop, and recovery at 600 A.
+Each minute starts at the temperature reached the minute before.
 """
 
+# %% Setup
 from dataclasses import replace
 from datetime import timedelta
 
 import matplotlib.pyplot as plt
 
-from openline import Environment, Interval, Surface, conductors, ratings
+from openline import ratings
 from openline import units as u
+from openline.catalog.conductors.astm.b232 import DRAKE
+from openline.conductors import Surface
+from openline.environment import Environment
 
-# %% Setup
-drake = conductors.astm.b232.DRAKE
 weather = Environment(
     air=u.celsius(40),
     wind=u.m_per_s(0.61),
@@ -23,52 +24,52 @@ weather = Environment(
     elevation=u.m(0),
 )
 surface = Surface(emissivity=0.8, absorptivity=0.8)
-
+frequency = u.hz(60)
 calm = replace(weather, wind=u.m_per_s(0.2))
-initial = ratings.temperature(
-    drake,
-    current=u.amperes(900),
-    frequency=u.hz(60),
-    environment=weather,
-    surface=surface,
-)
+minute = timedelta(minutes=1)
 
 # %% Calculation
-schedule = [
-    Interval(current=u.amperes(900), environment=weather, duration=timedelta(hours=1)),
-    Interval(current=u.amperes(1200), environment=weather, duration=timedelta(minutes=20)),
-    Interval(current=u.amperes(1200), environment=calm, duration=timedelta(minutes=20)),
-    Interval(current=u.amperes(600), environment=weather, duration=timedelta(hours=1)),
-]
-profile = ratings.temperature_profile(
-    drake,
-    schedule,
-    frequency=u.hz(60),
-    surface=surface,
-    initial_temperature=initial,
-    sample_every=timedelta(minutes=1),
+schedule = (
+    [(900, weather)] * 60
+    + [(1200, weather)] * 20
+    + [(1200, calm)] * 20
+    + [(600, weather)] * 60
 )
-print("Peak sampled temperature:", max(profile.temperatures))
-print("Final temperature:", profile.temperatures[-1])
+initial = ratings.temperature(DRAKE, weather, surface, u.amperes(900), frequency)
+temperatures = [initial]
+for amps, air in schedule:
+    temperature = ratings.temperature(
+        DRAKE,
+        air,
+        surface,
+        u.amperes(amps),
+        frequency,
+        duration=minute,
+        initial=temperatures[-1],
+    )
+    temperatures.append(temperature)
+
+peak = max(temperatures)
+final = temperatures[-1]
+
+# Results: peak, final
 
 # %% Plot
-fig, ax = plt.subplots(num="Conductor temperature over the load and wind schedule")
-ax.plot(
-    [elapsed.total_seconds() / 60 for elapsed in profile.elapsed],
-    [temperature.to(u.celsius) for temperature in profile.temperatures],
+plt.style.use("openline.gallery")
+fig, (load, wind, temp) = plt.subplots(
+    3,
+    sharex=True,
+    height_ratios=(1, 1, 2),
+    figsize=(7.2, 5),
+    num="Overload response",
 )
-ax.set(xlabel="Elapsed time (min)", ylabel="Conductor temperature (°C)", xlim=(0, 160))
-ax.text(2, 0.97, "900 A", transform=ax.get_xaxis_transform(), va="top", fontsize=9)
-for minute, label in ((60, "1200 A"), (80, "Low wind"), (100, "600 A\nWind restored")):
-    ax.axvline(minute, color="#777777", linewidth=0.6, linestyle=":")
-    ax.text(
-        90 if minute == 80 else minute + 2,
-        0.97,
-        label,
-        transform=ax.get_xaxis_transform(),
-        ha="center" if minute == 80 else "left",
-        va="top",
-        fontsize=9,
-    )
-ax.set_ylim(top=160)
+currents = [amps for amps, _ in schedule]
+wind_speeds = [air.wind.to(u.m_per_s) for _, air in schedule]
+load.stairs(currents, baseline=None)
+wind.stairs(wind_speeds, baseline=None)
+temp.plot([t.to(u.celsius) for t in temperatures])
+
+load.set(ylabel="Current (A)", yticks=sorted(set(currents)))
+wind.set(ylabel="Wind (m/s)", yticks=sorted(set(wind_speeds)))
+temp.set(xlabel="Time (min)", ylabel="Temperature (°C)", xlim=(0, len(schedule)))
 plt.show()

@@ -1,13 +1,19 @@
-# p. 1: "NOT TO SCALE". Wire positions and the 70 ft 10 in arm half-width are printed.
+# Tyrannosaurus is the tangent tower on p. 1. "NOT TO SCALE". Wire positions and the
+# 70 ft 10 in arm half-width are printed.
 # Legs, body, head, crossarms and peaks are measured from the outline, rounded to inches:
 # x is scaled by the arm half-width; y by the 13 ft shield-to-crossarm interval.
 # The wire plane uses the printed 19 ft 6 in drop independently.
 # Each string has 34 counted disc profiles; diameter (8 in) and occupied length
 # (15 ft 4 in) are measured from those profiles.
+# Each phase is drawn as six conductors hung from one yoke, at the corners of a hexagon, two
+# beneath its plate. No spacing between them is dimensioned. By the printed 47 ft 6 in between
+# phases the hexagon's side measures 16 in, its top two 8.8 in below the V's pins, and each
+# conductor 5 in across: the bundle is a symbol, though openline.catalog.hardware.yoke takes those
+# measures for its six-conductor yoke. The strings' discs are in openline.catalog.hardware.disc_string.
 title = "Typical 765 kV tangent tower"
 publisher = "LCRA Transmission Services Corporation / Oncor"
 url = "https://www.lcra.org/download/765-kv-tangent-tower-drawing/?wpdmdl=38522"
 sha256 = "6ab88bb9f35c9b059cb7e218ec7751b0b11537e0f5a661c9ca65bd24aedd1179"
 retrieved = 2026-10-24
-cited_by = ["openline.structures.tower"]
+cited_by = ["openline.catalog.hardware.disc_string", "openline.catalog.hardware.yoke", "openline.catalog.structures.tower"]
 pending = ["p. 1: 200 ft right of way"]

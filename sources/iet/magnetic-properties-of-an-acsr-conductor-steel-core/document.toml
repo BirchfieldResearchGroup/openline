@@ -1,0 +1,26 @@
+# By R. A. Meyberg, F. M. Absi Salas, L. A. M. C. Domingues, M. A. Sens, M. T. Correia de
+# Barros and A. C. S. Lima. Section 2.1: two galvanized steel strands of 2.68 mm, from the core
+# of ACSR Duck, magnetized at 60 Hz from 40 °C to 230 °C; it describes no tension on them.
+# Figure 8, p. 147: the real part and the loss part of the complex relative permeability
+# against peak field strength, a curve for each of 40, 70, 100, 130, 160, 190, 200 and 230 °C.
+# openline.materials takes each curve's first point, at 100 A/m, the lowest field
+# strength measured, as steel's relative permeability: 46 - j2, 57 - j2, 33 - j1, 61 - j2,
+# 59 - j2, 47 - j2, 35 - j1 and 29 - j1.
+# The figure is vector: the page is read as SVG, in PDF points. Both panels' ticks put 0 A/m
+# at x 77.213 and 1000 A/m at x 121.734; every curve's first marker is at x 81.665, 100 A/m.
+# Panel a's ticks put Re 0 at y 141.271 and Re 300 at y 52.025; panel b's put -Im 0 at
+# y 277.305 and -Im 500 at y 200.488. Each marker's outline is centered 0.65 to 0.84 points
+# below its curve, except the square, which is centered on it. A reading is the marker's
+# center with that offset removed; the offsets agree between the two panels to 0.02 points.
+# Following each curve's midline back to its first point gives the same readings within one
+# unit. Readings before rounding: Re 46.1, 57.2, 32.9, 61.1, 59.1, 47.5, 34.8, 29.4;
+# -Im 1.9, 2.3, 1.3, 2.4, 2.3, 2.2, 0.8, 0.9.
+
+title = "Magnetic properties of an ACSR conductor steel core at temperatures up to 230 °C and their impact on the transformer effect"
+publisher = "The Institution of Engineering and Technology"
+designation = "IET Science, Measurement & Technology 15(2)"
+year = 2021
+url = "https://doi.org/10.1049/smt2.12016"
+sha256 = "108937894496785d4cfa6423a63c9ee972dc016f9aef5ae3279aba8fdde28148"
+retrieved = 2026-10-24
+cited_by = ["openline.materials"]

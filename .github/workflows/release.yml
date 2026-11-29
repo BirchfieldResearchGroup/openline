@@ -16,7 +16,16 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
       - run: uv run pytest
+      - run: uv run python -m openline.matching.storage
       - run: uv build
+      - name: Keep the wheel well under PyPI's 100 MB file limit
+        run: test "$(stat -c%s dist/*.whl)" -lt 50000000
+      - name: Check the wheel's packaged matching tables
+        run: >-
+          uv run --isolated --no-project --with dist/*.whl python -c
+          "from openline.matching.candidates import by_voltage;
+          from openline.matching.storage import read;
+          assert all(read(voltage) is not None for voltage in by_voltage())"
       - name: Tag matches the version in pyproject.toml
         run: test -f "dist/openline-${GITHUB_REF_NAME#v}.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

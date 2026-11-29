@@ -16,7 +16,7 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'ol-selection';
-      button.dataset.olKey = label.dataset.olKey;
+      Object.assign(button.dataset, label.dataset);
       if (target.dataset.olWire) button.dataset.olWire = target.dataset.olWire;
       button.textContent = label.textContent;
       button.setAttribute('aria-label', target.getAttribute('aria-label') || `Inspect ${label.textContent}`);
@@ -30,6 +30,11 @@
       .filter(([, key]) => key);
     const status = scope.querySelector('.ol-selection-status');
     let pinned = null;
+    scope.addEventListener('change', event => {
+      if (!event.target.matches('select.openline-table-filter')) return;
+      pinned = null;
+      paint(null);
+    });
 
     // Any drawing of a part selects it under the pointer; its first is the button keys reach.
     const keyOf = target => target instanceof Element
@@ -76,7 +81,8 @@
       }
       const owner = event.target.closest('svg');
       if (owner && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
-        const ring = [...owner.querySelectorAll('[role="button"]')];
+        const ring = [...owner.querySelectorAll('[role="button"]')]
+          .filter(item => !item.closest('g[display="none"]'));
         const step = ['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : -1;
         const next = ring[(ring.indexOf(event.target.closest('[role="button"]')) + step + ring.length) % ring.length];
         event.preventDefault();
@@ -94,7 +100,7 @@
         for (const anchor of anchors) {
           anchor.querySelector('.ol-hit')?.setAttribute('r', String(12 / scale));
           anchor.querySelector('.ol-ring')?.setAttribute('r', String(8 / scale));
-          anchor.querySelector('.ol-dot')?.setAttribute('transform', `scale(${0.6 / scale})`);
+          anchor.querySelector('.ol-dot')?.setAttribute('transform', `scale(${0.85 / scale})`);
         }
       };
       new ResizeObserver(resize).observe(svg);

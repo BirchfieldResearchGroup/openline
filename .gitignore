@@ -8,4 +8,6 @@ documents/
 docs/_build/
 docs/conductors/
 docs/examples/
+docs/hardware/
 docs/structures/
+src/openline/matching/_data/matches/

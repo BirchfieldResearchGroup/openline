@@ -24,6 +24,7 @@ def setup(app: "Sphinx") -> "ExtensionMetadata":
     app.add_config_value("openline_sources", "", "env", types=frozenset({str}))
     app.connect("config-inited", configure)
     app.add_css_file("openline.css", priority=500)
+    app.add_js_file("tables.js", loading_method="defer")
     return {
         "version": "0.1",
         "env_version": 12,

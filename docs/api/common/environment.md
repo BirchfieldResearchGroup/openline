@@ -1,4 +1,4 @@
 # Environment
 
-```{openline:api} openline.types.environment
+```{openline:api} openline.environment
 ```

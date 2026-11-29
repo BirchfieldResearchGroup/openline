@@ -11,7 +11,7 @@ from docutils import nodes
 from sphinx.application import Sphinx
 from sphinx.util.docutils import SphinxDirective
 
-from openline import _designs
+from openline import catalog
 
 from ..presentation import Figure, presenter
 from . import selection
@@ -24,13 +24,13 @@ class FigureNode(nodes.General, nodes.Element):
 @lru_cache(maxsize=8)
 def figures(reference: str) -> tuple[Figure, ...]:
     """A design's figures, drawn as a page asks for them; a page asks for one design's."""
-    design = _designs.resolve(reference)
+    design = catalog.resolve(reference)
     return presenter(design).figures(design)
 
 
 def request(directive: SphinxDirective, reference: str) -> list[FigureNode]:
     """A node for each of a design's figures."""
-    title = _designs.resolve(reference).title
+    title = catalog.resolve(reference).title
     found = []
     for view, figure in enumerate(figures(reference)):
         serial = directive.env.new_serialno("openline-figure")
@@ -51,7 +51,7 @@ def visit_html(writer: Any, node: FigureNode) -> None:
     figure = figures(node["reference"])[node["view"]]
     occurrence = f"ol-{node['occurrence']}-"
     toggle = (
-        '<button type="button" class="ol-dimensions-toggle" hidden>Dimensions</button>'
+        '<button type="button" class="ol-control ol-dimensions-toggle" hidden>Dimensions</button>'
         if figure.dimensioned
         else ""
     )

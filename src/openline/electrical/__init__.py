@@ -1,78 +1,66 @@
-"""Conductor resistance, named line parameters, and current-wave propagation.
-
-The ``series`` and ``shunt`` modules expose individual physical contributions for advanced work.
-"""
+"""Line impedance and admittance, current-wave propagation, and conductor resistance."""
 
 import math
 from collections.abc import Iterable
 from itertools import pairwise
 
-from ..types.lines import Line
-from ..types.parameters import Parameters
-from ..types.propagation import Propagation, PropagationSweep
-from ..types.units import Frequency, Length, Temperature
-from . import series, shunt
-from ._series import (
+from openline.electrical.waves import Propagation, PropagationSweep
+from openline.lines import Line
+from openline.units import Frequency, Length, Temperature
+
+from ._line import wires
+from ._parameters import parameters
+from ._propagation import calculate
+from .series import (
     gmr,
     impedance,
     internal_impedance,
-    magnetized,
     resistance,
     resistivity,
     temperature_coefficient,
 )
-from ._shunt import admittance
+from .shunt import admittance
 
 __all__ = [
     "admittance",
     "gmr",
     "impedance",
     "internal_impedance",
-    "magnetized",
     "parameters",
     "propagation",
     "propagation_sweep",
     "resistance",
     "resistivity",
-    "series",
-    "shunt",
     "temperature_coefficient",
+    "wires",
 ]
 
 
-def parameters(line: Line, *, temperature: Temperature, frequency: Frequency) -> Parameters:
-    """Both named line matrices per unit length, ready for sequence conversion."""
-    return Parameters(
-        impedance=impedance(line, temperature=temperature, frequency=frequency),
-        admittance=admittance(line, temperature=temperature, frequency=frequency),
-    )
-
-
 def propagation(
-    line: Line, *, temperature: Temperature, frequency: Frequency, length: Length
+    line: Line, temperature: Temperature, frequency: Frequency, length: Length
 ) -> Propagation:
-    """Forward current propagation and characteristic admittance at one frequency.
+    r"""Forward current waves over ``length`` of a line at one frequency.
 
-    ``length`` is the transmission distance; ``line.span`` sets support geometry.
-    Uses full coupled phase matrices, with Gamma = sqrt(YZ), H = exp(-length*Gamma),
-    and Yc = solve(Gamma, Y). Requires the ``openline[propagation]`` extra.
-    """
+    With the phase matrices :math:`\mathbf Z_\phi` and :math:`\mathbf Y_\phi` of
+    :func:`parameters` and the length :math:`\ell`,
+
+    .. math::  \boldsymbol\Gamma &= \sqrt{\mathbf Y_\phi\mathbf Z_\phi} \\
+               \mathbf H &= e^{-\ell\boldsymbol\Gamma} \\
+               \mathbf Y_c &= \boldsymbol\Gamma^{-1}\mathbf Y_\phi
+
+    so that forward phase currents and voltages satisfy
+    :math:`\mathbf I(\ell) = \mathbf H\,\mathbf I(0)` and :math:`\mathbf I = \mathbf Y_c\mathbf V`.
+    The length is independent of ``line.span``, which sets the sag."""
     return propagation_sweep(
         line, temperature=temperature, frequencies=(frequency,), length=length
     )[0]
 
 
 def propagation_sweep(
-    line: Line, *, temperature: Temperature, frequencies: Iterable[Frequency], length: Length
+    line: Line, temperature: Temperature, frequencies: Iterable[Frequency], length: Length
 ) -> PropagationSweep:
-    """Current propagation at positive, strictly increasing frequencies.
-
-    Modes are matched between adjacent samples by eigenvector overlap. Repeated modes
-    have no unique individual identity. ``minimum_delays(magnitude_cutoff=1e-5)``
-    estimates modal delays using magnitude-based cutoff and Bode phase reconstruction.
-    It uses the supplied samples without additional line-parameter calculations.
-    Requires the ``openline[propagation]`` extra.
-    """
+    """:func:`propagation` at each of ``frequencies``, positive and increasing, with each mode
+    tracked from one frequency to the next by eigenvector overlap."""
     sampled = tuple(frequencies)
     if not sampled or any(not math.isfinite(f.si) or f.si <= 0 for f in sampled):
         raise ValueError("propagation requires positive, finite frequencies")
@@ -80,10 +68,4 @@ def propagation_sweep(
         raise ValueError("propagation frequencies must be strictly increasing")
     if not math.isfinite(length.si) or length.si < 0:
         raise ValueError("propagation length must be finite and nonnegative")
-    try:
-        from ._propagation import calculate
-    except ModuleNotFoundError as error:
-        if error.name not in {"numpy", "scipy"}:
-            raise
-        raise ImportError("install 'openline[propagation]' for propagation calculations") from error
     return calculate(line, temperature=temperature, frequencies=sampled, length=length)

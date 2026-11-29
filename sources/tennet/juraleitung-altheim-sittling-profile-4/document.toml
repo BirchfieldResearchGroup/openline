@@ -1,0 +1,9 @@
+# The DA-4-DE-2018.1 strain towers list 6.50 m DA on the 380 kV circuits and 3.65 m DA on the
+# 110 kV circuits.
+
+title = "Juraleitung, Abschnitt C Altheim–Sittling: Profilplan Neubau, Blatt 4"
+publisher = "TenneT TSO"
+url = "https://regierung.niederbayern.bayern.de/mam/service/planfeststellungsverfahren/aktuell/20241202_sittling_altheim/u_07_01_04_7.1_profilplan_neubau_blatt_4.pdf"
+sha256 = "9731d42a5b877fbeff24c78e473eaff8db2e5d66ba7e8f35ea9d832e191262a5"
+retrieved = 2026-11-28
+cited_by = ["openline.catalog.hardware.composite_string", "openline.catalog.structures.tower"]

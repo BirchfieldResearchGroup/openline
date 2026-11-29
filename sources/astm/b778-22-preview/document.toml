@@ -1,6 +1,6 @@
 # 6.1 to 6.3, each aluminum layer's lay ratios: the outside layer 10 to 14 times its outside
 # diameter, the layer beneath it 10 to 16, the inner layers 10 to 17; its redline against B778-19,
-# 6.5, the outside layer right-handed: the strandings of openline.types.conductors.astm.B778.
+# 6.5, the outside layer right-handed: the strandings of openline.conductors.astm.B778.
 # The clean 2022 text stops at 6.3.
 # Tables 1 and 2: each conductor's size, outside diameter, wires and layers, the central wire
 # not counted (note 1: "a central core of one round aluminum wire or a seven-strand compact
@@ -25,4 +25,4 @@ year = 2022
 url = "https://standards.iteh.ai/catalog/standards/astm/9f4949ef-93a5-459b-8c69-abd9258fac58/astm-b778-22"
 sha256 = "e37c4ca5017b59d4534503137a472cc9536c8f77b190a25ea5e5a5c95df71d97"
 retrieved = 2026-10-26
-cited_by = ["openline.types.conductors.astm"]
+cited_by = ["openline.conductors.astm"]
