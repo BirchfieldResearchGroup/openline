@@ -1,16 +1,16 @@
 # Conductors
 
-```{openline:api} openline.types.conductors
+```{openline:api} openline.conductors
 ```
 
 ## Strands
 
-```{openline:api} openline.types.conductors.strands
+```{openline:api} openline.conductors.strands
 ```
 
 ## Designations
 
-```{openline:api} openline.types.conductors.designations
+```{openline:api} openline.conductors.designations
 ```
 
 ## Standards
@@ -20,20 +20,20 @@
 
 ## ASTM
 
-```{openline:api} openline.types.conductors.astm
+```{openline:api} openline.conductors.astm
 ```
 
 ## BS
 
-```{openline:api} openline.types.conductors.bs
+```{openline:api} openline.conductors.bs
 ```
 
 ## CSA
 
-```{openline:api} openline.types.conductors.csa
+```{openline:api} openline.conductors.csa
 ```
 
 ## IEC
 
-```{openline:api} openline.types.conductors.iec
+```{openline:api} openline.conductors.iec
 ```

@@ -1,19 +1,22 @@
 """Sag and tension as temperature changes
 
-Calculate midspan sag and horizontal tension for Drake across a 300 m level span. The stated
-28 kN stringing condition at 15 °C includes creep; this example does not model ice or wind loading.
+Calculate midspan sag and horizontal tension for Drake in a 300 m level span.
+The stringing tension includes creep.
 """
 
-from openline import Strung, conductors, mechanical
+from openline import mechanical
 from openline import units as u
+from openline.catalog.conductors.astm.b232 import DRAKE
+from openline.lines import Strung
 
-drake = conductors.astm.b232.DRAKE
 span = u.m(300)
-stringing = Strung(tension=u.kn(28), temperature=u.celsius(15))
+stringing = Strung(u.kn(28), u.celsius(15))
 
-print("Temperature (°C)  Sag (m)  Horizontal tension (kN)")
+readings = []
 for degrees in (-20, 15, 75, 100, 150):
     temperature = u.celsius(degrees)
-    sag = mechanical.sag(drake, span=span, strung=stringing, temperature=temperature)
-    tension = mechanical.tension(drake, span=span, strung=stringing, temperature=temperature)
-    print(f"{degrees:15}  {sag.to(u.m):7.2f}  {tension.to(u.kn):23.2f}")
+    sag = mechanical.sag(DRAKE, stringing, span, temperature)
+    tension = mechanical.tension(DRAKE, stringing, span, temperature)
+    readings.append((temperature, sag, tension))
+
+# Results: readings | Temperature | Midspan sag | Horizontal tension

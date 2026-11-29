@@ -1,20 +1,281 @@
-"""Towers, frames, poles, and their wire attachments."""
+"""Towers, frames and poles: what is built, and the supports where it holds wires. What a line
+hangs at them, its insulator strings and yokes, is the line's (``openline.hardware``).
 
-from typing import Any
+Coordinates run across the line, along it, and up from the structure datum.
+``at(height)`` places supports with the datum at ``height`` above ground."""
 
-from openline import _designs
-from openline.types.structures import Structure
+import math
+import re
+from abc import ABC
+from dataclasses import replace
+from typing import Self
 
-from . import frame, pole, tower
+from openline.materials import Concrete, Steel, Wood
+from openline.records import Design, Missing, Record
+from openline.structures.geometry import Point
+from openline.structures.members import Bar, Beam, Davit, PoleProfile
+from openline.structures.panels import Base, Body, Crossarm, Head, Leg, Part, Peak
+from openline.structures.supports import Hold, Support, Wire
+from openline.units import Angle, Length, Voltage
 
-__all__ = ["frame", "named", "of", "pole", "tower"]
+__all__ = [
+    "Datum",
+    "Frame",
+    "Ground",
+    "LineAngle",
+    "LowestCrossarm",
+    "LowestPhase",
+    "Pole",
+    "PoleTop",
+    "Structure",
+    "Tower",
+]
 
 
-def of[T: Structure[Any]](cls: type[T]) -> tuple[T, ...]:
-    """Return every structure of ``cls`` or its subclasses, in order of ``Structure.order``."""
-    return _designs.of(__name__, cls)
+class Datum(Record, ABC, kw_only=False):
+    """Coordinate reference and installation heights; an empty tuple leaves heights to the line."""
+
+    heights: tuple[Length, ...]
+    """The heights above the ground it is built at."""
+
+    def __str__(self) -> str:
+        what = re.sub(r"(?<!^)(?=[A-Z])", " ", type(self).__name__).lower()
+        return f"{what} at {'; '.join(map(str, self.heights))}" if self.heights else what
 
 
-def named(word: str) -> tuple[Structure[Any], ...]:
-    """Return every structure listed under ``word``, in any case."""
-    return _designs.named(__name__, word, Structure)
+class Ground(Datum):
+    """The nominal ground level, raised by each body extension it is built with: 0 m nominal, 3 m
+    for a 3 m extension."""
+
+
+class LowestCrossarm(Datum):
+    """The underside of its lowest crossarm."""
+
+
+class LowestPhase(Datum):
+    """The center of the lowest phase conductor at the structure."""
+
+
+class PoleTop(Datum):
+    """The tops of its poles."""
+
+
+class LineAngle(Record, kw_only=False):
+    """The smallest and largest line angle a structure takes."""
+
+    low: Angle
+    """The smallest."""
+    high: Angle
+    """The largest."""
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.low.si <= self.high.si <= math.pi:
+            raise ValueError("line angles must be ordered between 0 and 180 degrees")
+
+    def __str__(self) -> str:
+        return f"{self.low} to {self.high}"
+
+
+def _order(support: Support) -> tuple[float, float]:
+    """Top down, then left to right."""
+    return -support.point.height.si, support.point.across.si
+
+
+class Structure[D: Datum](Design):
+    """A structure that holds wires: its framing, and the supports where it holds them."""
+
+    name: str
+    """Its catalog name."""
+    datum: D
+    """What its heights are measured from, and the heights it is built at."""
+    voltages: tuple[Voltage, ...]
+    """The voltage classes it is rated for, between phases: 34.5, 46 and 69 kV; none where none
+    is given."""
+    line_angles: tuple[LineAngle, ...]
+    """The line angles it takes; none where none is given."""
+    supports: tuple[Support, ...]
+    """Where it holds wires, from the top down, then left to right."""
+    circuit_voltages: tuple[Voltage, ...] = ()
+    """The voltage of each numbered circuit, where its circuits' voltages differ."""
+    aliases: tuple[str, ...] = ()
+    """Other names for this design, where given."""
+
+    def __post_init__(self) -> None:
+        order = [_order(support) for support in self.supports]
+        if order != sorted(order):
+            raise ValueError(f"{self.name}: supports run from the top down, then left to right")
+        numbers = {support.circuit for support in (*self.phases, *self.jumpers)}
+        if None not in numbers and numbers != set(range(1, len(numbers) + 1)):
+            raise ValueError(f"{self.name}: circuits are numbered from 1 without gaps")
+        if self.circuit_voltages and (
+            numbers != set(range(1, len(self.circuit_voltages) + 1))
+            or set(self.voltages) != set(self.circuit_voltages)
+        ):
+            raise ValueError("circuit voltages must cover each numbered circuit and voltage")
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return (self.name, *self.aliases)
+
+    @property
+    def title(self) -> str:
+        return ", ".join(self.names)
+
+    @property
+    def order(self) -> str:
+        """Structure name, used for catalog sorting."""
+        return self.name
+
+    @property
+    def reference_installation(self) -> Self:
+        """The catalog reference installation in the structure coordinate system."""
+        return self
+
+    @property
+    def parts(self) -> tuple[Part, ...]:
+        """Its parts drawn as panels or bars, from its legs up; a tower's alone."""
+        return ()
+
+    @property
+    def phases(self) -> tuple[Support, ...]:
+        """Where it holds phase conductors."""
+        return tuple(s for s in self.supports if s.wire is Wire.PHASE)
+
+    @property
+    def shields(self) -> tuple[Support, ...]:
+        """Where it holds shield wires."""
+        return tuple(s for s in self.supports if s.wire is Wire.SHIELD)
+
+    @property
+    def jumpers(self) -> tuple[Support, ...]:
+        """Where it holds the jumpers of phases it takes the pull of."""
+        return tuple(s for s in self.supports if s.wire is Wire.JUMPER)
+
+    @property
+    def circuits(self) -> tuple[tuple[Support, ...], ...]:
+        """The phase supports of each circuit, in circuit order."""
+        numbers = {support.circuit for support in self.phases}
+        if None in numbers:
+            raise Missing(f"the drawing of {self.name} does not settle its circuits")
+        ordered = sorted(n for n in numbers if n is not None)
+        return tuple(tuple(s for s in self.phases if s.circuit == n) for n in ordered)
+
+    @property
+    def tension(self) -> bool:
+        """Whether it takes the pull of any phase."""
+        return any(support.hold is Hold.STRAIN for support in self.phases)
+
+    def rated(self, circuit: int | None = None) -> tuple[Voltage, ...]:
+        """Voltage classes of the structure, or of one of its numbered circuits."""
+        if circuit is None:
+            return self.voltages
+        if type(circuit) is not int or not any(
+            s.circuit == circuit and s.wire is not Wire.SHIELD for s in self.supports
+        ):
+            raise ValueError(f"{self.name} has no circuit {circuit}")
+        return (self.circuit_voltages[circuit - 1],) if self.circuit_voltages else self.voltages
+
+    def at(self, height: Length) -> tuple[Support, ...]:
+        """Its supports with its datum at ``height`` above ground."""
+        return tuple(support.raised(height) for support in self.supports)
+
+
+class Tower[D: Datum](Structure[D]):
+    """A lattice tower, by its parts."""
+
+    bases: tuple[Base, ...]
+    """How wide it stands on the ground, at each height it gives."""
+    body: tuple[Body, ...]
+    """Its body."""
+    legs: tuple[Leg, ...]
+    """Its legs."""
+    head: tuple[Head, ...]
+    """Its head, joining its body, crossarms and peaks."""
+    crossarms: tuple[Crossarm, ...]
+    """Its crossarms."""
+    peaks: tuple[Peak, ...]
+    """Its peaks, holding its shield wires."""
+
+    @property
+    def parts(self) -> tuple[Part, ...]:
+        return (*self.legs, *self.body, *self.head, *self.crossarms, *self.peaks)
+
+
+class Pole[M: Wood | Steel | Concrete, D: Datum](Structure[D]):
+    """One pole, upright on the centerline, its crossarms holding the wires."""
+
+    material: type[M]
+    """What the pole is made of."""
+    crossarms: tuple[Beam[Wood | Steel] | Davit, ...]
+    """Its crossarms, including any davits measured from the pole face."""
+    braces: tuple[Beam[Wood | Steel] | Bar, ...] = ()
+    """Brace axes between framing connections, with beam sections where specified."""
+    reference_pole: PoleProfile | None = None
+    """A pole its figures are drawn on, where its drawing leaves the pole to the line."""
+
+    @property
+    def reference_installation(self) -> Self:
+        if self.reference_pole and self.unlocated:
+            return self.fitted(self.reference_pole)
+        return self
+
+    @property
+    def davit_radii(self) -> dict[Davit, Length]:
+        """The local pole radius at each davit a support locates."""
+        mounts = [
+            point
+            for support in self.phases
+            if support.hold is Hold.SUSPENSION
+            for point in (support.mounts or (support.point,))
+            if isinstance(point, Point)
+        ]
+        radii = {}
+        for arm in self.crossarms:
+            if not isinstance(arm, Davit):
+                continue
+            for index, point in enumerate(mounts):
+                if (
+                    point.height == arm.height
+                    and point.along.si == 0
+                    and point.across.si * arm.reach.si > 0
+                    and abs(point.across) > abs(arm.reach)
+                ):
+                    radii[arm] = abs(point.across) - abs(arm.reach)
+                    mounts.pop(index)
+                    break
+        return radii
+
+    @property
+    def unlocated(self) -> tuple[Davit, ...]:
+        """Its davits no support locates: where they hold their wires depends on the pole."""
+        located = self.davit_radii
+        return tuple(a for a in self.crossarms if isinstance(a, Davit) and a not in located)
+
+    def fitted(self, radius: Length | PoleProfile) -> Self:
+        """The pole with a support at each davit, on a pole of a local radius or a taper."""
+        if isinstance(radius, PoleProfile) and not isinstance(self.datum, PoleTop):
+            raise ValueError("a tapered pole needs a pole-top datum")
+        mounts = (
+            arm.mount(
+                face_radius=radius.radius(-arm.height)
+                if isinstance(radius, PoleProfile)
+                else radius
+            )
+            for arm in self.unlocated
+        )
+        return replace(
+            self, supports=tuple(sorted((*self.supports, *mounts), key=_order)), reference_pole=None
+        )
+
+
+class Frame[M: Wood | Steel | Concrete, D: Datum](Structure[D]):
+    """Upright poles joined by crossarms: two make an H-frame."""
+
+    material: type[M]
+    """What its poles are made of."""
+    poles: tuple[Point, ...]
+    """The top of each pole."""
+    crossarms: tuple[Beam[Wood | Steel], ...]
+    """Its crossarms."""
+    braces: tuple[Beam[Wood | Steel] | Bar, ...] = ()
+    """Brace axes between framing connections, with beam sections where specified."""

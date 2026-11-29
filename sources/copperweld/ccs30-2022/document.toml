@@ -1,0 +1,11 @@
+# p. 3, "CCS 30% – Hard Drawn", imperial: each wire's nominal copper thickness, 7% of its
+# diameter at every size, 0.00713 in at 0.1019 in; in openline.materials, the skin of the
+# 30% grades. Not entered: the weights, resistances and break loads, and the annealed tables.
+
+title = "Copper-Clad Steel (CCS) 30% Conductivity"
+publisher = "Copperweld"
+designation = "REFR-CW-0002-001-US-11.2022"
+year = 2022
+sha256 = "a27c4039f8c488a956c7af05ed7cda5a3ec81c31a3b92b8547b0ee25d0abc96a"
+retrieved = 2026-10-26
+cited_by = ["openline.materials"]

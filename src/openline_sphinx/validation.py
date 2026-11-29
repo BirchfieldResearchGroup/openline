@@ -8,16 +8,15 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from functools import cache
 from typing import Any, NamedTuple
 
-from openline.electrical import gmr, internal_impedance, magnetized, resistivity
-from openline.electrical.ieee738 import IEEE738
+from openline.conductors import Conductor, Reinforced, SteelCored, Surface
+from openline.conductors.strands import Helical
+from openline.electrical import gmr, internal_impedance, resistivity
+from openline.materials import Steel
 from openline.mechanical import strength
-from openline.ratings import ampacity
-from openline.types import Missing
-from openline.types.conductors import Conductor, Reinforced
-from openline.types.conductors.strands import Helical
-from openline.types.materials import Steel
-from openline.types.ratings import Thermal
-from openline.types.units import Force, Frequency, ResistancePerLength, celsius
+from openline.ratings import _heat, ampacity
+from openline.ratings._ieee738 import Rated, flux
+from openline.records import Missing
+from openline.units import Current, Force, ResistancePerLength, celsius
 
 from .listings import Listing, Rating, conditions, listings, sun
 from .provenance import Document
@@ -187,7 +186,7 @@ def _values(documents: Iterable[Document]) -> list[tuple[str, list[Comparison]]]
                     r,
                 )
                 for r in computed
-                if not magnetized(r.design)
+                if not _magnetized(r.design)
                 for ac in r.ac_resistances
             ],
         ),
@@ -205,29 +204,54 @@ def _values(documents: Iterable[Document]) -> list[tuple[str, list[Comparison]]]
             [
                 _compared(gmr(r.design, temperature=celsius(20), frequency=r.frequency), r.gmr, r)
                 for r in computed
-                if r.gmr is not None and r.frequency is not None and not magnetized(r.design)
+                if r.gmr is not None and r.frequency is not None and not _magnetized(r.design)
             ],
         ),
         ("Sun's heat flux", list(_suns(found))),
         (
             "Ampacity",
             [
-                _rating(r.design, rating, r.design, frequency=r.frequency)
+                _rating(
+                    ampacity(
+                        r.design,
+                        rating.environment,
+                        rating.surface,
+                        temperature=rating.temperature,
+                        frequency=r.frequency,
+                    ),
+                    rating,
+                    r,
+                )
                 for r in computed
-                if r.frequency is not None and not magnetized(r.design)
+                if r.frequency is not None and not _magnetized(r.design)
                 for rating in r.ratings
             ],
         ),
         (
             "Ampacity, from reported resistances",
             [
-                _rating(given, rating, r.design)
+                _rating(
+                    _heat.held_current(given, rating.temperature, rating.environment), rating, r
+                )
                 for r in rows
-                if (given := _stated(r)) is not None
                 for rating in r.ratings
+                if (given := _stated(r, rating.surface)) is not None
             ],
         ),
     ]
+
+
+def _magnetized(conductor: Conductor) -> bool:
+    """Whether a steel core lies under an odd number of aluminum layers, or under layers not
+    known: its AC resistance rises with current (IEEE 738-2023, 4.4.6.3), and no listing states
+    the current it reports at."""
+    if not isinstance(conductor, SteelCored):
+        return False
+    try:
+        layers = conductor.layers
+    except Missing:
+        return True
+    return sum(conductor.outer in layer.wires for layer in layers) % 2 == 1
 
 
 def summary(compared: Sequence[Comparison]) -> Summary:
@@ -278,42 +302,25 @@ def _outer(conductor: Conductor) -> ResistancePerLength | None:
     return ResistancePerLength(1 / conductance)
 
 
-def _stated(given: Listing) -> Thermal | None:
-    """A listing's own diameter and AC resistances, as a heat balance takes them; none where it
+def _stated(given: Listing, surface: Surface) -> Rated | None:
+    """A listing's own diameter and AC resistances, as IEEE 738 takes them; none where it
     reports no diameter, or no two resistances at its document's frequency."""
     if given.diameter is None or given.frequency is None:
         return None
-    points = given.resistances(given.frequency)
+    points = sorted(given.resistances(given.frequency).items(), key=lambda point: point[0].si)
     if len(points) < 2:
         return None
-    return Thermal.from_resistances(
-        diameter=given.diameter, frequency=given.frequency, resistances=points
-    )
+    return Rated(diameter=given.diameter, resistances=tuple(points), surface=surface)
 
 
-def _rating(
-    given: Conductor | Thermal,
-    rating: Rating,
-    design: Conductor,
-    *,
-    frequency: Frequency | None = None,
-) -> Comparison:
-    """A listing's ampacity of ``design``, rated from ``given``: the design itself, or the
-    listing's own diameter and resistances."""
-    ours = ampacity(
-        given,
-        temperature=rating.temperature,
-        environment=rating.environment,
-        frequency=frequency,
-        standard=IEEE738,
-        surface=rating.surface,
-    )
-    return Comparison(ours.si, rating.current.si, design, rating.document, rating.locator)
+def _rating(ours: Current, rating: Rating, listing: Listing) -> Comparison:
+    """Our ampacity of a listing's design beside the one a rating of it reports."""
+    return Comparison(ours.si, rating.current.si, listing.design, rating.document, rating.locator)
 
 
 def _suns(documents: Iterable[Document]) -> Iterator[Comparison]:
     """Compare reported solar flux with IEEE 738 at the stated conditions."""
     for document in documents:
         if at := conditions(document).get("ampacity"):
-            ours = IEEE738.flux(sun(at), at["elevation"])
+            ours = flux(sun(at), at["elevation"])
             yield Comparison(ours.si, at["sun"].si, None, document, "")

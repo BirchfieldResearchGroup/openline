@@ -1,0 +1,14 @@
+# Printed pp. 59–60, sections 6.2.1.2–3. Level, paired composite strain strings. Each 380 kV
+# phase uses a square four-conductor bundle at 400 mm centers. The 110 kV circuits use twin
+# conductors.
+
+title = "Juraleitung, Abschnitt C Altheim–Sittling: Erläuterungsbericht"
+publisher = "TenneT TSO"
+url = "https://www.regierung.niederbayern.bayern.de/mam/service/planfeststellungsverfahren/aktuell/20241202_sittling_altheim/u_01_01__1.1_erl%C3%A4uterungsbericht.pdf"
+sha256 = "ec656e7245ebf8127a0cff2cefc2341ce77c2df6de68c98a2b2dcbef00a49b38"
+retrieved = 2026-11-28
+cited_by = [
+  "openline.catalog.hardware.composite_string",
+  "openline.catalog.hardware.yoke",
+  "openline.catalog.structures.tower",
+]

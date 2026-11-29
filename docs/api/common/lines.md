@@ -1,4 +1,4 @@
 # Lines
 
-```{openline:api} openline.types.lines
+```{openline:api} openline.lines
 ```

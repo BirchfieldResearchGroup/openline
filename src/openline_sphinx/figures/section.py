@@ -5,11 +5,11 @@ area around those it lays; no layers are guessed."""
 
 import math
 
-from openline.types import Missing
-from openline.types.conductors import Conductor
-from openline.types.conductors.strands import Band, Layer, Ring, Round, Strand, layout
-from openline.types.materials import Metal
-from openline.types.units import mm, mm2, symbol
+from openline.conductors import Conductor
+from openline.conductors.strands import Band, Layer, Ring, Round, Strand, layout
+from openline.materials import Metal
+from openline.records import Missing
+from openline.units import mm, mm2
 
 from . import metals, svg
 from .svg import XY, number
@@ -35,7 +35,7 @@ def laid(record: Conductor) -> tuple[tuple[Layer[Strand[Metal]], ...], tuple[Str
 def wire(strand: Strand[Metal]) -> str:
     """A strand as a reader names it: ``26 round wires of 4.442 mm, Aluminum 1350-H19``."""
     shape = type(strand).__name__.lower()
-    size = f"{strand.diameter.to(mm):.4g} {symbol(mm)}"
+    size = f"{strand.diameter.to(mm):.4g} {mm.symbol}"
     return f"{strand.count} {shape} wires of {size}, {strand.material.name}"
 
 
@@ -112,7 +112,7 @@ def section(record: Conductor, title: str, *, interactive: bool, occurrence: str
         )
         box = (-110.0, -110.0, 220.0, 220.0)
     else:
-        diameter = f"Ø {record.diameter.to(mm):.4g} {symbol(mm)}"
+        diameter = f"Ø {record.diameter.to(mm):.4g} {mm.symbol}"
         body += svg.dimension(XY(-RADIUS, 0), XY(RADIUS, 0), diameter, RADIUS + 14)
         box = (-110.0, -140.0, 220.0, 250.0)
     return svg.svg(

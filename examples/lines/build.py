@@ -1,39 +1,38 @@
-"""Build a line
+"""Build a line and read its sequence impedance
 
-Build a 230 kV H-frame line with Drake phases, Turkey shield wires, and a 300 m level span.
-`height` places the structure datum 22 m above earth; it is not generally total tower height.
-The phase wires hang 2.5 m below the frame's mounts. Calculate named phase matrices at
-50 °C and 60 Hz. Results are per unit length; span length controls sag, not route length.
+Build a 230 kV Drake line on a Triceratops H-frame. The 22 m height sets its datum.
+Read the phase-A self impedance and the positive- and zero-sequence values at 60 Hz.
 """
 
-from openline import Circuit, Earth, Line, Shield, Strung, conductors, electrical, structures
+# %% Setup
+from openline import electrical
 from openline import units as u
+from openline.catalog.conductors.astm.b232 import DRAKE, TURKEY
+from openline.catalog.hardware.disc_string import TM_1A_230_12
+from openline.catalog.structures.frame import TRICERATOPS
+from openline.environment import Earth
+from openline.lines import Circuit, Line, Shield, Strung
 
-drake = conductors.astm.b232.DRAKE
-frame = structures.frame.TH_230
-stringing = Strung(tension=u.kn(28), temperature=u.celsius(15))
+# %% Calculation
+stringing = Strung(u.kn(28), u.celsius(15))
+shield_stringing = Strung(u.kn(8), u.celsius(15))
+circuit = Circuit.uniform(
+    DRAKE, TRICERATOPS.phases, stringing, insulator=TM_1A_230_12, voltage=u.kv(230)
+)
+shields = Shield.each(TURKEY, TRICERATOPS.shields, shield_stringing)
 line = Line(
-    structure=frame,
+    structure=TRICERATOPS,
     height=u.m(22),
     span=u.m(300),
-    circuits=(
-        Circuit.uniform(
-            drake,
-            at=dict(zip("ABC", frame.phases, strict=True)),
-            strung=stringing,
-            insulator_drop=u.m(2.5),
-        ),
-    ),
-    shields=Shield.each(
-        conductors.astm.b232.TURKEY,
-        at=frame.shields,
-        strung=Strung(u.kn(8), u.celsius(15)),
-    ),
-    earth=Earth(resistivity=u.ohm_m(100), relative_permittivity=10),
+    circuits=(circuit,),
+    shields=shields,
+    earth=Earth(u.ohm_m(100), 10),
 )
 
-parameters = electrical.parameters(line, temperature=u.celsius(50), frequency=u.hz(60))
-print("Phase impedance:")
-print(parameters.impedance)
-print("Phase admittance:")
-print(parameters.admittance)
+parameters = electrical.parameters(line, u.celsius(50), u.hz(60))
+phase_a = parameters.impedance["main.A", "main.A"]
+positive_sequence = parameters.positive.impedance
+zero_sequence = parameters.zero.impedance
+positive_admittance = parameters.positive.admittance
+
+# Results: phase_a, positive_sequence, zero_sequence, positive_admittance

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "openline"
-version = "2026.10.27"
+version = "2026.11.28"
 description = "Electrical and mechanical modeling of overhead transmission lines"
 readme = "README.md"
 license = "MIT"
@@ -23,10 +23,7 @@ classifiers = [
     "Topic :: Scientific/Engineering",
     "Typing :: Typed",
 ]
-dependencies = []
-
-[project.optional-dependencies]
-propagation = ["numpy>=2", "scipy>=1.15"]
+dependencies = ["numpy>=2", "scipy>=1.15"]
 
 [project.urls]
 Documentation = "https://openline.readthedocs.io"
@@ -34,14 +31,17 @@ Repository = "https://github.com/BirchfieldResearchGroup/openline"
 Issues = "https://github.com/BirchfieldResearchGroup/openline/issues"
 
 [dependency-groups]
-docs = [  # what Read the Docs installs, including the examples' numerical and plotting tools
+docs = [  # what Read the Docs installs, including the examples' plotting tool
     "furo>=2025.12.19", "myst-parser>=5", "sphinx>=9,<10", "sphinx-copybutton>=0.5.2",
-    "matplotlib>=3.9", "numpy>=2", "scipy>=1.15",
+    "matplotlib>=3.9",
 ]
 dev = [
     { include-group = "docs" },
     "mypy>=1.15", "pytest>=9", "ruff>=0.15", "types-docutils>=0.22",
 ]
+
+[tool.hatch.build]
+artifacts = ["src/openline/matching/_data/matches/*.npz"]
 
 [tool.hatch.build.targets.sdist]
 include = ["src/openline", "README.md", "LICENSE"]
@@ -73,7 +73,7 @@ allowed-confusables = ["µ", "–", "×"]  # SI's micro, a range's dash, a power
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = [  # a quantity is a frozen record
-  "openline.types.units.amperes",
-  "openline.types.units.celsius",
-  "openline.types.units.hz",
+  "openline.units.amperes",
+  "openline.units.celsius",
+  "openline.units.hz",
 ]

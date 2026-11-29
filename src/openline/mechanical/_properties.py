@@ -1,15 +1,16 @@
 r"""Conductor mass, weight, elastic modulus, thermal expansion, and rated strength, calculated
 from wire geometry, materials, and the rules of the conductor's standard."""
 
-from collections.abc import Callable
 from decimal import ROUND_HALF_EVEN, Decimal
+from functools import lru_cache
 
-from ..types import Missing
-from ..types.conductors import Conductor
-from ..types.conductors.strands import Center, Helical, Layer, Strand
-from ..types.materials import Metal, Steel
-from ..types.units import (
+from openline.conductors import Conductor
+from openline.conductors.strands import Center, Helical, Layer, Strand
+from openline.materials import Metal, Steel
+from openline.records import Missing
+from openline.units import (
     GRAVITY,
+    Conversion,
     Force,
     ForcePerLength,
     MassPerLength,
@@ -27,14 +28,18 @@ __all__ = ["expansion", "mass", "masses", "modulus", "stiffness", "strength", "w
 
 
 def mass(conductor: Conductor) -> MassPerLength:
-    r"""Return mass per meter from each wire's area, density, and stranding factor:
-
-    .. math::  m = \sum_i \rho_i A_i \sec\theta_i"""
+    """Mass per unit length: each wire's area times its density and stranding factor, summed."""
     return kg_per_m(sum(each.si for each in masses(conductor)))
 
 
 def masses(conductor: Conductor) -> tuple[MassPerLength, ...]:
-    """Return each strand's mass per meter, in conductor strand order (``mass``)."""
+    """Each strand's mass per unit length, in the conductor's strand order."""
+    return _masses(conductor)
+
+
+@lru_cache(maxsize=4096)
+def _masses(conductor: Conductor) -> tuple[MassPerLength, ...]:
+    """Each strand's mass per unit length, found once for a conductor."""
     found = dict.fromkeys(conductor.strands, 0.0)
     for layer in conductor.layers:
         factor = _factor(conductor, layer)
@@ -44,19 +49,25 @@ def masses(conductor: Conductor) -> tuple[MassPerLength, ...]:
 
 
 def weight(conductor: Conductor) -> ForcePerLength:
-    """Weight per meter, under standard gravity."""
+    """Weight per unit length under standard gravity."""
+    return _weight(conductor)
+
+
+@lru_cache(maxsize=4096)
+def _weight(conductor: Conductor) -> ForcePerLength:
+    """Weight per unit length, found once for a conductor."""
     return n_per_m(mass(conductor).si * GRAVITY)
 
 
 def modulus(conductor: Conductor) -> Stress:
-    r"""Return axial elastic modulus from strand stiffness and total cross-sectional area:
+    r"""Axial elastic modulus from strand stiffness and cross-sectional area:
 
     .. math::  E = \frac{1}{A}\sum_s k_s"""
     return Stress(sum(k.si for k in stiffness(conductor)) / conductor.area.si)
 
 
 def expansion(conductor: Conductor) -> PerKelvin:
-    r"""Return the thermal expansion coefficient, weighted by axial strand stiffness:
+    r"""Thermal expansion coefficient, weighted by axial strand stiffness:
 
     .. math::  \alpha = \frac{\sum_s \alpha_s k_s}{\sum_s k_s}"""
     parts = zip(stiffness(conductor), conductor.strands, strict=True)
@@ -65,15 +76,21 @@ def expansion(conductor: Conductor) -> PerKelvin:
 
 
 def stiffness(conductor: Conductor) -> tuple[Force, ...]:
-    r"""Return axial stiffness for each strand, in conductor strand order:
+    r"""Axial stiffness of each strand, in the conductor's strand order:
 
     .. math::  k_s = \sum_{i \in s} E_i A_i \cos^3\theta_i
 
-    Each wire has modulus :math:`E_i`, area :math:`A_i`, and lay angle :math:`\theta_i`
-    (zero for a straight wire). The stranding factor is :math:`\sec\theta_i`.
-    Axial conductor strain produces wire strain :math:`\varepsilon\cos^2\theta`; the axial
-    component of wire tension contributes another :math:`\cos\theta`. Bending and torsion
-    are neglected. Missing lay or modulus raises ``Missing``."""
+    Wire :math:`i` has modulus :math:`E_i`, area :math:`A_i` and lay angle :math:`\theta_i`,
+    zero for a straight wire. A conductor strain :math:`\varepsilon` strains the wire by
+    :math:`\varepsilon\cos^2\theta_i`, and the wire's tension acts along the axis by another
+    :math:`\cos\theta_i`. Bending and torsion are neglected. Raises ``Missing`` without the lay
+    or a modulus."""
+    return _stiffness(conductor)
+
+
+@lru_cache(maxsize=4096)
+def _stiffness(conductor: Conductor) -> tuple[Force, ...]:
+    """Each strand's axial stiffness, found once for a conductor."""
     found = []
     for strand in conductor.strands:
         metal = strand.material
@@ -87,26 +104,32 @@ def stiffness(conductor: Conductor) -> tuple[Force, ...]:
 
 
 def strength(conductor: Conductor, *, core: type[Steel] | None = None) -> Force:
-    r"""Return rated breaking strength: each strand's wires, at their nominal diameter
-    :math:`d_s`, take the stress :math:`\sigma_s` the conductor's standard rates them at
-    (``Conductor.stress``), times its rating factor :math:`f_s`,
+    r"""Rated breaking strength: each strand's area :math:`A_s`, times the stress
+    :math:`\sigma_s` its standard rates its wires at for their nominal diameter :math:`d_s`
+    (``Conductor.stress``), times its rating factor :math:`f_s`, summed,
 
-    .. math::  S = \sum_s f_s\,\sigma_s(d_s)\,A_s
+    .. math::  \sum_s f_s\,\sigma_s(d_s)\,A_s
 
-    to three significant figures, in pounds-force or, sized in SI units, newtons (ASTM B231, 9;
-    ASTM B232, 10; ASTM B399, 9.3; ASTM B524, 8; ASTM B856, 9; Practice E29). Aluminum takes
-    its grade's tensile strength for conductor rating: a lot average for ASTM B230/B398/B609,
-    an individual minimum for EN 50183. ``core`` is the grade of a core its design leaves open,
-    one its standard names (``Conductor.grades``): ``strength(DRAKE, core=SteelGA2)``.
-    Missing rating factors or stresses raise ``Missing``."""
+    to three significant figures in pounds-force, or in newtons for a conductor sized in SI
+    units (ASTM B231, 9; ASTM B232, 10; ASTM B399, 9.3; ASTM B524, 8; ASTM B856, 9;
+    Practice E29).
+
+    Aluminum takes its grade's tensile strength for conductor rating: a lot average for ASTM
+    B230, B398 and B609, an individual minimum for EN 50183. ``core`` names the grade of a core
+    the design leaves open, one of ``Conductor.grades``: ``strength(DRAKE, core=SteelGA2)``. A
+    strand its standard rates whole takes the tabulated strength (``Conductor.strengths``;
+    ASTM A475, table 1). Raises ``Missing`` without the rating factors, stresses or tabulated
+    strengths."""
+    if core is not None and core not in conductor.grades:
+        raise ValueError(f"{conductor.standard} names no core of {core}")
+    if conductor.strengths:
+        return _tabulated(conductor)
     given = conductor.stranding or ()
     factors = [rule.rating_factor for rule in given if rule.rating_factor is not None]
     if not given or len(factors) != len(given):
         raise Missing(
             f"{conductor.title}: openline does not have {conductor.standard}'s rating factors"
         )
-    if core is not None and core not in conductor.grades:
-        raise ValueError(f"{conductor.standard} names no core of {core}")
     metric = conductor.designation.metric
     total = 0.0
     for strand, factor in zip(conductor.strands, factors, strict=True):
@@ -115,7 +138,19 @@ def strength(conductor: Conductor, *, core: type[Steel] | None = None) -> Force:
     return _three_figures(n(total), kn if metric else lbf)
 
 
-def _three_figures(force: Force, unit: Callable[[float], Force]) -> Force:
+def _tabulated(conductor: Conductor) -> Force:
+    """The strength a standard tabulates for a strand of one metal, by its wires."""
+    (strand,) = conductor.strands
+    rated = conductor.strengths.get((strand.count, strand.diameter))
+    if rated is None:
+        raise Missing(
+            f"{conductor.title}: openline does not have {conductor.standard}'s strength for "
+            f"{strand.count} wires of {strand.diameter}"
+        )
+    return rated
+
+
+def _three_figures(force: Force, unit: Conversion[Force]) -> Force:
     """A force rounded to three significant figures in ``unit``, half to even (Practice E29)."""
     value = Decimal(repr(force.to(unit)))
     step = Decimal(1).scaleb(value.adjusted() - 2)

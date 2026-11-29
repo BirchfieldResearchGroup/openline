@@ -1,21 +1,29 @@
-"""Structures in the documentation: a family's catalog table, by name, and a structure's
-specification: where it holds its wires, the parts its family has, and its elevations."""
+"""Structures in the documentation: a family's catalog table, by voltage, and a structure's
+specification: where it holds its wires, the parts its family has, and its elevations, with the
+catalog's hardware a line hangs there."""
 
 import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import cache
+from itertools import combinations
 from typing import Any
 
-from openline.types.structures import Datum, Frame, Pole, Structure, Tower
-from openline.types.structures.attachments import Mount, WirePosition
-from openline.types.structures.geometry import Point
-from openline.types.structures.members import Beam, Rectangle, Truss
-from openline.types.structures.panels import Part
-from openline.types.units import Length, degrees, kv, m, mm, symbol
+from openline import catalog
+from openline.hardware import InsulatorString, Yoke, bundled
+from openline.structures import Datum, Frame, Pole, Structure, Tower
+from openline.structures.geometry import Point, TransversePoint, apart
+from openline.structures.members import Bar, Beam, Davit, Rectangle, Role, Truss
+from openline.structures.panels import Part
+from openline.structures.supports import Support
+from openline.units import Length, degrees, ft, inch, kv, m, mm
 
 from ..figures import elevation
-from . import Block, Figure, Grid, Header, Sheet
+from ..figures.elevation import Strings, Yokes
+from . import Block, Choice, Figure, Grid, Header, Sheet, family_name, hardware
+
+NONE = "\u2014"
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +36,12 @@ class StructureFigure:
     def heading(self) -> str:
         """A tower's whole elevation; of a frame or pole, what stands above the ground, whose
         depth in it the line sets."""
+        if isinstance(self.record, Pole) and any(
+            isinstance(a, Davit) for a in self.record.crossarms
+        ):
+            return "Upper structure (schematic)"
+        if isinstance(self.record, Frame) and not (self.record.poles or self.record.crossarms):
+            return "Wire layout"
         return "Elevation" if isinstance(self.record, Tower) else "Upper structure"
 
     @property
@@ -36,13 +50,71 @@ class StructureFigure:
 
     def svg(self, *, interactive: bool, occurrence: str) -> str:
         return elevation.draw(
-            elevation.plan(self.record), interactive=interactive, occurrence=occurrence
+            elevation.plan(self.record),
+            interactive=interactive,
+            occurrence=occurrence,
+            options=elevation.options(
+                self.record, string_choices(self.record), bundle_choices(self.record)
+            ),
         )
 
 
 def figures(record: Structure[Any]) -> tuple[Figure, ...]:
     """Its elevations, where its parts or points draw one."""
+    record = record.reference_installation
     return (StructureFigure(record),) if elevation.plan(record).views else ()
+
+
+def suits(structure: Structure[Any], support: Support, string: InsulatorString) -> bool:
+    """Whether a string fits a support and is made for a voltage its circuit is drawn for."""
+    return string.fits(support) and string.voltage in structure.rated(support.circuit)
+
+
+@cache
+def _strings() -> tuple[InsulatorString, ...]:
+    return catalog.of(InsulatorString)
+
+
+def offered(structure: Structure[Any]) -> tuple[InsulatorString, ...]:
+    """The catalog's strings that fit one of its phase supports, made for a voltage it is drawn
+    for there."""
+    return tuple(
+        string
+        for string in _strings()
+        if any(suits(structure, support, string) for support in structure.phases)
+    )
+
+
+def strung(
+    structure: Structure[Any], chosen: InsulatorString, others: Sequence[InsulatorString]
+) -> Strings:
+    """A string at each phase support: ``chosen`` where it suits it, or else the first of
+    ``others`` that does; none where none does."""
+    return tuple(
+        chosen
+        if suits(structure, support, chosen)
+        else next((s for s in others if suits(structure, support, s)), None)
+        for support in structure.phases
+    )
+
+
+def string_choices(structure: Structure[Any]) -> list[tuple[Choice, Strings]]:
+    """Each string the catalog offers it, with the strings it is drawn with at each support."""
+    others = offered(structure)
+    return [
+        (choice, strung(structure, string, others)) for choice, string in hardware.choices(others)
+    ]
+
+
+def bundle_choices(structure: Structure[Any]) -> list[tuple[Choice, Yokes]]:
+    """Each way the catalog's yokes hold its phases' bundles, as ``matching.matches`` tries
+    them (``bundled``): one conductor, then each bundle a yoke fits at every phase support."""
+    found = []
+    for i, yokes in enumerate(bundled(structure.phases, catalog.of(Yoke)), start=1):
+        first = next((yoke for yoke in yokes if yoke is not None), None)
+        label = "1 conductor" if first is None else str(first.bundle)
+        found.append((Choice(hardware.BUNDLE, f"bundle-{i}", label), yokes))
+    return found
 
 
 def meters(length: Length) -> str:
@@ -59,59 +131,61 @@ def datum(given: Datum) -> str:
 
 
 def heights(given: Datum) -> str:
-    return ", ".join(meters(height) for height in given.heights) or "—"
+    return ", ".join(meters(height) for height in given.heights) or NONE
 
 
 def voltages(structure: Structure[Any]) -> str:
-    return ", ".join(format(v.to(kv), "g") for v in structure.voltages) or "—"
+    return ", ".join(format(v.to(kv), "g") for v in sorted(structure.voltages)) or NONE
 
 
-def holds(structure: Structure[Any]) -> str:
-    return ", ".join(dict.fromkeys(str(a.hold) for a in structure.phases)) or "—"
+def holds(supports: Sequence[Support]) -> str:
+    return ", ".join(dict.fromkeys(str(s.hold) for s in supports)) or NONE
 
 
 def material(structure: Structure[Any]) -> str:
     """What a frame's or pole's poles are made of; a tower names none."""
-    return structure.material.name if isinstance(structure, Frame | Pole) else "—"
+    return structure.material.name if isinstance(structure, Frame | Pole) else NONE
 
 
 def grids(listed: Sequence[tuple[str, Structure[Any]]]) -> list[Grid]:
-    """A family's structures by name: what its poles are made of, where it has poles; its
-    voltages, datum and heights; and how many wires it holds, and how."""
-    records = sorted(listed, key=lambda item: item[1].name)
+    """A family's structures by lowest listed voltage, then name; unrated entries come last."""
+    records = sorted(
+        listed,
+        key=lambda item: (
+            min((v.si for v in item[1].voltages), default=float("inf")),
+            item[1].name,
+        ),
+    )
     poled = any(isinstance(value, Frame | Pole) for _, value in records)
     headers: list[Header] = [
         ("Name", ""),
+        ("Voltage", kv.symbol),
         *([("Material", "")] if poled else []),
-        ("Voltages", symbol(kv)),
-        ("Datum", ""),
-        ("Heights", symbol(m)),
-        ("Phase points", ""),
-        ("Shield points", ""),
-        ("Holds", ""),
+        ("Phases", ""),
+        ("Shield wires", ""),
+        ("Phase hold", ""),
     ]
-    rows = [
-        (
-            name,
-            [
-                value.name,
-                *([material(value)] if poled else []),
-                voltages(value),
-                datum(value.datum),
-                heights(value.datum),
-                str(len(value.phases)) if value.attachments else "\u2014",
-                str(len(value.shields)) if value.attachments else "\u2014",
-                holds(value),
-            ],
-        )
-        for name, value in records
-    ]
+    rows = []
+    for name, value in records:
+        installed = value.reference_installation
+        phases = max(len(installed.phases), len(installed.jumpers))
+        cells = [
+            value.name,
+            voltages(value),
+            *([material(value)] if poled else []),
+            str(phases) if phases else NONE,
+            str(len(value.shields)) if value.supports else NONE,
+            holds((*installed.phases, *installed.jumpers)),
+        ]
+        rows.append((name, cells))
     shift = int(poled)
-    return [Grid(headers, rows, frozenset({1 + shift, 4 + shift, 5 + shift}))]
+    return [Grid(headers, rows, frozenset({1, 2 + shift, 3 + shift}))]
 
 
-def point(at: Point) -> list[str]:
-    return [meters(at.across), meters(at.along), meters(at.height)]
+def point(at: Point | TransversePoint) -> list[str]:
+    """Across, along, where it is known, and up, in meters."""
+    along = meters(at.along) if isinstance(at, Point) else NONE
+    return [meters(at.across), along, meters(at.height)]
 
 
 def section(given: Rectangle) -> str:
@@ -119,117 +193,267 @@ def section(given: Rectangle) -> str:
     return f"{millimeters(given.width)} \u00d7 {millimeters(given.depth)}"
 
 
-def crossarms(given: Sequence[Beam[Any]]) -> Block:
-    """A frame's or pole's crossarms: what each is made of, its ends, its section and how many
-    beams it has."""
+def beams(title: str, given: Sequence[Beam[Any] | Bar]) -> Block:
+    """Crossarm or brace endpoints and the beam sections specified in the drawing."""
     headers: list[Header] = [
         ("Material", ""),
-        ("Start", symbol(m)),
-        ("End", symbol(m)),
-        ("Section", symbol(mm)),
+        ("Start", m.symbol),
+        ("End", m.symbol),
+        ("Section", mm.symbol),
         ("Count", ""),
     ]
     rows = [
         [
-            arm.material.name,
+            arm.material.name if isinstance(arm, Beam) else NONE,
             ", ".join(point(arm.start)),
             ", ".join(point(arm.end)),
-            section(arm.section),
-            str(arm.count),
+            section(arm.section) if isinstance(arm, Beam) else NONE,
+            str(arm.count) if isinstance(arm, Beam) else NONE,
         ]
         for arm in given
     ]
-    return Block("Crossarms", headers, rows, frozenset({4}), ())
+    return Block(title, headers, rows, frozenset({4}), ())
+
+
+def davits(given: Sequence[Davit]) -> Block:
+    """Arm dimensions from the pole face and the structure datum, in the drawing's units."""
+    headers: list[Header] = [
+        ("Pole face", ""),
+        ("Reach from face", ft.symbol),
+        ("Mount height", ft.symbol),
+        ("Minimum rise", inch.symbol),
+    ]
+    rows = [
+        [
+            "Right" if arm.reach.si > 0 else "Left",
+            f"{abs(arm.reach).to(ft):g}",
+            f"{arm.height.to(ft):g}",
+            f"{arm.minimum_rise.to(inch):g}",
+        ]
+        for arm in given
+    ]
+    return Block("Steel davits", headers, rows, frozenset({1, 2, 3}), ())
+
+
+def ends(
+    structure: Structure[Any], strings: Strings
+) -> list[tuple[int, Support, Point | TransversePoint]]:
+    """Where each phase support holds one conductor with its string, by its place among the
+    phase supports; a support a phase hangs from without a string holds none."""
+    return [
+        (index, support, support.end(string))
+        for index, (support, string) in enumerate(zip(structure.phases, strings, strict=True))
+        if not (support.hangs and string is None)
+    ]
+
+
+def conductor_positions(structure: Structure[Any]) -> Block | None:
+    """Where each phase support holds its conductor, with each string the catalog offers."""
+    options = string_choices(structure)
+    if not options:
+        return None
+    circuits = len({s.circuit for s in structure.phases}) > 1
+    headers: list[Header] = [
+        ("Insulator string", ""),
+        *([("Circuit", "")] if circuits else []),
+        ("Transverse offset", m.symbol),
+        ("Longitudinal offset", m.symbol),
+        ("Height above datum", m.symbol),
+    ]
+    rows, keys, choices = [], [], []
+    for choice, strings in options:
+        for index, support, end in ends(structure, strings):
+            circuit = str(support.circuit) if support.circuit is not None else NONE
+            rows.append([choice.label, *([circuit] if circuits else []), *point(end)])
+            keys.append(choice.row_key(index))
+            choices.append(choice)
+    if not rows:
+        return None
+    first = len(headers) - 3
+    return Block(
+        "Conductor positions",
+        headers,
+        rows,
+        frozenset(range(first, len(headers))),
+        tuple(keys),
+        choices=tuple(choices),
+        selection_column=first,
+    )
+
+
+def spacings(structure: Structure[Any]) -> Block | None:
+    """The distance between each two phases of a circuit, with each string the catalog offers,
+    or else where the structure holds them."""
+    options: list[tuple[Choice | None, Strings]] = [
+        (choice, strings) for choice, strings in string_choices(structure)
+    ] or [(None, tuple(None for _ in structure.phases))]
+    selectable = len(options) > 1
+    pairs = [
+        (choice, s.circuit, a, b)
+        for choice, strings in options
+        for (_, s, a), (_, t, b) in combinations(ends(structure, strings), 2)
+        if s.circuit == t.circuit
+    ]
+    if not pairs:
+        return None
+    circuits = len({circuit for _, circuit, _, _ in pairs}) > 1
+    spatial = any(isinstance(a, Point) and isinstance(b, Point) for _, _, a, b in pairs)
+    rows, choices = [], []
+    for choice, circuit, a, b in pairs:
+        both = isinstance(a, Point) and isinstance(b, Point)
+        rows.append(
+            [
+                *([choice.label] if choice and selectable else []),
+                *([str(circuit) if circuit is not None else NONE] if circuits else []),
+                *(f"{meters(p.across)}, {meters(p.height)}" for p in (a, b)),
+                meters(m(apart(a.transverse, b.transverse))),
+                *([meters(m(apart(a, b))) if both else NONE] if spatial else []),
+            ]
+        )
+        if choice and selectable:
+            choices.append(choice)
+    title = "Phase spacings"
+    if any(s.circuit is None for s in structure.phases):
+        title += " (circuits unassigned)"
+    headers: list[Header] = [
+        *([("Insulator string", "")] if selectable else []),
+        *([("Circuit", "")] if circuits else []),
+        ("From (across, up)", m.symbol),
+        ("To (across, up)", m.symbol),
+        ("Transverse spacing", m.symbol),
+        *([("Spatial spacing", m.symbol)] if spatial else []),
+    ]
+    return Block(
+        title,
+        headers,
+        rows,
+        frozenset(range(len(headers) - 2 - spatial, len(headers))),
+        (),
+        choices=tuple(choices),
+    )
 
 
 def bars(given: tuple[Part, ...]) -> Block | None:
-    """A tower's parts drawn as bars: each part's bars by their role."""
+    """One row per trussed part, counting the individual bars in each role."""
     rows: list[list[str]] = []
-    for i, part in enumerate(given, start=1):
+    counts: Counter[str] = Counter()
+    for part in given:
+        name = type(part).__name__
+        counts[name] += 1
         if not isinstance(part.construction, Truss):
             continue
         roles = Counter(bar.role for bar in part.construction.bars)
-        rows.extend(
+        rows.append(
             [
-                f"{type(part).__name__} {i}",
+                f"{name} {counts[name]}",
                 part.construction.material.name,
-                role.name.lower().replace("_", " "),
-                str(count),
+                str(roles[Role.CHORD]),
+                str(roles[Role.DIAGONAL_BRACE]),
+                str(roles[Role.TRANSVERSE_BRACE]),
             ]
-            for role, count in roles.items()
         )
     if not rows:
         return None
-    headers: list[Header] = [("Part", ""), ("Material", ""), ("Role", ""), ("Bars", "")]
-    return Block("Bars", headers, rows, frozenset({3}), ())
+    headers: list[Header] = [
+        ("Part", ""),
+        ("Material", ""),
+        ("Chord bars", ""),
+        ("Diagonal braces", ""),
+        ("Transverse braces", ""),
+    ]
+    return Block("Bars", headers, rows, frozenset({2, 3, 4}), ())
+
+
+def supports(structure: Structure[Any]) -> Block | None:
+    """Where it holds each wire, and how: a row each, selecting its point in the figure."""
+    if not structure.supports:
+        return None
+    headers: list[Header] = [
+        ("Wire", ""),
+        ("Hold", ""),
+        ("Transverse offset", m.symbol),
+        ("Longitudinal offset", m.symbol),
+        ("Height", m.symbol),
+    ]
+    rows = [[str(s.wire), str(s.hold), *point(s.point)] for s in structure.supports]
+    keys = tuple(str(i) for i in range(len(rows)))
+    return Block("Supports", headers, rows, frozenset({2, 3, 4}), keys)
 
 
 def sheet(structure: Structure[Any]) -> Sheet:
     """A structure's specification: its facts, where it holds its wires, and its family's
     parts, where its drawing gives them."""
     facts = [
-        ("Family", type(structure).__name__),
+        ("Family", family_name(type(structure))),
         *([("Material", material(structure))] if isinstance(structure, Frame | Pole) else []),
         ("Datum", datum(structure.datum)),
         *(
-            [("Heights", f"{heights(structure.datum)}\u202f{symbol(m)}")]
+            [("Heights", f"{heights(structure.datum)}\u202f{m.symbol}")]
             if structure.datum.heights
             else []
         ),
-        *([("Voltages", f"{voltages(structure)}\u202f{symbol(kv)}")] if structure.voltages else []),
+        *([("Voltages", f"{voltages(structure)}\u202f{kv.symbol}")] if structure.voltages else []),
         *(
-            ("Line angles", f"{a.low.to(degrees):g} to {a.high.to(degrees):g}{symbol(degrees)}")
+            ("Line angles", f"{a.low.to(degrees):g} to {a.high.to(degrees):g}{degrees.symbol}")
             for a in structure.line_angles
         ),
         *(
-            (f"Base at {meters(b.height)}\u202f{symbol(m)}", f"{meters(b.width)}\u202f{symbol(m)}")
+            (f"Base at {meters(b.height)}\u202f{m.symbol}", f"{meters(b.width)}\u202f{m.symbol}")
             for b in (structure.bases if isinstance(structure, Tower) else ())
         ),
     ]
-    places: list[Header] = [("Across", symbol(m)), ("Along", symbol(m)), ("Height", symbol(m))]
+    installed = structure.reference_installation
+    if isinstance(structure, Pole) and installed is not structure:
+        assert structure.reference_pole is not None
+        facts.append(("Reference pole", structure.reference_pole.name))
+    structure = installed
+    if structure.circuit_voltages:
+        facts.extend((f"Circuit {i}", str(v)) for i, v in enumerate(structure.circuit_voltages, 1))
     blocks: list[Block] = []
     drawing = elevation.plan(structure)
     if isinstance(structure, Tower) and drawing.views:
         blocks.append(
             Block(
-                "Outline",
-                [("View", ""), ("Width", symbol(m)), ("Height", symbol(m))],
+                "Dimensions",
+                [("View", ""), ("Width", m.symbol), ("Height", m.symbol)],
                 [
-                    [
-                        view.name,
-                        f"{view.bounds.width:.4g}",
-                        f"{view.bounds.height:.4g}",
-                    ]
+                    [view.name, f"{view.bounds.width:.4g}", f"{view.bounds.height:.4g}"]
                     for view in drawing.views
                 ],
                 frozenset({1, 2}),
                 (),
             )
         )
-    for cls, title in {Mount: "Mounts", WirePosition: "Wire positions"}.items():
-        listed = [(i, a) for i, a in enumerate(structure.attachments) if isinstance(a, cls)]
-        if listed:
-            blocks.append(
-                Block(
-                    title,
-                    [("Wire", ""), ("Hold", ""), *places],
-                    [[str(a.wire), str(a.hold), *point(a.point)] for _, a in listed],
-                    frozenset({2, 3, 4}),
-                    tuple(str(i) for i, _ in listed),
-                )
-            )
+    if block := supports(structure):
+        blocks.append(block)
+    if strings := offered(structure):
+        blocks.append(hardware.listed(strings))
+    if positions := conductor_positions(structure):
+        blocks.append(positions)
+    if distances := spacings(structure):
+        blocks.append(distances)
     if isinstance(structure, Frame) and structure.poles:
         blocks.append(
             Block(
                 "Pole tops",
-                [("Pole", ""), *places],
+                [
+                    ("Pole", ""),
+                    ("Transverse offset", m.symbol),
+                    ("Longitudinal offset", m.symbol),
+                    ("Height", m.symbol),
+                ],
                 [[str(n), *point(top)] for n, top in enumerate(structure.poles, start=1)],
                 frozenset({1, 2, 3}),
                 (),
             )
         )
-    if isinstance(structure, Frame | Pole) and structure.crossarms:
-        blocks.append(crossarms(structure.crossarms))
+    if isinstance(structure, Frame | Pole):
+        if members := [arm for arm in structure.crossarms if isinstance(arm, Beam)]:
+            blocks.append(beams("Crossarms", members))
+        if structure.braces:
+            blocks.append(beams("Braces", structure.braces))
+        if arms := [arm for arm in structure.crossarms if isinstance(arm, Davit)]:
+            blocks.append(davits(arms))
     if block := bars(structure.parts):
         blocks.append(block)
     return Sheet(facts, blocks)

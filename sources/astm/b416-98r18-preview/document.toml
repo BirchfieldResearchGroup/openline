@@ -11,4 +11,4 @@ year = 2018
 url = "https://standards.iteh.ai/catalog/standards/astm/73b2f234-501a-495e-aef2-58a2b5c35310/astm-b416-98-2018"
 sha256 = "47136769f2bf70f25a62c0a3dd14f429b10e4d19923ce4ff2348a0e971e07dfc"
 retrieved = 2026-10-26
-cited_by = ["openline.types.conductors.astm"]
+cited_by = ["openline.conductors.astm"]

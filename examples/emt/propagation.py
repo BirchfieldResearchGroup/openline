@@ -1,79 +1,83 @@
 """Propagation and characteristic admittance
 
-Calculate the three current modes of a 100 km, untransposed 230 kV line from 1 Hz to 100 MHz.
-Plot modal characteristic admittance and propagation, removing each mode's phase delay at
-the first magnitude below 1e-5, or at 100 MHz if it stays above the cutoff.
+Track the three current modes of an untransposed, unshielded 230 kV line over
+100 km. Remove each mode's phase delay at the first magnitude at or below 1e-5,
+or at the last sample.
 """
 
+# %% Setup
 import matplotlib.pyplot as plt
 import numpy as np
 
-from openline import Circuit, Earth, Line, Strung, conductors, electrical, structures
+from openline import electrical
 from openline import units as u
+from openline.catalog.conductors.astm.b232 import DRAKE
+from openline.catalog.hardware.disc_string import TM_1A_230_12
+from openline.catalog.structures.frame import TRICERATOPS
+from openline.environment import Earth
+from openline.lines import Circuit, Line, Strung
 
-# %% Setup
-frame = structures.frame.TH_230
+stringing = Strung(u.kn(28), u.celsius(15))
+circuit = Circuit.uniform(
+    DRAKE, TRICERATOPS.phases, stringing, insulator=TM_1A_230_12, voltage=u.kv(230)
+)
 line = Line(
-    structure=frame,
+    structure=TRICERATOPS,
     height=u.m(22),
     span=u.m(300),
-    circuits=(
-        Circuit.uniform(
-            conductors.astm.b232.DRAKE,
-            at=dict(zip("ABC", frame.phases, strict=True)),
-            strung=Strung(u.kn(28), u.celsius(15)),
-            insulator_drop=u.m(2.5),
-        ),
-    ),
+    circuits=(circuit,),
     shields=(),
     earth=Earth(u.ohm_m(100), 10),
 )
 
 # %% Calculation
-frequencies = np.geomspace(1, 1e8, 121)
+hertz = np.geomspace(1, 1e8, 121)
 sweep = electrical.propagation_sweep(
-    line, temperature=u.celsius(50), frequencies=map(u.hz, frequencies), length=u.km(100)
+    line, u.celsius(50), map(u.hz, hertz), u.km(100)
 )
-h = np.array([[mode.function for mode in sample.modes] for sample in sweep])
-yc = np.array(
-    [[mode.characteristic_admittance.to(u.siemens) for mode in sample.modes] for sample in sweep]
-)
-phase_delays = np.array([[mode.phase_delay.si for mode in sample.modes] for sample in sweep])
+tracks = list(zip(*(sample.modes for sample in sweep), strict=True))
 
 cutoff = 1e-5
 stops = []
 delays = []
-print("Mode  Cutoff frequency (Hz)  Phase delay (µs)")
-for mode in range(h.shape[1]):
-    below = np.flatnonzero(abs(h[:, mode]) <= cutoff)
-    stop = int(below[0]) if below.size else len(sweep) - 1
-    delay = phase_delays[stop, mode]
+for number, track in enumerate(tracks, 1):
+    crossings = (i for i, mode in enumerate(track) if abs(mode.function) <= cutoff)
+    stop = next(crossings, len(track) - 1)
     stops.append(stop)
-    delays.append(delay)
-    print(f"{mode + 1:4}  {frequencies[stop]:21.3g}  {delay * 1e6:16.2f}")
+    delays.append((number, sweep[stop].frequency, track[stop].phase_delay))
+
+# Results: delays | Mode | Cutoff frequency | Phase delay
 
 # %% Plot
-fig, axes = plt.subplots(1, 2, sharex=True, num="Modal characteristic admittance")
-for mode in range(yc.shape[1]):
-    axes[0].semilogx(frequencies, yc[:, mode].real * 1e3, label=f"Mode {mode + 1}")
-    axes[1].semilogx(frequencies, yc[:, mode].imag * 1e3)
-axes[0].set(ylabel="Re $Y_c$ (mS)", title="Real part")
-axes[1].set(ylabel="Im $Y_c$ (mS)", title="Imaginary part")
-for ax in axes:
-    ax.set(xlabel="Frequency (Hz)", xlim=(frequencies[0], frequencies[-1]))
+plt.style.use("openline.gallery")
+fig, (real, imag) = plt.subplots(
+    1, 2, sharex=True, num="Modal characteristic admittance"
+)
+for number, track in enumerate(tracks, 1):
+    yc = np.array([mode.characteristic_admittance.to(u.siemens) for mode in track])
+    real.semilogx(hertz, 1000 * yc.real, label=f"Mode {number}")
+    imag.semilogx(hertz, 1000 * yc.imag)
+real.set(xlabel="Frequency (Hz)", ylabel="Real admittance (mS)")
+imag.set(xlabel="Frequency (Hz)", ylabel="Imaginary admittance (mS)")
+real.set_xlim(hertz[0], hertz[-1])
 fig.legend(loc="outside upper center", ncols=3)
 
-fig, axes = plt.subplots(3, 1, sharex=True, figsize=(7.2, 6.6), num="Modal current propagation")
-for mode, (stop, delay) in enumerate(zip(stops, delays, strict=True)):
-    f = frequencies[: stop + 1]
-    tau = phase_delays[: stop + 1, mode]
-    axes[0].loglog(f, abs(h[: stop + 1, mode]), label=f"Mode {mode + 1}")
-    # Use the propagation constant's phase delay; sparse complex samples cannot be unwrapped.
-    axes[1].semilogx(f, -360 * f * tau)
-    axes[2].semilogx(f, 360 * f * (delay - tau), marker="o", markevery=[-1])
-axes[0].set(ylabel="$|H|$", ylim=(cutoff, 1.2), title="Propagation magnitude")
-axes[1].set(ylabel="Phase (°)", title="Before delay removal")
-axes[2].set(ylabel="Phase (°)", title="After delay removal", xlabel="Frequency (Hz)")
-axes[2].set_xlim(frequencies[0], frequencies[-1])
+fig, (magnitude, phase, residual) = plt.subplots(
+    3, sharex=True, figsize=(7.2, 6.6), num="Modal current propagation"
+)
+for number, (track, stop) in enumerate(zip(tracks, stops, strict=True), 1):
+    visible = track[: stop + 1]
+    f = hertz[: stop + 1]
+    tau = np.array([mode.phase_delay.to(u.seconds) for mode in visible])
+    magnitude.loglog(
+        f, [abs(mode.function) for mode in visible], label=f"Mode {number}"
+    )
+    phase.semilogx(f, -360 * f * tau)
+    residual.semilogx(f, 360 * f * (tau[-1] - tau), marker="o", markevery=[-1])
+
+magnitude.set(ylabel="Magnitude |H|", ylim=(cutoff, 1.2))
+phase.set_ylabel("Phase (°)")
+residual.set(xlabel="Frequency (Hz)", ylabel="Residual phase (°)")
+residual.set_xlim(hertz[0], hertz[-1])
 fig.legend(loc="outside upper center", ncols=3)
 plt.show()

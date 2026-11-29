@@ -12,15 +12,16 @@ from types import ModuleType, UnionType
 from typing import Any, ClassVar
 
 from docutils import nodes
-from docutils.parsers.rst import Parser
+from docutils.parsers.rst import Parser, directives
 from sphinx import addnodes
 from sphinx.application import Sphinx
 from sphinx.pycode import ModuleAnalyzer
 from sphinx.util.docutils import SphinxDirective, new_document
 from sphinx.util.nodes import make_id
+from sphinx.util.typing import OptionSpec
 
 import openline
-from openline.types import Record
+from openline.records import Record
 
 from .tables import Cell, table
 
@@ -30,11 +31,13 @@ OWN_TABLES = ("strandings",)  # class variables shown in a table of their own, i
 def public(module: ModuleType) -> list[Any]:
     """The classes and functions a module exports, including its public facade."""
     exported = set(module.__all__)
-    return [
-        value
-        for name, value in vars(module).items()
-        if name in exported and (isclass(value) or isfunction(value))
-    ]
+    return list(
+        dict.fromkeys(
+            value
+            for name, value in vars(module).items()
+            if name in exported and (isclass(value) or isfunction(value))
+        )
+    )
 
 
 def packaged(value: Any) -> bool:
@@ -145,7 +148,7 @@ class TableDirective(SphinxDirective):
 
     def declare(self, value: Any, objtype: str) -> nodes.target:
         """A target that makes ``value`` a Python object of this page, for links to it."""
-        name = f"{value.__module__}.{value.__qualname__}"
+        name = value if isinstance(value, str) else f"{value.__module__}.{value.__qualname__}"
         node_id = make_id(self.env, self.state.document, "", name)
         result = nodes.target("", "", ids=[node_id])
         self.env.domains.python_domain.note_object(name, objtype, node_id, location=result)
@@ -166,7 +169,7 @@ class TableDirective(SphinxDirective):
 
 
 class ClassDirective(TableDirective):
-    """A table about one class, named in full: ``openline.types.structures.Datum``."""
+    """A table about one class, named in full: ``openline.structures.Datum``."""
 
     required_arguments = 1
 
@@ -224,13 +227,19 @@ class ClassVariables(ClassDirective):
 
 
 class Api(SphinxDirective):
-    """A module's classes and functions, in its order (``documented``)."""
+    """A module's classes and functions, in the order ``:order:`` lists, which must name each
+    one once; without it, in the order the module defines or imports them."""
 
     required_arguments = 1
+    option_spec: ClassVar[OptionSpec] = {"order": directives.unchanged}
 
     def run(self) -> list[nodes.Node]:
         module = import_module(self.arguments[0])
-        return parsed(self, documented(module, public(module)))
+        exported = {value.__name__: value for value in public(module)}
+        order = self.options.get("order", "").split() or list(exported)
+        if sorted(order) != sorted(exported):
+            raise self.error(f":order: must name each of {', '.join(sorted(exported))} once")
+        return parsed(self, documented(module, [exported[name] for name in order]))
 
 
 def documented(module: ModuleType, values: Iterable[Any]) -> list[str]:

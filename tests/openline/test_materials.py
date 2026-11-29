@@ -1,44 +1,45 @@
-"""openline.types.materials: each metal's constants against the documents that give them, a
-constant no document gives raising ``Missing``, and a wire standard's least strengths by
-diameter, each table read in its own units and never past its ranges. Every metal the listed
-conductors are made of gives what physics takes of it."""
+"""openline.materials: each metal's constants against the documents that give them, a
+constant no document gives raising ``Missing``, a wire standard's least strengths by
+diameter, each table read in its own units and never past its ranges, values measured by
+temperature, and the skins of clad steels. Every metal the listed conductors are made of gives
+what physics takes of it."""
 
 import math
 
 import pytest
 
-from openline import conductors
+from openline import catalog
+from openline.conductors import Conductor
 from openline.electrical import temperature_coefficient
-from openline.types import Missing
-from openline.types.conductors import Conductor
-from openline.types.materials import (
+from openline.materials import (
     Aluminum1350H19,
     Aluminum1350O,
     Aluminum5005H19,
     Aluminum6201T81,
     AluminumAL3,
     AluminumAlloy,
+    AluminumCladSteel,
+    AluminumCladSteelAW2,
+    ByTemperature,
+    CladSteel,
     CoatedSteel,
     CopperCladSteel,
+    CopperCladSteel30EHS,
     CopperCladSteel30HS,
+    CopperCladSteel40HS,
+    HardDrawnAluminum,
     HardDrawnCopper,
     Iron,
     Metal,
+    Steel,
+    SteelEHS,
     SteelGA2,
     SteelGA3,
     SteelGA5,
+    SteelHS,
 )
-from openline.types.units import (
-    Length,
-    Stress,
-    inch,
-    ksi,
-    lb_per_kft,
-    lbf,
-    mm,
-    mpa,
-    ohm_per_kft,
-)
+from openline.records import Missing
+from openline.units import Length, Stress, celsius, inch, ksi, lb_per_kft, lbf, mm, mpa, ohm_per_kft
 
 CONSTANTS = ("resistivity", "resistivity_rise", "density", "specific_heat", "modulus", "expansion")
 NO_4 = math.pi / 4 * inch(0.2043).si ** 2  # m²: Copperweld ED1800's No. 4 solid wire
@@ -59,7 +60,7 @@ def test_a_constant_no_metal_has_is_no_attribute() -> None:
 
 
 def test_every_listed_conductor_s_metals_give_what_physics_takes() -> None:
-    metals = {strand.material for c in conductors.of(Conductor) for strand in c.strands}
+    metals = {strand.material for c in catalog.of(Conductor) for strand in c.strands}
 
     def gives(metal: type[Metal], name: str) -> bool:
         try:
@@ -88,6 +89,65 @@ def test_a_temperature_coefficient_is_its_document_s(metal: type[Metal], given: 
 
 def test_coated_steel_s_resistivity_rises_as_its_iron_s() -> None:  # CRC Handbook, p. 12-42
     assert CoatedSteel.resistivity_rise == Iron.resistivity_rise
+
+
+def test_steel_s_permeability_is_meyberg_s_at_each_temperature() -> None:  # 2021, fig. 8, 100 A/m
+    measured = Steel.relative_permeability
+    assert isinstance(measured, ByTemperature)
+    assert [(at.to(celsius), value) for at, value in measured.points] == [
+        (40, 46 - 2j),
+        (70, 57 - 2j),
+        (100, 33 - 1j),
+        (130, 61 - 2j),
+        (160, 59 - 2j),
+        (190, 47 - 2j),
+        (200, 35 - 1j),
+        (230, 29 - 1j),
+    ]
+
+
+def test_a_clad_or_coated_steel_takes_steel_s_permeability() -> None:
+    clad = (AluminumCladSteel, CopperCladSteel, CoatedSteel, SteelHS, SteelEHS)
+    assert all(metal.relative_permeability is Steel.relative_permeability for metal in clad)
+
+
+def test_measured_values_are_read_between_their_temperatures_and_held_outside() -> None:
+    measured = ByTemperature(((celsius(40), 10 + 0j), (celsius(60), 20 - 4j)))
+    read = [measured.at(celsius(degrees)) for degrees in (0, 40, 45, 60, 300)]
+    assert read == pytest.approx([10, 10, 12.5 - 1j, 20 - 4j, 20 - 4j])
+
+
+@pytest.mark.parametrize("degrees", [(), (60, 40), (40, 40)], ids=["none", "falling", "twice"])
+def test_measured_values_run_from_the_coldest_temperature_up(degrees: tuple[float, ...]) -> None:
+    with pytest.raises(ValueError, match="from the coldest temperature up"):
+        ByTemperature(tuple((celsius(each), 1 + 0j) for each in degrees))
+
+
+@pytest.mark.parametrize(
+    ("metal", "skin", "share"),
+    [
+        (AluminumCladSteel, HardDrawnAluminum, 0.10),  # ASTM B415-16, table 4: least
+        (AluminumCladSteelAW2, HardDrawnAluminum, 0.10),
+        (CopperCladSteel30HS, HardDrawnCopper, 0.14),  # Copperweld 30%, p. 3: nominal
+        (CopperCladSteel30EHS, HardDrawnCopper, 0.14),
+        (CopperCladSteel40HS, HardDrawnCopper, 0.207),  # an educated guess
+    ],
+    ids=lambda value: value.__name__ if isinstance(value, type) else None,
+)
+def test_a_clad_steel_s_skin_is_its_document_s(
+    metal: type[CladSteel], skin: type[Metal], share: float
+) -> None:
+    assert (metal.cladding, metal.cladding_thickness) == (skin, share)
+
+
+def test_copper_clad_steel_of_no_grade_has_no_skin_thickness() -> None:
+    with pytest.raises(Missing, match="cladding thickness"):
+        _ = CopperCladSteel.cladding_thickness
+
+
+def test_a_steel_strand_s_grades_take_coated_core_wire_s_constants() -> None:  # an educated guess
+    for name in CONSTANTS:
+        assert getattr(SteelHS, name) == getattr(SteelEHS, name) == getattr(CoatedSteel, name)
 
 
 def test_copper_clad_steel_weighs_ed1800_s_solid_wire() -> None:  # pp. 4 and 7: 115.8 lb/kft

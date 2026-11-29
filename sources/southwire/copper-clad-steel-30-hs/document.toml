@@ -10,4 +10,4 @@ publisher = "Southwire"
 url = "https://cabletechsupport.southwire.com/en/cablespec/download_spec/?spec=48315&country=US"
 sha256 = "b91480e8491a49a6fee66fa67b2d6b8aaeceaebd303aa57c84ae571668cfeaa5"
 retrieved = 2026-10-22
-cited_by = ["openline.types.materials"]
+cited_by = ["openline.materials"]

@@ -1,7 +1,7 @@
 ---
 myst:
   html_meta:
-    description: "OpenLine is a Python library for overhead transmission lines: line impedance and admittance, conductor ampacity, sag and tension, with a catalog of conductors and structures from standards and manufacturers' documents."
+    description: "OpenLine is a Python library for overhead transmission lines: line impedance and admittance, conductor ampacity, sag and tension, with a catalog of conductors, structures and line hardware from standards and manufacturers' documents."
 ---
 
 # Start here
@@ -11,7 +11,7 @@ Model overhead transmission lines in Python.
 :::
 
 Calculate line impedance and admittance, conductor ampacity, sag, and tension.
-The included catalog has conductor and structure data from standards and manufacturers.
+The included catalog has conductor, structure and hardware data from standards and manufacturers.
 
 ```{figure} images/banner.webp
 :figclass: home-banner
@@ -31,12 +31,11 @@ pip install openline
 ```
 
 ```python
-from openline import conductors, electrical, mechanical, units as u
+from openline import electrical, mechanical, units as u
+from openline.catalog.conductors.astm.b232 import DRAKE
 
-drake = conductors.astm.b232.DRAKE
-resistance = electrical.resistance(drake, temperature=u.celsius(75), frequency=u.hz(60))
-print(resistance)  # 0.08559 Ω/km
-print(mechanical.mass(drake))  # 1.63 kg/m
+resistance = electrical.resistance(DRAKE, u.celsius(75), u.hz(60))  # 0.08567 Ω/km
+mass = mechanical.mass(DRAKE)  # 1.63 kg/m
 ```
 :::
 
@@ -113,6 +112,7 @@ examples/emt/index
 
 conductors/index
 structures/index
+hardware/index
 ```
 
 ```{toctree}

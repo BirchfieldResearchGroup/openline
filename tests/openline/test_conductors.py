@@ -1,4 +1,4 @@
-"""openline.types.conductors and the conductors openline.conductors lists: how each standard lays
+"""openline.conductors and the conductors openline.conductors lists: how each standard lays
 its wires, in rings or in trapezoidal bands, at its lay ratios and the way each turns; how a
 conductor is sized and named, and its designation written; and that every listed conductor names
 its standard. Their impedance is test_electrical's, their mass and strength test_mechanical's."""
@@ -8,18 +8,27 @@ from dataclasses import replace
 
 import pytest
 
-from openline import conductors
-from openline.conductors import iec
-from openline.conductors.astm import a460_30hs, b416, b778, b856
-from openline.conductors.astm.b231 import ARBUTUS
-from openline.conductors.astm.b232 import DRAKE
-from openline.conductors.astm.b399 import AMES, FLINT
-from openline.conductors.astm.b524 import MM2_250_24_13
-from openline.types import Missing
-from openline.types.conductors import Conductor, Stranding
-from openline.types.conductors.astm import B231, B232, B399, B856
-from openline.types.conductors.designations import Code, Designation, Gauge, Kcmil, Mm2, WireGauge
-from openline.types.conductors.strands import (
+from openline import catalog
+from openline.catalog.conductors import iec
+from openline.catalog.conductors.astm import (
+    a460_30hs,
+    a475_ehs,
+    a475_hs,
+    b232,
+    b416,
+    b549,
+    b778,
+    b856,
+)
+from openline.catalog.conductors.astm.b231 import ARBUTUS
+from openline.catalog.conductors.astm.b232 import DRAKE
+from openline.catalog.conductors.astm.b399 import AMES, FLINT
+from openline.catalog.conductors.astm.b524 import MM2_250_24_13
+from openline.catalog.conductors.csa import c49
+from openline.conductors import Conductor, Stranding
+from openline.conductors.astm import B231, B232, B399, B856
+from openline.conductors.designations import Code, Designation, Gauge, Inch, Kcmil, Mm2, WireGauge
+from openline.conductors.strands import (
     Band,
     Center,
     Hand,
@@ -32,8 +41,9 @@ from openline.types.conductors.strands import (
     Trapezoidal,
     layout,
 )
-from openline.types.materials import Aluminum1350H19
-from openline.types.units import equivalent, inch, kcmil, mm
+from openline.materials import Aluminum1350H19
+from openline.records import Missing
+from openline.units import equivalent, inch, kcmil, mm
 
 
 def ratios(conductor: Conductor) -> list[float]:
@@ -82,6 +92,7 @@ def test_drake_s_aluminum_lies_at_b232_s_2_5_percent_increment() -> None:  # not
         (b856.THRASHER, Hand.RIGHT),  # ASTM B856, 7.2
         (a460_30hs.NO_10_19, Hand.LEFT),  # ASTM B228, 6.3
         (b416.NO_10_19, Hand.LEFT),  # ASTM B416, 4.1.3
+        (a475_hs.IN_3_8, Hand.LEFT),  # ASTM A475, 6.1
     ],
     ids=lambda value: value.title if isinstance(value, Conductor) else None,
 )
@@ -92,6 +103,32 @@ def test_the_outer_layer_turns_its_standard_s_way_and_each_within_the_other(
     assert [layer.hand for layer in laid] == [
         hand.opposite if i % 2 else hand for i in range(len(laid))
     ]
+
+
+@pytest.mark.parametrize(
+    ("strand", "nominal"),
+    [(a475_hs.IN_3_8, 0.375), (a475_ehs.IN_7_16, 0.4375), (a475_hs.IN_1_2, 0.5)],
+    ids=lambda value: value.title if isinstance(value, Conductor) else None,
+)
+def test_a_steel_strand_lies_at_16_times_its_nominal_diameter(
+    strand: Conductor, nominal: float
+) -> None:  # ASTM A475-78 (1984), 6.3: its longest pitch, which openline takes
+    (lay,) = (layer.lay for layer in strand.layers if isinstance(layer, Helical))
+    assert lay.to(inch) == pytest.approx(16 * nominal)
+
+
+def test_a_steel_strand_is_three_of_its_wires_across() -> None:  # A475, table 1: 0.120 in wires
+    assert a475_hs.IN_3_8.diameter.to(inch) == pytest.approx(0.360)
+
+
+@pytest.mark.parametrize("size", ["", "3/0", "0.375", "three eighths"])
+def test_a_nominal_diameter_is_a_whole_number_or_fraction_of_inches(size: str) -> None:
+    with pytest.raises(ValueError, match="not a size in inches"):
+        Inch(size)
+
+
+def test_a_nominal_diameter_reads_as_a_length() -> None:
+    assert Inch("7/16").diameter == inch(0.4375)
 
 
 @pytest.mark.parametrize("conductor", [ARBUTUS, FLINT], ids=lambda c: c.title)
@@ -157,6 +194,17 @@ def test_a_ring_of_two_metals_takes_one_lay() -> None:  # ASTM B524, 6.1, 6.2; t
     assert ratios(MM2_250_24_13) == pytest.approx([13.5, 13.5, 13.5])
 
 
+@pytest.mark.parametrize(
+    "conductor", [b549.MAGPIE, b232.MAGPIE, c49.MAGPIE], ids=lambda c: c.standard
+)
+def test_a_3_4_lies_at_the_aluminum_s_increment(conductor: Conductor) -> None:
+    # ASTM B549-18, Fig. 1, table 4; B232 and C49 by it, an educated guess
+    (ring,) = [layer for layer in conductor.layers if isinstance(layer, Helix)]
+    assert len(set(ring.wires)) == 2
+    assert ring.factor == pytest.approx(1.015, abs=1e-9)  # the aluminum's 1.5%
+    assert (1 + 3 * ring.factor) / 4 == pytest.approx(1.011, abs=5e-4)  # the core's 1.1%
+
+
 def test_iec_lays_each_layer_at_the_mean_of_its_lay_ratios() -> None:  # 5.4.4, 5.4.5, 5.6.2
     # the core's 16 to 26, then the aluminium's 10 to 16 within and 10 to 14 outside
     assert ratios(iec.a1_syz.CODE_500_54_7) == pytest.approx([21, 13, 13, 12])
@@ -219,7 +267,7 @@ def test_drake_is_b232_s_1_108_in_across() -> None:  # table 1, across its wires
 
 
 def test_drake_s_core_is_b232_s_0_408_in_across() -> None:  # table 1
-    assert DRAKE.core_diameter.to(inch) == pytest.approx(0.408, abs=5e-4)
+    assert (2 * layout((DRAKE.core,))[-1].outer_radius).to(inch) == pytest.approx(0.408, abs=5e-4)
 
 
 @pytest.mark.parametrize(
@@ -235,7 +283,7 @@ def test_a_title_is_code_words_size_wires_and_standard(conductor: Conductor, tit
 
 
 def test_every_listed_conductor_names_its_standard() -> None:
-    unnamed = [c.title for c in conductors.of(Conductor) if not c.title.endswith(f"({c.standard})")]
+    unnamed = [c.title for c in catalog.of(Conductor) if not c.title.endswith(f"({c.standard})")]
     assert unnamed == []
 
 
@@ -245,6 +293,7 @@ DESIGNATIONS = [
     (Gauge(-3), "4/0 AWG"),
     (WireGauge(6), "No. 6"),
     (Code(250), "250"),
+    (Inch("3/8"), "3/8 in"),
 ]
 
 

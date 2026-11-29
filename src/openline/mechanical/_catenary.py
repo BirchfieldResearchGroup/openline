@@ -3,56 +3,81 @@ r"""Sag and tension in a level span, accounting for conductor weight, stiffness,
 import math
 from functools import lru_cache
 
-from ..types.conductors import Conductor
-from ..types.lines import Strung
-from ..types.units import Force, Length, Temperature, celsius, m, n
-from ._properties import stiffness, weight
+from openline.conductors import Conductor
+from openline.limits.rules import TensionLimit
+from openline.lines import Strung
+from openline.materials import Steel
+from openline.units import Force, Length, Temperature, celsius, m, n
 
-__all__ = ["sag", "tension"]
+from ._properties import stiffness, strength, weight
+
+__all__ = ["sag", "strung", "tension"]
+
+# The ratio wS/2H at which a catenary's tension at its supports, H cosh(wS/2H), is least: the
+# root of u tanh u = 1.
+_RATIO_AT_LEAST_SUPPORT_TENSION = 1.199678640257734
 
 
-def tension(
-    conductor: Conductor, *, span: Length, strung: Strung, temperature: Temperature
-) -> Force:
-    r"""Return horizontal tension :math:`H` at ``temperature`` for a level span :math:`S`.
+def tension(conductor: Conductor, strung: Strung, span: Length, temperature: Temperature) -> Force:
+    r"""Horizontal tension :math:`H` in a level span :math:`S` at ``temperature``.
 
     With weight per unit length :math:`w` and catenary constant :math:`c = H/w`, the conductor
     has length :math:`L` and mean tension :math:`\bar N`:
 
-    .. math::  L = 2c\sinh\frac{S}{2c}, \qquad
-               \bar N = H\,\frac{S + c\sinh(S/c)}{2L}
+    .. math::  L &= 2c\sinh\frac{S}{2c} \\
+               \bar N &= H\,\frac{S + c\sinh(S/c)}{2L}
 
-    Each strand has stiffness :math:`k_s` and expansion coefficient :math:`\alpha_s`
-    (``mechanical.stiffness``). Strands carry tension only:
+    Strand :math:`s` has :func:`stiffness` :math:`k_s` and expansion coefficient
+    :math:`\alpha_s`, and carries tension only:
 
-    .. math::  \bar N = \sum_s k_s \max(\varepsilon_s, 0), \qquad
-               \varepsilon_s = \frac{L}{L_0\,[1 + \alpha_s(T - T_0)]} - 1
+    .. math::  \bar N &= \sum_s k_s \max(\varepsilon_s, 0) \\
+               \varepsilon_s &= \frac{L}{L_0\,[1 + \alpha_s(T - T_0)]} - 1
 
-    :math:`L_0` is the unstressed length at stringing temperature :math:`T_0`. Strands have
-    equal strain at the supplied stringing condition. If the aluminum goes slack, the core
-    carries the load. Creep and permanent set are included in the supplied stringing tension;
-    they are not modeled separately."""
+    with :math:`L_0` the unstressed length at the stringing temperature :math:`T_0`, where the
+    strands share one strain. When the aluminum goes slack, the core carries the load. The
+    stringing tension includes creep and permanent set, which are not modeled apart."""
     return n(_tension(conductor, span, strung, temperature))
 
 
 def sag(
     conductor: Conductor,
-    *,
-    span: Length,
     strung: Strung,
+    span: Length,
     temperature: Temperature,
+    *,
     at: float = 0.5,
 ) -> Length:
-    r"""Return the vertical drop below the supports at fraction ``at`` of a level span:
+    r"""Vertical drop below the supports at fraction ``at``, :math:`u`, of a level span; midspan
+    by default:
 
     .. math::  y(u) = c\left[\cosh\frac{S}{2c} - \cosh\frac{(u - \tfrac12)S}{c}\right]
 
-    :math:`u` is ``at`` (default 0.5, midspan), :math:`S` is span length, and :math:`c = H/w`
-    uses the horizontal tension from ``tension`` and weight per unit length."""
+    with :math:`c = H/w` from :func:`tension` and :func:`weight`."""
     c = _tension(conductor, span, strung, temperature) / weight(conductor).si
     offset = (at - 0.5) * span.si
     drop = c * (math.cosh(span.si / (2 * c)) - math.cosh(offset / c))
     return m(drop)
+
+
+def strung(
+    conductor: Conductor, limit: TensionLimit, span: Length, *, core: type[Steel] | None = None
+) -> Strung:
+    r"""Stringing that brings the tension at the supports of a level span to ``limit``.
+
+    At the limit's temperature, the tension at the supports, :math:`H\cosh(S/2c)`, equals the
+    limit's fraction of the rated :func:`strength`. ``core`` names the grade of a core the
+    design leaves open."""
+    w, s = weight(conductor).si, span.si
+    allowed = limit.fraction * strength(conductor, core=core).si
+    low = w * s / (2 * _RATIO_AT_LEAST_SUPPORT_TENSION)
+    if low * math.cosh(_RATIO_AT_LEAST_SUPPORT_TENSION) > allowed:
+        raise ValueError(f"{conductor.title}: a span of {span} is too long for that limit")
+    high = allowed
+    while (high - low) > 1e-12 * high:
+        middle = (low + high) / 2
+        at_supports = middle * math.cosh(w * s / (2 * middle))
+        low, high = (middle, high) if at_supports < allowed else (low, middle)
+    return Strung(n((low + high) / 2), limit.temperature)
 
 
 @lru_cache(maxsize=4096)
@@ -89,6 +114,6 @@ def _length(h: float, w: float, s: float) -> float:
 
 
 def _mean(h: float, w: float, s: float) -> float:
-    """Return tension averaged over catenary length, in newtons."""
+    """Tension averaged over the catenary's length, in newtons."""
     c = h / w
     return h * (s + c * math.sinh(s / c)) / (2 * _length(h, w, s))

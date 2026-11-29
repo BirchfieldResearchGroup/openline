@@ -1,17 +1,23 @@
 """What a design shows in the documentation, as plain values: a module per collection,
-``conductors`` and ``structures``, gives its catalog table, a design's specification and its
-figures."""
+``conductors``, ``structures`` and ``hardware``, gives its catalog table, a design's
+specification and its figures."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple, Protocol
 
-from openline.types import Design
-from openline.types.units import Quantity, symbol
+from openline.records import Design
+from openline.units import Conversion, Quantity
 
 type Header = tuple[str, str]  # a column's title, and its unit or none
+
+
+def family_name(cls: type[Design]) -> str:
+    """A family's name in words, from its class: ``Disc string``."""
+    return re.sub(r"(?<!^)(?=[A-Z])", " ", cls.__name__).capitalize()
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,7 +27,7 @@ class Column[T, Q: Quantity[Any]]:
 
     title: str
     value: Callable[[T], Q | None]
-    unit: Callable[[float], Q]
+    unit: Conversion[Q]
     precision: int = 4
     at: str = ""
     reported: str = ""
@@ -30,7 +36,7 @@ class Column[T, Q: Quantity[Any]]:
     @property
     def symbol(self) -> str:
         """Its unit's symbol: ``Ω/km``."""
-        return symbol(self.unit)
+        return self.unit.symbol
 
     @property
     def header(self) -> Header:
@@ -62,6 +68,19 @@ class Grid(NamedTuple):
     title: str = ""
 
 
+class Choice(NamedTuple):
+    """A figure and table option: what it chooses, its stable key and its reader-facing
+    label."""
+
+    axis: str
+    """What it chooses, such as ``Insulator string`` or ``Bundle``."""
+    key: str
+    label: str
+
+    def row_key(self, index: int) -> str:
+        return f"{self.key}/{index + 1}"
+
+
 class Block(NamedTuple):
     """A table of a specification: its caption, its headers, its rows, and the columns of
     numbers."""
@@ -71,6 +90,12 @@ class Block(NamedTuple):
     rows: list[list[str]]
     numeric: frozenset[int]
     keys: tuple[str, ...]
+    links: tuple[str, ...] = ()
+    """The design each row's first cell links to, by reference; empty for no link."""
+    choices: tuple[Choice, ...] = ()
+    """The option each row belongs to, named in its first cell."""
+    selection_column: int = 0
+    """The cell that selects the row's point in the diagram."""
 
 
 class Sheet(NamedTuple):
@@ -82,7 +107,7 @@ class Sheet(NamedTuple):
 
 
 class Presenter[T: Design](Protocol):
-    """A collection's presentation: a module, ``conductors`` or ``structures``."""
+    """A collection's presentation: a module, ``conductors``, ``structures`` or ``hardware``."""
 
     def grids(self, listed: Sequence[tuple[str, T]]) -> list[Grid]:
         """The catalog tables of a module's designs, each with its constant's name."""
@@ -113,13 +138,16 @@ class Figure(Protocol):
 
 def presenter(design: Design) -> Presenter[Any]:
     """The presentation of a design's collection."""
-    from openline.types.conductors import Conductor
-    from openline.types.structures import Structure
+    from openline.conductors import Conductor
+    from openline.hardware import InsulatorString, Yoke
+    from openline.structures import Structure
 
-    from . import conductors, structures
+    from . import conductors, hardware, structures
 
     if isinstance(design, Conductor):
         return conductors
     if isinstance(design, Structure):
         return structures
+    if isinstance(design, InsulatorString | Yoke):
+        return hardware
     raise TypeError(f"{type(design).__name__} has no presentation")

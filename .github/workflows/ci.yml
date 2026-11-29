@@ -36,7 +36,16 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
+      - run: uv run python -m openline.matching.storage
       - run: uv build
+      - name: Keep the wheel well under PyPI's 100 MB file limit
+        run: test "$(stat -c%s dist/*.whl)" -lt 50000000
+      - name: Check the wheel's packaged matching tables
+        run: >-
+          uv run --isolated --no-project --with dist/*.whl python -c
+          "from openline.matching.candidates import by_voltage;
+          from openline.matching.storage import read;
+          assert all(read(voltage) is not None for voltage in by_voltage())"
       - run: uvx twine check --strict dist/*
 
   docs:

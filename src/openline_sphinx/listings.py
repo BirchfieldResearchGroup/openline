@@ -9,16 +9,15 @@ GMR and the diameter, which are compared."""
 import csv
 import re
 from collections.abc import Iterable, Iterator
-from importlib import import_module
 from typing import Any, NamedTuple
 
-from openline import _designs
-from openline.types import materials
-from openline.types.conductors import Conductor, Surface
-from openline.types.conductors.designations import Code, Designation, Gauge, Kcmil, Mm2, WireGauge
-from openline.types.environment import Atmosphere, Environment, Sun
-from openline.types.materials import Steel
-from openline.types.units import (
+from openline import materials
+from openline.catalog import Group
+from openline.conductors import Conductor, Surface
+from openline.conductors.designations import Code, Designation, Gauge, Inch, Kcmil, Mm2, WireGauge
+from openline.environment import Atmosphere, Environment, Sun
+from openline.materials import Steel
+from openline.units import (
     SYMBOLS,
     Area,
     Current,
@@ -29,7 +28,6 @@ from openline.types.units import (
     Quantity,
     ResistancePerLength,
     Temperature,
-    amperes,
     awg,
     celsius,
     equivalent,
@@ -124,7 +122,7 @@ def listings(documents: Iterable[Document]) -> Iterator[Listing]:
         for table in document.tables:
             with table.path.open(newline="", encoding="utf-8") as file:
                 for row in csv.DictReader(file):
-                    yield _row(document, given, table.cls, row)
+                    yield _row(document, given, table.group, row)
 
 
 def conditions(document: Document) -> dict[str, Any]:
@@ -157,12 +155,12 @@ def sun(at: dict[str, Any]) -> Sun:
 
 
 def _row(
-    document: Document, given: dict[str, Any], cls: type[Conductor], row: dict[str, str]
+    document: Document, given: dict[str, Any], table: Group[Conductor], row: dict[str, str]
 ) -> Listing:
     """What a row gives: its design's construction, and each ``reported`` column it fills, in
     the unit its header gives."""
     where = f"{document.title}, {row['locator']}"
-    design = _design(cls, row, where)
+    design = _design(table, row, where)
     construction: list[Construction] = []
     scalars: dict[str, Quantity[Any]] = {}
     resistances: list[ACResistance] = []
@@ -190,8 +188,10 @@ def _row(
         elif field == "strength" or field.startswith("strength."):
             strengths[_grade(field, where)] = Force.of(value)
         elif at := AMPACITY.fullmatch(field):
-            degrees = float(at["temperature"])
-            if rating := _rating(document, given, at["surface"], degrees, text, row):
+            temperature = celsius(float(at["temperature"]))
+            if rating := _rating(
+                document, given, at["surface"], temperature, Current.of(value), row
+            ):
                 ratings.append(rating)
         else:
             raise ValueError(f"{where}: reported.{field} is not a value openline compares")
@@ -214,15 +214,16 @@ def _row(
     )
 
 
-def _design(cls: type[Conductor], row: dict[str, str], where: str) -> Conductor:
+def _design(table: Group[Conductor], row: dict[str, str], where: str) -> Conductor:
     """The catalog design a row names, which must be as the row gives it: its code word, its
     classes, and its designation, perhaps rounded, where the row writes it as the design's is
     written. A row may write it another way, 795 kcmil for CAN/CSA C61089's code number 403,
     as a table of another standard's sizes does; its code word and its wires then name the
     design."""
-    design = getattr(import_module(f"openline.{_designs.path(cls)}"), row["design"], None)
-    if not isinstance(design, cls):
-        raise ValueError(f"{where}: {cls.__name__} has no design {row['design']}")
+    try:
+        design = table[row["design"]]
+    except KeyError:
+        raise ValueError(f"{where}: {table.cls.__name__} has no design {row['design']}") from None
     printed, given = row["designation"].strip(), design.designation
     if printed and _kind(printed) is type(given) and not given.written_as(printed):
         raise ValueError(f"{where}: {printed}, the catalog's {given}")
@@ -236,9 +237,9 @@ def _design(cls: type[Conductor], row: dict[str, str], where: str) -> Conductor:
 
 
 def _kind(printed: str) -> type[Designation]:
-    """The kind of designation a row writes: a size in kcmil, mm² or AWG, a gauge of wires, or a
-    code number."""
-    for kind in (Kcmil, Mm2, Gauge, WireGauge, Code):
+    """The kind of designation a row writes: a size in kcmil, mm² or AWG, a gauge of wires, a
+    nominal diameter in inches, or a code number."""
+    for kind in (Kcmil, Mm2, Gauge, WireGauge, Inch, Code):
         try:
             kind.parse(printed)
         except ValueError:
@@ -292,8 +293,8 @@ def _rating(
     document: Document,
     given: dict[str, Any],
     surface: str,
-    temperature: float,
-    text: str,
+    temperature: Temperature,
+    current: Current,
     row: dict[str, str],
 ) -> Rating | None:
     """An ampacity at its document's weather and the named surface; none where the document
@@ -313,10 +314,10 @@ def _rating(
         elevation=at["elevation"],
     )
     return Rating(
-        celsius(temperature),
+        temperature,
         environment,
         Surface(emissivity=stated["emissivity"], absorptivity=stated["absorptivity"]),
-        amperes(float(text)),
+        current,
         document,
         f"{row['locator']}, {surface} surface",
     )

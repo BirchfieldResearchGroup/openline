@@ -1,0 +1,8 @@
+# A-2-D-2004.4 on LH-08-O1 takes the 3.65 m DA at 110 kV.
+
+title = "Juraleitung, Abschnitt C Altheim–Sittling: Profilplan Neubau, Blatt 52"
+publisher = "TenneT TSO"
+url = "https://regierung.niederbayern.bayern.de/mam/service/planfeststellungsverfahren/aktuell/20241202_sittling_altheim/u_07_01_52_7.1_profilplan_neubau_blatt_52.pdf"
+sha256 = "d21386510e32d2863f806c15069a7d5563533c387cde0e0e2c3ff55b56822ebc"
+retrieved = 2026-11-28
+cited_by = ["openline.catalog.hardware.composite_string", "openline.catalog.structures.tower"]

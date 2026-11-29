@@ -2,35 +2,29 @@
 expansion from its wires and their lay against alfanar's for ACSR; its rated strength by its
 standard's rules against the standards' tables; and a level span strung with it, its tension and
 sag at a temperature from how it was strung, its core alone holding it once its aluminum goes
-slack."""
+slack, and its stringing at a published tension limit."""
 
 import math
 from dataclasses import replace
 
 import pytest
 
-from openline.conductors import iec
-from openline.conductors.astm import b778, b779, b856
-from openline.conductors.astm.b231 import ARBUTUS, LILAC
-from openline.conductors.astm.b232 import (
-    BANTAM,
-    CARDINAL,
-    DRAKE,
-    EAGLE,
-    FALCON,
-    MALLARD,
-    PIGEON,
-)
-from openline.conductors.astm.b399 import AKRON, ALLIANCE, AMES, FLINT, KCMIL_1750_61
-from openline.conductors.astm.b524 import KCMIL_30_58_4_3, KCMIL_3000_72_19
-from openline.conductors.bs.bs_en50182_al3 import BOX
-from openline.conductors.csa import c49
-from openline.mechanical import expansion, mass, modulus, sag, stiffness, strength, tension, weight
-from openline.types import Missing
-from openline.types.conductors import Conductor
-from openline.types.conductors.astm import B231, B399, B779
-from openline.types.lines import Strung
-from openline.types.materials import (
+from openline.catalog.conductors import iec
+from openline.catalog.conductors.astm import a475_ehs, a475_hs, b778, b779, b856
+from openline.catalog.conductors.astm.b231 import ARBUTUS, LILAC
+from openline.catalog.conductors.astm.b232 import CARDINAL, DRAKE, EAGLE, FALCON, MALLARD, PIGEON
+from openline.catalog.conductors.astm.b399 import AKRON, ALLIANCE, AMES, FLINT, KCMIL_1750_61
+from openline.catalog.conductors.astm.b524 import KCMIL_30_58_4_3, KCMIL_3000_72_19
+from openline.catalog.conductors.bs.bs_en50182_al3 import BOX
+from openline.catalog.conductors.csa import c49
+from openline.conductors import Conductor
+from openline.conductors.astm import B231, B232, B399, B779
+from openline.conductors.designations import Inch
+from openline.conductors.strands import Round
+from openline.limits.nesc import FINAL_UNLOADED
+from openline.limits.rules import TensionLimit
+from openline.lines import Strung
+from openline.materials import (
     AluminumAlloy,
     Steel,
     SteelGA2,
@@ -38,6 +32,7 @@ from openline.types.materials import (
     SteelGA4,
     SteelGA5,
     SteelGC2,
+    SteelHS,
     SteelMA2,
     SteelMA3,
     SteelMA4,
@@ -45,15 +40,19 @@ from openline.types.materials import (
     SteelS1A,
     SteelS3A,
 )
-from openline.types.units import (
-    GRAVITY,
-    celsius,
-    kg_per_km,
-    kn,
-    lb_per_kft,
-    lbf,
-    m,
+from openline.mechanical import (
+    expansion,
+    mass,
+    modulus,
+    sag,
+    stiffness,
+    strength,
+    strung,
+    tension,
+    weight,
 )
+from openline.records import Missing
+from openline.units import GRAVITY, celsius, inch, kg_per_km, kn, lb_per_kft, lbf, m
 
 STRUNG = Strung(kn(28), celsius(15))
 SPAN = m(300)
@@ -93,12 +92,14 @@ def test_a_conductor_s_mass_takes_its_lay_and_not_its_direction(
 ) -> None:
     turned = mass(b779.DRAKE)
     monkeypatch.setattr(B779, "hand", None)
-    assert mass(replace(b779.DRAKE)) == turned  # a design lays its wires once: lay it again
+    unturned = replace(b779.DRAKE, code_words=())  # a design of its own: Drake's mass is kept
+    assert mass(unturned) == turned
 
 
-def test_a_conductor_whose_rings_have_no_lay_has_no_mass() -> None:  # 3/4: aluminum and steel
+def test_a_conductor_whose_rings_have_no_lay_has_no_mass(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(B232, "strandings", {})
     with pytest.raises(Missing, match="lay"):
-        mass(BANTAM)
+        mass(replace(DRAKE, code_words=()))  # a design of its own: Drake's mass is kept
 
 
 @pytest.mark.parametrize(("conductor", "given"), ALFANAR.items(), ids=NAMES)
@@ -116,36 +117,37 @@ def test_modulus_is_7_to_19_percent_above_alfanar_s(
 
 def test_a_metal_without_its_modulus_has_no_stiffness(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delattr(AluminumAlloy, "modulus")  # as though no document gave it
+    unnamed = replace(BOX, code_words=())  # a design of its own: Box's stiffness is kept
     with pytest.raises(Missing, match="modulus"):
-        stiffness(BOX)
+        stiffness(unnamed)
 
 
 def test_at_its_stringing_temperature_a_span_holds_its_strung_tension() -> None:
-    held = tension(DRAKE, span=SPAN, strung=STRUNG, temperature=celsius(15))
+    held = tension(DRAKE, STRUNG, span=SPAN, temperature=celsius(15))
     assert held.si == pytest.approx(STRUNG.tension.si, rel=1e-9)
 
 
 def test_a_taut_span_sags_as_a_parabola() -> None:  # w S² / 8H
     parabola = weight(DRAKE).si * SPAN.si**2 / (8 * STRUNG.tension.si)
-    drop = sag(DRAKE, span=SPAN, strung=STRUNG, temperature=celsius(15))
+    drop = sag(DRAKE, STRUNG, span=SPAN, temperature=celsius(15))
     assert drop.si == pytest.approx(parabola, rel=0.001)
 
 
 def test_a_span_does_not_sag_at_its_supports() -> None:
-    drop = sag(DRAKE, at=0, span=SPAN, strung=STRUNG, temperature=celsius(15))
+    drop = sag(DRAKE, STRUNG, at=0, span=SPAN, temperature=celsius(15))
     assert drop.si == pytest.approx(0, abs=1e-9)
 
 
 def test_a_span_sags_alike_either_side_of_its_middle() -> None:
     quarter, three = (
-        sag(DRAKE, at=a, span=SPAN, strung=STRUNG, temperature=celsius(15)).si for a in (0.25, 0.75)
+        sag(DRAKE, STRUNG, at=a, span=SPAN, temperature=celsius(15)).si for a in (0.25, 0.75)
     )
     assert math.isclose(quarter, three, rel_tol=1e-12)
 
 
 def test_a_span_sags_more_as_it_warms() -> None:
     sags = [
-        sag(DRAKE, span=SPAN, strung=STRUNG, temperature=celsius(t))
+        sag(DRAKE, STRUNG, span=SPAN, temperature=celsius(t))
         for t in (-20, 15, 50, 75, 100, 150, 200)
     ]
     assert sags == sorted(sags)
@@ -166,7 +168,7 @@ def test_above_its_knee_its_core_alone_holds_it() -> None:  # its aluminum slack
     ]
     held = STRUNG.tension.si
     unstressed = length(held) / (1 + mean(held) / sum(k for k, _ in parts))
-    hot = tension(DRAKE, span=SPAN, strung=STRUNG, temperature=celsius(200)).si
+    hot = tension(DRAKE, STRUNG, span=SPAN, temperature=celsius(200)).si
     (aluminum, k_a), (steel, k_s) = (
         (length(hot) / (unstressed * (1 + a * 185)) - 1, k) for k, a in parts
     )
@@ -281,6 +283,59 @@ def test_a_core_of_a_grade_its_standard_does_not_name_is_refused(
         strength(conductor, core=core)
 
 
-def test_a_conductor_without_its_rating_factors_has_no_strength() -> None:  # 3/4, off B232's
+def test_a_conductor_without_its_rating_factors_has_no_strength(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(B232, "strandings", {})
     with pytest.raises(Missing, match="rating factors"):
-        strength(BANTAM, core=SteelGA2)
+        strength(replace(DRAKE, code_words=()), core=SteelGA2)
+
+
+@pytest.mark.parametrize(
+    ("strand", "rated"),
+    [  # ASTM A475-78 (1984), table 1, High-Strength and Extra High-Strength grades
+        (a475_hs.IN_3_8, 10_800),
+        (a475_hs.IN_1_2, 18_800),
+        (a475_ehs.IN_3_8, 15_400),
+        (a475_ehs.IN_7_16, 20_800),
+    ],
+    ids=lambda value: value.title if isinstance(value, Conductor) else None,
+)
+def test_a_steel_strand_is_rated_at_its_standard_s_tabulated_strength(
+    strand: Conductor, rated: float
+) -> None:
+    assert strength(strand).to(lbf) == pytest.approx(rated)
+
+
+def test_a_steel_strand_its_standard_s_table_lacks_has_no_strength() -> None:
+    odd = replace(a475_hs.IN_3_8, designation=Inch("5/16"), wires=Round(SteelHS, 7, inch(0.104)))
+    with pytest.raises(Missing, match="strength for 7 wires of"):
+        strength(odd)
+
+
+def test_a_steel_strand_weighs_within_2_percent_of_a475_s_approximate_weight() -> None:
+    # table 1: 273 lb per 1000 ft; its wires at coated core wire's density, laid at 16 diameters
+    assert mass(a475_hs.IN_3_8).to(lb_per_kft) == pytest.approx(273, rel=0.02)
+
+
+def test_a_span_strung_at_a_limit_holds_its_fraction_of_rated_strength_at_its_supports() -> None:
+    held = strung(DRAKE, FINAL_UNLOADED, span=SPAN, core=SteelGA2)  # a quarter of 31 500 lbf
+    w, s = weight(DRAKE).si, SPAN.si
+    at_supports = held.tension.si * math.cosh(w * s / (2 * held.tension.si))
+    assert at_supports == pytest.approx(lbf(31_500).si / 4, rel=1e-9)
+    assert held.temperature == celsius(15.5)
+
+
+def test_a_span_strung_at_a_limit_pulls_less_along_the_line_than_at_its_supports() -> None:
+    held = strung(DRAKE, FINAL_UNLOADED, span=SPAN, core=SteelGA2)
+    assert held.tension < lbf(31_500) / 4
+
+
+def test_a_span_too_long_for_a_limit_is_refused() -> None:
+    with pytest.raises(ValueError, match="too long for that limit"):
+        strung(DRAKE, TensionLimit(0.05, celsius(15.5)), span=m(3000), core=SteelGA2)
+
+
+def test_a_limit_takes_the_grade_of_a_core_its_design_leaves_open() -> None:
+    with pytest.raises(Missing, match="CoatedSteel's extension stress"):
+        strung(DRAKE, FINAL_UNLOADED, span=SPAN)

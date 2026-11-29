@@ -1,8 +1,9 @@
 # Clause 6.1's resistivity of 20.3% conductivity wire, 51.01 ohm cmil/ft at 20 °C, and table 2's
 # density, temperature coefficient of resistance, modulus of elasticity and coefficient of linear
-# expansion, for openline.types.materials.AluminumCladSteel.
+# expansion, for openline.materials.AluminumCladSteel.
 # It covers wire for general use, as ASTM B416's strand is made of, not an ACSR core's (B502).
-# Table 4 gives the aluminum's least thickness, 10% of the wire's radius at 20.3%, not its own.
+# 4.1, an "aluminum covering", and table 4, its least thickness, 10% of the nominal radius at
+# 20.3%: the skin of openline.materials.AluminumCladSteel.
 
 title = "Standard Specification for Hard-Drawn Aluminum-Clad Steel Wire"
 publisher = "ASTM International"
@@ -11,7 +12,7 @@ year = 2016
 url = "https://doi.org/10.1520/B0415-16"
 sha256 = "3afb19832358cfe360222e5de9c940dd5f31069a7ffaad8a9286a948656a5944"
 retrieved = 2026-10-24
-cited_by = ["openline.types.materials"]
+cited_by = ["openline.materials"]
 pending = [
   "tables 2 and 4, and 6.1: the 27%, 30% and 40% conductivity wires",
   "table 1: tensile strength by diameter and conductivity, for rated strength",

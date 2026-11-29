@@ -10,4 +10,4 @@ year = 2000
 url = "https://satcon.in/tech_info/1583400418.pdf"
 sha256 = "946a69fbf8bb3c2cb1c863f6f837d489cc926a01b955ec87073908a6a24a82ff"
 retrieved = 2026-10-26
-cited_by = ["openline.types.materials"]
+cited_by = ["openline.materials"]

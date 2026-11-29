@@ -1,0 +1,4 @@
+locator,design,code_word,designation,wires.count,wires.diameter[in],reported.mass[lb/kft],reported.strength[lbf]
+"p. 28, table 1, row 3/8, 7 wires",IN_3_8,,3/8 in,7,0.120,273,10800
+"p. 28, table 1, row 7/16, 7 wires",IN_7_16,,7/16 in,7,0.145,399,14500
+"p. 28, table 1, row 1/2, 7 wires",IN_1_2,,1/2 in,7,0.165,517,18800

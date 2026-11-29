@@ -1,0 +1,10 @@
+# Printed pp. 15–16, tables 1–5. Upper circuits SK 1 (left) and SK 2 (right) are 380 kV. Lower
+# SK 3 (left) and SK 4 (right) are 110 kV. The phasing varies by route section; the structure
+# catalog records membership.
+
+title = "Juraleitung, Abschnitt C Altheim–Sittling: Immissionsbericht"
+publisher = "TenneT TSO"
+url = "https://regierung.niederbayern.bayern.de/mam/service/planfeststellungsverfahren/aktuell/20241202_sittling_altheim/u_09_01__9.1_immissionsbericht.pdf"
+sha256 = "eafb520ae531931096d85fe4a595f55b72f9308866ad00b7691934a2b5c8db96"
+retrieved = 2026-11-28
+cited_by = ["openline.catalog.structures.tower"]

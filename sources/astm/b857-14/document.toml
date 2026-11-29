@@ -3,7 +3,7 @@
 # 16, 13 preferred, those within 10 to 17; the core's 6-, 12- and 18-wire layers 16 to 26, 14 to
 # 22 and 14 to 20; right hand outside, reversed layer to layer. Table 4: the aluminum rated at
 # 96%, the steel at 100%. Table 5's increments are approximate (11.1): for
-# openline.types.conductors.astm.B857, they do not fix the lay.
+# openline.conductors.astm.B857, they do not fix the lay.
 # Tables 1 and 2: 71 designs, sized to an ACSR's area and diameter, by size, aluminum wires and
 # layers, steel wires and their diameter, mass with a galvanized core, outside diameter and
 # rated strength on each core: GA2/MA2 to GA5/MA5, entered for both coatings, as ASTM B857; AW2
@@ -20,4 +20,4 @@ year = 2014
 url = "https://store.astm.org/b0857-14.html"
 sha256 = "a1f99926ca3f992911869c2a8c7c376db044ba7803cedf275007e10702ebbbe7"
 retrieved = 2026-10-27
-cited_by = ["openline.types.conductors.astm"]
+cited_by = ["openline.conductors.astm"]

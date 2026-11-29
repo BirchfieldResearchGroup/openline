@@ -1,0 +1,9 @@
+# Section 6.3.2: twin conductors per phase. Paragraphs 54–57 describe the two earthwires
+# at the upper arm extremities, the raised centre phase and the varying angle-tower arms.
+# Utahraptor uses the earthwire tips on its modeled outline; the jumper centers follow NIE Figure 5.3.
+title = "North-South 400 kV Interconnection Development: EIS Volume 3B, Chapter 6, Description of Development"
+publisher = "EirGrid"
+url = "https://cms.eirgrid.ie/sites/default/files/docs/nsip/en/environmental-documents/volume-3b/main-doc/Volume%203B%20Chapter%206%20Description%20of%20Development.pdf"
+sha256 = "70845ab082cec180f440c3400bb2dcb5b875d4d1bb4c6fc0f491399ccb4543c3"
+retrieved = 2026-11-28
+cited_by = ["openline.catalog.structures.tower"]

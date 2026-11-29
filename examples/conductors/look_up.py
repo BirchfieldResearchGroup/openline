@@ -1,12 +1,13 @@
 """Inspect a conductor
 
-Look up a specific catalog construction and read its outside diameter and calculated mass.
-Use `print(drake)` when you need the full construction record.
+Read Drake's catalog name, outside diameter, and mass per unit length.
 """
 
-from openline import conductors, mechanical
+from openline import mechanical
+from openline.catalog.conductors.astm.b232 import DRAKE
 
-drake = conductors.astm.b232.DRAKE
-print(drake.title)
-print("Diameter:", drake.diameter)
-print("Mass:", mechanical.mass(drake))
+conductor = DRAKE.title
+diameter = DRAKE.diameter
+mass_per_length = mechanical.mass(DRAKE)
+
+# Results: conductor, diameter, mass_per_length

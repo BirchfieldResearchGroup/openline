@@ -51,13 +51,13 @@ def controls(interactive: bool, label: str) -> str:
     return f' role="button" tabindex="0" aria-pressed="false" aria-label="{escape(label, True)}"'
 
 
-def dimension(start: XY, end: XY, label: str, offset: float) -> str:
+def dimension(start: XY, end: XY, label: str, offset: float, *, vertical: bool = False) -> str:
     """A dimension between two points, drawn ``offset`` beyond them, its extension lines back to
     the points: above a horizontal one, or below where ``offset`` is negative; right of a
     vertical one, or left."""
     tick = 3
     beyond = tick if offset > 0 else -tick
-    if abs(start.y - end.y) < abs(start.x - end.x):
+    if not vertical and abs(start.y - end.y) < abs(start.x - end.x):
         y = min(start.y, end.y) - offset
         lines = (
             f"M{number(start.x)},{number(start.y)}V{number(y - beyond)}"

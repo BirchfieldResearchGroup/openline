@@ -1,20 +1,22 @@
 """Select by resistance
 
-Find the smallest actual metal cross-section among ASTM B232 26/7 conductors with DC
-resistance below 0.078 Ω/km at 20 °C. Missing calculation data raises an error rather than
-silently removing a candidate.
+Find the smallest 26/7 ASTM B232 conductor below 0.078 Ω/km DC at 20 °C.
 """
 
-from openline import conductors, electrical
+from openline import catalog, electrical
 from openline import units as u
-from openline.types.conductors.astm import B232
+from openline.conductors.astm import B232
 
-candidates = (
-    conductor
-    for conductor in conductors.of(B232)
-    if conductor.wire_counts == (26, 7)
-    and electrical.resistance(conductor, temperature=u.celsius(20), frequency=u.hz(0))
-    < u.ohm_per_km(0.078)
-)
-selected = min(candidates, key=lambda conductor: conductor.area, default=None)
-print(selected.title if selected is not None else "No matching conductor")
+limit = u.ohm_per_km(0.078)
+temperature, dc = u.celsius(20), u.hz(0)
+candidates = []
+for conductor in catalog.of(B232):
+    if conductor.wire_counts != (26, 7):
+        continue
+    if electrical.resistance(conductor, temperature, dc) < limit:
+        candidates.append(conductor)
+
+smallest = min(candidates, key=lambda conductor: conductor.area, default=None)
+selection = smallest.title if smallest else "No matching conductor"
+
+# Results: selection

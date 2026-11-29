@@ -9,4 +9,4 @@ year = 2021
 url = "https://standards.iteh.ai/catalog/standards/astm/8f5dc90b-4cf4-4828-9ca9-fc6452f8f2d5/astm-b609-b609m-12-2021"
 sha256 = "919264b8e98ead6e1bb92c6f09b8f295393e4bd74b9b97872a24f7171774c1c6"
 retrieved = 2026-10-26
-cited_by = ["openline.types.materials"]
+cited_by = ["openline.materials"]

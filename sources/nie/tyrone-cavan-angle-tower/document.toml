@@ -1,0 +1,12 @@
+# Front elevation, 28 May 2013. The 19.00 m outer crossarm span and the 28.70 m arm level on
+# the 36.20 m EirGrid outline set the scale and datum. The centers of the attached twin
+# bundles, not the lower disconnected symbols, give the conductor levels. Rounded to 0.05 m.
+# The jumper strings are shown in elevation; longitudinal fittings and the two span
+# terminations are not dimensioned.
+
+title = "Tyrone–Cavan Interconnector: Typical 400 kV Angle Tower (Figure 5.3)"
+publisher = "Northern Ireland Electricity / ESB International"
+url = "https://www.pleanala.ie/publicaccess/PCI/PCI1/PCI0001/03%20-%20EirGrid%20North%20South%20Interconnector%20Project%20Application%20File%20June%202015/AppPartTwo/Volume%204/2.%20Appendices/Appendix%20C/Volume%204%20Figures/05%20Proposed%20Development/Fig%205.3%20Typical%20400kV%20Angle%20Tower.pdf"
+sha256 = "901b97a6d55bdfdf57fb458195785ec51b5455cbbf3a0cb45c79e2afa6f8c150"
+retrieved = 2026-11-28
+cited_by = ["openline.catalog.structures.tower"]

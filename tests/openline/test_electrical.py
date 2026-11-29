@@ -1,9 +1,11 @@
 """openline.electrical: a conductor's impedance by the one model of its wires, against closed forms
-(Bessel's tables, a solid wire's limits, seven wires' GMR, a ring's solenoid) and documents, with
-temperature and frequency; and a line's impedance and admittance between phases, against ATP's
-for the IEEE PSRC's 230 kV line, as its wires sag, bundle, shield and hang, over a lossy earth
-and at DC. The earth's integrals are test_earth's, propagation test_propagation's, and the
-ratings, with IEEE 738, test_ratings's."""
+(a solid wire's limits, seven wires' GMR, a ring's solenoid) and documents, with
+temperature and frequency, solved by layer against solved wire by wire, with steel at its
+measured permeability; and a line's impedance and admittance between phases, against ATP's for
+the IEEE PSRC's 230 kV line, as its wires sag, bundle, shield and hang, over a lossy earth and
+at DC.
+The earth's integrals are test_earth's, propagation test_propagation's, and the ratings, with
+IEEE 738, test_ratings's."""
 
 import cmath
 import math
@@ -11,52 +13,53 @@ from collections.abc import Iterable
 from dataclasses import replace
 from functools import cache
 
+import numpy as np
 import pytest
 
-from openline import conductors
-from openline.conductors.astm import b779
-from openline.conductors.astm.b231 import ARBUTUS
-from openline.conductors.astm.b232 import BLUEBIRD, CARDINAL, DRAKE, TURKEY
-from openline.conductors.bs.bs_en50182_al3 import BOX
-from openline.conductors.csa import c49
+from openline.catalog.conductors.astm import a475_ehs, b778, b779
+from openline.catalog.conductors.astm.b232 import BLUEBIRD, DRAKE
+from openline.catalog.conductors.astm.b524 import KCMIL_30_58_4_3
+from openline.catalog.conductors.bs.bs_en50182_al3 import BOX
+from openline.conductors import Conductor, Homogeneous
+from openline.conductors.astm import B232, B779
+from openline.conductors.designations import Mm2
+from openline.conductors.strands import Helix, Round
 from openline.electrical import (
-    _bessel,
+    _line,
     _wires,
     admittance,
     gmr,
     impedance,
     internal_impedance,
-    magnetized,
     parameters,
     resistance,
     resistivity,
     series,
     shunt,
+    wires,
 )
-from openline.mechanical import tension, weight
-from openline.types import Missing
-from openline.types.conductors import Conductor, Homogeneous
-from openline.types.conductors.astm import B779
-from openline.types.conductors.designations import Mm2
-from openline.types.conductors.strands import Helix, Round
-from openline.types.environment import Earth
-from openline.types.lines import (
-    Bundle,
-    Circuit,
-    Line,
-    Phase,
-    Phases,
-    Placed,
-    Shield,
-    Strung,
-    Suspended,
+from openline.electrical.matrices import Phases
+from openline.electrical.results import Parameters
+from openline.environment import Earth
+from openline.hardware import Bundle, DiscString, InsulatorString, Yoke
+from openline.lines import Circuit, Line, Phase, Placed, Shield, Strung
+from openline.materials import (
+    Aluminum1350H19,
+    AluminumCladSteel,
+    CladSteel,
+    CopperCladSteel30HS,
+    CopperCladSteel40HS,
+    Iron,
+    Metal,
+    Steel,
+    SteelGA2,
 )
-from openline.types.materials import Aluminum1350H19, Iron, Metal, Steel
-from openline.types.parameters import Parameters
-from openline.types.structures import Ground, Pole
-from openline.types.structures.attachments import Hold, Mount, Wire
-from openline.types.structures.geometry import Point
-from openline.types.units import (
+from openline.mechanical import sag, tension, weight
+from openline.records import Missing
+from openline.structures import Ground, Pole
+from openline.structures.geometry import Point
+from openline.structures.supports import Hold, Support, Wire
+from openline.units import (
     MU_0,
     Admittance,
     Impedance,
@@ -84,9 +87,6 @@ class Solid(Homogeneous[Round[Metal]]):
 
 
 SOLID = Solid(code_words=(), designation=Mm2(314), wires=Round(Aluminum1350H19, 1, mm(20)))
-# Modified Bessel functions, by order and argument: Abramowitz and Stegun, table 9.8.
-I_TABLE = [(0, 1, 1.266065878), (1, 1, 0.565159104), (0, 5, 27.23987182)]
-MEETING = _bessel.LARGE * cmath.exp(1j * math.pi / 4)  # where I's series meets its expansion
 
 
 def skin(x: float) -> float:
@@ -105,7 +105,7 @@ def skin(x: float) -> float:
 def parallel(paths: list[_wires.Wire | _wires.Laid], frequency: float) -> complex:
     """Paths' impedance in parallel, in ohm/m."""
     ((z,),) = _wires.reduced(_wires.matrix(paths, frequency), [range(len(paths))])
-    return z
+    return complex(z)
 
 
 def straight(x: float, y: float, radius: float) -> _wires.Wire:
@@ -133,7 +133,7 @@ TAUT = 1e9  # kN: a line strung so tight it does not sag
 CARSON = Earth(ohm_m(50), 1.0)  # conduction alone, for the series impedance
 EARTH = Earth(ohm_m(50), 10.0)
 LOSSY, PERFECT = Earth(ohm_m(1000), 10.0), Earth(ohm_m(1e-9), 1.0)
-TWIN = Bundle(conductor=DRAKE, count=2, spacing=m(0.457))
+TWIN = Yoke(bundle=Bundle(2, m(0.457)), hold=Hold.STRAIN)  # each phase's two about its support
 
 
 def psrc() -> list[Placed]:
@@ -152,35 +152,43 @@ def flat(rows: Iterable[Iterable[complex]]) -> list[complex]:
 def tower(hold: Hold = Hold.STRAIN, lower: float = 0) -> Pole[Steel, Ground]:
     """A pole holding three phases one above another, as the PSRC's line, ``lower`` meters below
     its tower heights, and a shield wire."""
-    shield = Mount(Wire.SHIELD, Point(ft(0), ft(0), ft(115)), Hold.CLAMP)
+    shield = Support(Wire.SHIELD, Point(ft(0), ft(0), ft(115)), Hold.CLAMP)
     tops = (Point(ft(0), ft(0), ft(top) - m(lower)) for top, _ in HEIGHTS)
-    phases = (Mount(Wire.PHASE, point, hold) for point in tops)
+    phases = (Support(Wire.PHASE, point, hold) for point in tops)
     return Pole(
         name="PSRC 230 kV",
         datum=Ground((m(0),)),
         voltages=(kv(230),),
         line_angles=(),
-        attachments=(shield, *phases),
+        supports=(shield, *phases),
         material=Steel,
         crossarms=(),
     )
 
 
+def located(support: Support) -> Point:
+    """A support's point, located along the line too."""
+    assert isinstance(support.point, Point)
+    return support.point
+
+
 def line(
     structure: Pole[Steel, Ground] | None = None,
-    conductor: Conductor | Bundle = DRAKE,
+    yoke: Yoke | None = None,
     shields: bool = False,
     tension: float = STRUNG,
     earth: Earth = EARTH,
+    insulator: InsulatorString | None = None,
 ) -> Line:
     """A line of three phases on ``structure``, 300 m spans, each wire strung to ``tension`` kN
     at 15 °C, over ``earth``."""
     structure = structure or tower()
     strung = Strung(kn(tension), celsius(15))
     phases = tuple(
-        Phase(conductor=conductor, attachments=(a,), strung=strung) for a in structure.phases
+        Phase(conductor=DRAKE, supports=(a,), strung=strung, insulator=insulator, yoke=yoke)
+        for a in structure.phases
     )
-    shield = (Shield(conductor=DRAKE, attachment=a, strung=strung) for a in structure.shields)
+    shield = (Shield(conductor=DRAKE, support=a, strung=strung) for a in structure.shields)
     return Line(
         structure=structure,
         height=m(0),
@@ -206,24 +214,12 @@ def y(given: Line, at: float = 75, frequency: float = 60) -> Phases[Admittance]:
 def at_mean_height() -> Line:
     """The line strung taut at its mean catenary height at 75 °C, integrated analytically."""
     horizontal = tension(
-        DRAKE, span=m(300), strung=Strung(kn(STRUNG), celsius(15)), temperature=celsius(75)
+        DRAKE, Strung(kn(STRUNG), celsius(15)), span=m(300), temperature=celsius(75)
     )
     c = horizontal.si / weight(DRAKE).si
     a = 300 / (2 * c)
     drop = c * (math.cosh(a) - math.sinh(a) / a)
     return line(tower(lower=drop), tension=TAUT)
-
-
-@pytest.mark.parametrize(("order", "x", "value"), I_TABLE)
-def test_i_meets_its_table(order: int, x: float, value: float) -> None:
-    assert (_bessel.i(order, x) * cmath.exp(x)).real == pytest.approx(value, rel=1e-8)
-
-
-@pytest.mark.parametrize("order", [0, 1])
-def test_i_s_series_and_expansion_agree_where_they_meet(order: int) -> None:
-    near = _bessel.i(order, MEETING * 0.999999)
-    far = _bessel.i(order, MEETING)
-    assert abs(near / far - 1) < 1e-6
 
 
 def test_a_solid_wire_s_resistance_rises_as_x4_over_192_at_low_frequency() -> None:
@@ -232,6 +228,85 @@ def test_a_solid_wire_s_resistance_rises_as_x4_over_192_at_low_frequency() -> No
 
 def test_a_solid_wire_s_resistance_follows_its_skin_depth_at_high_frequency() -> None:
     assert skin(100) == pytest.approx(100 / (2 * math.sqrt(2)) + 0.25, rel=1e-3)
+
+
+def test_a_solid_wire_s_resistance_follows_its_skin_depth_at_5000_times_its_radius() -> None:
+    assert skin(5000) == pytest.approx(5000 / (2 * math.sqrt(2)) + 0.25, rel=1e-6)
+
+
+def test_a_wire_s_permeability_along_it_is_its_metal_s_at_dc() -> None:
+    assert _wires._axial(_wires.Wire(0.0, 0.0, 1e-3, 2e-7, 50 - 2j), 0.0) == 50 - 2j
+
+
+def test_a_wire_s_permeability_along_it_falls_as_eddy_currents_screen_it() -> None:
+    radius, rho, mu = 1e-3, 2e-7, 50.0
+    frequency = (5000 / radius) ** 2 * rho / (2 * math.pi * MU_0 * mu)  # where |kappa r| is 5000
+    kappa = cmath.sqrt(2j * math.pi * frequency * MU_0 * mu / rho)
+    found = _wires._axial(_wires.Wire(0.0, 0.0, radius, rho, mu), frequency)
+    assert found == pytest.approx(mu * 2 / (kappa * radius), rel=1e-3)  # I1/I0 tends to one
+
+
+CLAD = _wires.Wire(0.0, 0.0, 1.3e-3, 1.777e-8, 1.0, _wires.Core(1.3e-3 * 0.86, 2.69e-7, 46 - 2j))
+
+
+@pytest.mark.parametrize("frequency", [1e-4, 60.0, 1e3, 1e5, 1e7], ids=lambda f: f"{f:g} Hz")
+def test_a_core_of_the_skin_s_metal_is_the_solid_wire(frequency: float) -> None:
+    core = CLAD.core
+    assert core is not None
+    alike = CLAD._replace(resistivity=core.resistivity, permeability=core.permeability)
+    solid = alike._replace(core=None)
+    assert _wires._straight(alike, frequency) == pytest.approx(
+        _wires._straight(solid, frequency), rel=1e-12
+    )
+    assert _wires._axial(alike, frequency) == pytest.approx(
+        _wires._axial(solid, frequency), rel=1e-12
+    )
+
+
+def test_a_clad_wire_s_core_and_skin_are_in_parallel_at_dc() -> None:
+    core = CLAD.core
+    assert core is not None
+    skin = math.pi * (CLAD.radius**2 - core.radius**2) / CLAD.resistivity
+    inside = math.pi * core.radius**2 / core.resistivity
+    assert _wires._straight(CLAD, 0.0) == pytest.approx(1 / (skin + inside), rel=1e-15)
+    assert _wires._straight(CLAD, 1e-4) == pytest.approx(1 / (skin + inside), rel=1e-8)
+
+
+def test_a_clad_wire_s_permeability_along_it_is_its_metals_by_area_at_dc() -> None:
+    core = CLAD.core
+    assert core is not None
+    share = (core.radius / CLAD.radius) ** 2
+    expected = share * core.permeability + (1 - share) * CLAD.permeability
+    assert _wires._axial(CLAD, 0.0) == pytest.approx(expected, rel=1e-15)
+    assert _wires._axial(CLAD, 1e-4) == pytest.approx(expected, rel=1e-6)
+
+
+def test_a_clad_wire_at_high_frequency_is_a_wire_of_its_skin() -> None:  # the core is unreached
+    skin = CLAD._replace(core=None)
+    assert _wires._straight(CLAD, 1e7) == pytest.approx(_wires._straight(skin, 1e7), rel=1e-6)
+
+
+@pytest.mark.parametrize(
+    "metal",
+    [AluminumCladSteel, CopperCladSteel30HS, CopperCladSteel40HS],
+    ids=lambda metal: metal.__name__,
+)
+@pytest.mark.parametrize("degrees", [20, 75])
+def test_a_clad_wire_keeps_its_metal_s_resistivity_at_dc(
+    metal: type[CladSteel], degrees: float
+) -> None:
+    radius, temperature = 1.3e-3, celsius(degrees)
+    wire = series._wire(metal, 0.0, 0.0, radius, temperature)
+    rho = resistivity(metal, temperature=temperature).si
+    assert _wires._straight(wire, 0.0) == pytest.approx(rho / (math.pi * radius**2), rel=1e-12)
+
+
+def test_a_clad_skin_that_leaves_its_core_more_conductive_than_iron_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # ASTM B227-70, table 3: 40% wire's least thickness
+    monkeypatch.setattr(CopperCladSteel40HS, "cladding_thickness", 0.12)
+    with pytest.raises(Missing, match="more conductive than iron"):
+        series._wire(CopperCladSteel40HS, 0.0, 0.0, 1.3e-3, celsius(20))
 
 
 def test_a_solid_wire_s_gmr_is_its_radius_times_e_to_the_minus_a_quarter() -> None:
@@ -291,37 +366,6 @@ def test_a_conductor_s_resistance_is_its_internal_impedance_s_real_part() -> Non
     assert resistance(DRAKE, temperature=at, frequency=frequency) == own.resistance
 
 
-@pytest.mark.parametrize(
-    ("conductor", "magnetic"),
-    [  # IEEE 738-2023, 4.4.6.3
-        (DRAKE, False),  # 26/7: two layers of aluminum
-        (CARDINAL, True),  # 54/7: three
-        (TURKEY, True),  # 6/1: one
-        (BLUEBIRD, False),  # 84/19: four
-        (ARBUTUS, False),  # no steel core
-    ],
-    ids=lambda value: value.title if isinstance(value, Conductor) else None,
-)
-def test_a_steel_core_under_an_odd_number_of_aluminum_layers_is_magnetized(
-    conductor: Conductor, magnetic: bool
-) -> None:
-    assert magnetized(conductor) is magnetic
-
-
-def test_trapezoidal_layers_magnetize_a_core_as_rings_do() -> None:  # B779's tables' layers
-    astray = [
-        c.title
-        for c in conductors.of(B779)
-        if c.outer.layers is not None and magnetized(c) != (c.outer.layers % 2 == 1)
-    ]
-    assert astray == []
-
-
-def test_a_core_under_layers_no_document_gives_is_taken_as_magnetized() -> None:
-    unlayered = replace(b779.DRAKE.outer, layers=None, outside_diameter=None)
-    assert magnetized(replace(b779.DRAKE, outer=unlayered))
-
-
 def test_a_conductor_whose_standard_gives_no_direction_of_lay_has_no_impedance(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -331,9 +375,60 @@ def test_a_conductor_whose_standard_gives_no_direction_of_lay_has_no_impedance(
         internal_impedance(unturned, temperature=celsius(20), frequency=hz(60))
 
 
-def test_a_conductor_whose_rings_have_no_lay_has_no_impedance() -> None:  # 3/4: Al and steel
+def test_a_conductor_whose_rings_have_no_lay_has_no_impedance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(B232, "strandings", {})
+    unlaid = replace(DRAKE, code_words=())  # a design of its own: Drake's impedance is kept
     with pytest.raises(Missing, match="lay"):
-        internal_impedance(c49.BANTAM, temperature=celsius(75), frequency=hz(60))
+        internal_impedance(unlaid, temperature=celsius(75), frequency=hz(60))
+
+
+@pytest.mark.parametrize(
+    "conductor",
+    [DRAKE, BLUEBIRD, b778.TULIP, KCMIL_30_58_4_3, a475_ehs.IN_3_8],
+    ids=lambda conductor: conductor.title,
+)
+def test_a_conductor_solved_by_its_layers_has_the_impedance_of_its_wires_solved_one_by_one(
+    conductor: Conductor,
+) -> None:  # round and trapezoidal layers, a ring of two metals, a steel strand
+    paths, groups = series._wires_of(conductor, celsius(75))
+    by_layers = internal_impedance(conductor, temperature=celsius(75), frequency=hz(60))
+    one_by_one = parallel(paths, 60.0) - 60 * MU_0 * 1j * math.log(2 / conductor.diameter.si)
+    assert by_layers.to(ohm_per_m) == pytest.approx(one_by_one, rel=1e-12)
+    assert sum(map(len, groups)) == len(paths)
+
+
+def test_a_ring_of_two_metals_is_solved_wire_by_wire() -> None:  # 4/3: aluminum and alloy
+    _, groups = series._wires_of(KCMIL_30_58_4_3, celsius(75))
+    assert all(len(group) == 1 for group in groups)
+
+
+@pytest.mark.parametrize(
+    ("degrees", "measured"),
+    [  # Meyberg et al. (2021), fig. 8, at 100 A/m; the ends held outside 40 °C to 230 °C
+        (20, 46 - 2j),
+        (40, 46 - 2j),
+        (55, 51.5 - 2j),
+        (100, 33 - 1j),
+        (230, 29 - 1j),
+        (250, 29 - 1j),
+    ],
+)
+def test_steel_s_permeability_is_its_measured_value_at_a_temperature(
+    degrees: float, measured: complex
+) -> None:
+    assert series._permeability(SteelGA2, celsius(degrees)) == pytest.approx(measured)
+
+
+def test_a_metal_of_one_permeability_keeps_it_at_any_temperature() -> None:
+    assert series._permeability(Aluminum1350H19, celsius(75)) == 1.000022
+
+
+def test_a_steel_strand_s_resistance_rises_little_at_60_hz() -> None:  # its wires thin
+    strand = a475_ehs.IN_3_8
+    ac, dc = (resistance(strand, temperature=celsius(25), frequency=hz(f)) for f in (60, 0))
+    assert 1 < ac / dc < 1.01
 
 
 @pytest.mark.parametrize(("kelvin", "given"), [(273, 8.57e-8), (300, 9.98e-8)])
@@ -369,7 +464,7 @@ def test_the_psrc_line_s_impedance_is_atp_s() -> None:  # ATP's feet and miles: 
         ]
         for a in placed
     ]
-    phases = _wires.reduced(matrix, [[0], [1], [2]])
+    phases = _wires.reduced(np.array(matrix), [[0], [1], [2]])
     for (i, k), (r, x, _) in REPORTED.items():
         section = phases[i][k] * 15 * MILE
         assert (section.real, section.imag) == pytest.approx((r, x), rel=1e-5)
@@ -378,14 +473,14 @@ def test_the_psrc_line_s_impedance_is_atp_s() -> None:  # ATP's feet and miles: 
 def test_the_psrc_line_s_capacitance_is_atp_s() -> None:
     placed = psrc()
     p = [[shunt.external(a, b).to(m_per_f) for b in placed] for a in placed]
-    c = _wires.collected(p, [[0], [1], [2]])
+    c = _wires.collected(np.array(p), [[0], [1], [2]])
     for (i, k), (_, _, capacitance) in REPORTED.items():
         assert c[i][k].real * 15 * MILE * 1e6 == pytest.approx(capacitance, rel=1e-5)
 
 
-def test_a_taut_line_s_impedance_is_its_wires_and_their_fields_at_its_attachments() -> None:
+def test_a_taut_line_s_impedance_is_its_wires_and_their_fields_at_its_supports() -> None:
     own = internal_impedance(DRAKE, temperature=celsius(75), frequency=hz(60)).to(ohm_per_m)
-    placed = [Placed(DRAKE.diameter / 2, a.point) for a in tower().phases]
+    placed = [Placed(DRAKE.diameter / 2, located(a)) for a in tower().phases]
     expected = [
         [
             series.external(a, b, frequency=hz(60)).to(ohm_per_m)
@@ -398,8 +493,8 @@ def test_a_taut_line_s_impedance_is_its_wires_and_their_fields_at_its_attachment
     assert flat(z(line(tension=TAUT)).to(ohm_per_m)) == pytest.approx(flat(expected), rel=1e-6)
 
 
-def test_a_taut_line_s_admittance_is_its_capacitance_at_its_attachments() -> None:
-    placed = [Placed(DRAKE.diameter / 2, a.point) for a in tower().phases]
+def test_a_taut_line_s_admittance_is_its_capacitance_at_its_supports() -> None:
+    placed = [Placed(DRAKE.diameter / 2, located(a)) for a in tower().phases]
     p = [
         [
             shunt.external(a, b).to(m_per_f)
@@ -408,7 +503,9 @@ def test_a_taut_line_s_admittance_is_its_capacitance_at_its_attachments() -> Non
         ]
         for a in placed
     ]
-    expected = [2j * math.pi * 60 * each for each in flat(_wires.collected(p, [[0], [1], [2]]))]
+    expected = [
+        2j * math.pi * 60 * each for each in flat(_wires.collected(np.array(p), [[0], [1], [2]]))
+    ]
     assert flat(y(line(tension=TAUT)).to(s_per_m)) == pytest.approx(expected, rel=1e-9, abs=0)
 
 
@@ -442,6 +539,48 @@ def test_a_sagging_line_s_admittance_is_at_its_mean_catenary_height() -> None:
     assert flat(sagging.to(s_per_m)) == pytest.approx(flat(mean.to(s_per_m)), rel=1e-9, abs=0)
 
 
+def test_a_wire_s_mean_height_is_its_sag_averaged_along_its_span() -> None:
+    given = line()
+    wires = _line.held(given, celsius(75))
+    count = 2000  # midpoints of equal steps along the span
+    at = _line.geometry(given, wires, celsius(75))
+    for wire, mean in zip(wires, at.sags[0, at.sets], strict=True):
+        sags = (
+            sag(
+                wire.conductor,
+                wire.strung,
+                span=given.span,
+                temperature=celsius(75),
+                at=(k + 0.5) / count,
+            ).si
+            for k in range(count)
+        )
+        assert mean == pytest.approx(sum(sags) / count, rel=1e-6)
+
+
+def test_a_sagging_line_s_impedance_is_its_wires_and_their_fields_where_they_hang() -> None:
+    own = internal_impedance(DRAKE, temperature=celsius(75), frequency=hz(60)).to(ohm_per_m)
+    placed = [wire.placed for wire in wires(line(), temperature=celsius(75))]
+    expected = [
+        [
+            series.external(a, b, frequency=hz(60)).to(ohm_per_m)
+            + series.earth(a, b, frequency=hz(60), earth=EARTH).to(ohm_per_m)
+            + (own if a == b else 0)
+            for b in placed
+        ]
+        for a in placed
+    ]
+    assert flat(z(line()).to(ohm_per_m)) == pytest.approx(flat(expected), rel=1e-12)
+
+
+def test_a_line_s_wires_name_their_phases_then_its_shield_wires_none() -> None:
+    given = line(shields=True)
+    found = wires(given, temperature=celsius(75))
+    assert [wire.phase for wire in found] == [*given.labels, *[None] * len(given.shields)]
+    assert [wire.conductor for wire in found] == [DRAKE] * len(found)
+    assert {wire.placed.radius for wire in found} == {DRAKE.diameter / 2}
+
+
 def test_a_warmer_line_sags_lower_its_mutual_reactance_less() -> None:
     assert z(line(), at=150)[0][1].reactance < z(line(), at=15)[0][1].reactance
 
@@ -451,13 +590,13 @@ def test_a_warmer_line_sags_nearer_the_earth_its_own_susceptance_more() -> None:
 
 
 def test_a_bundle_shares_its_phase_s_current() -> None:
-    single, bundled = (z(given)[0][0] for given in (line(), line(conductor=TWIN)))
+    single, bundled = (z(given)[0][0] for given in (line(), line(yoke=TWIN)))
     assert bundled.resistance < single.resistance
     assert bundled.reactance < single.reactance
 
 
 def test_a_bundle_holds_more_charge() -> None:
-    assert y(line(conductor=TWIN))[0][0].susceptance > y(line())[0][0].susceptance
+    assert y(line(yoke=TWIN))[0][0].susceptance > y(line())[0][0].susceptance
 
 
 def test_a_shield_wire_s_return_current_lowers_the_phases_mutual_reactance() -> None:
@@ -480,14 +619,12 @@ def test_at_dc_a_line_has_no_admittance() -> None:
     assert {(each.conductance.si, each.susceptance.si) for row in dc for each in row} == {(0, 0)}
 
 
-def test_a_suspended_phase_hangs_its_drop_below_its_mounts() -> None:
-    hung = tower(Hold.SUSPENSION)
-    strung = Strung(kn(STRUNG), celsius(15))
-    phases = tuple(
-        Suspended(conductor=DRAKE, attachments=(a,), strung=strung, drop=m(2)) for a in hung.phases
+def test_a_phase_on_a_suspension_string_hangs_its_design_length_below_its_mount() -> None:
+    string = DiscString(
+        hold=Hold.SUSPENSION, discs=12, diameter=mm(254), length=m(1.75), design_length=m(2)
     )
-    suspended = replace(line(), structure=hung, circuits=(Circuit(phases=phases),))
-    assert z(suspended) == z(line(tower(lower=2)))
+    hung = line(tower(Hold.SUSPENSION), insulator=string)
+    assert z(hung) == z(line(tower(lower=2)))
 
 
 def test_a_line_whose_wires_sag_to_the_earth_has_no_impedance() -> None:

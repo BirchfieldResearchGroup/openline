@@ -2,11 +2,12 @@
 Python; ``sources/`` holds the evidence, a folder for each pinned document,
 ``sources/<publisher>/<document>/``:
 
-- ``document.toml``: its title, publisher, url, sha256 and the date it was retrieved; a published
-  work's designation and year; ``pending``, what is not yet entered; ``cited_by``, the modules
-  that cite it; ``conditions``, those it states for the results it reports. Its local copy,
-  ``documents/<publisher>/<document>.*``, is kept out of Git.
-- ``<path>.<Class>.csv``: a table of conductors of a class under ``openline.types``,
+- ``document.toml``: its title, publisher, sha256 and the date it was retrieved; its ``url``,
+  unless it has no public address; a published work's designation and year; ``pending``, what
+  is not yet entered; ``cited_by``, the modules that cite it; ``conditions``, those it states
+  for the results it reports. Its local copy, ``documents/<publisher>/<document>.*``, is kept
+  out of Git.
+- ``<path>.<Class>.csv``: a table of conductors of a class under ``openline``,
   ``conductors.astm.B232.csv``. A row gives where it is printed (``locator``), the design it
   lists (``design``, a constant of the class's module: ``DRAKE``), then, as printed, what the
   catalog holds of it, its ``designation`` (perhaps as another standard writes it: ``795 kcmil``
@@ -27,18 +28,26 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any, NamedTuple
 
-import openline.types
-from openline.types.conductors import Conductor
+from openline import catalog
+from openline.catalog import Group
+from openline.conductors import Conductor
 
-CITATION = {"title": str, "publisher": str, "url": str, "sha256": str, "retrieved": date}
-OPTIONAL = {"designation": str, "year": int, "pending": list, "cited_by": list, "conditions": dict}
+CITATION = {"title": str, "publisher": str, "sha256": str, "retrieved": date}
+OPTIONAL = {
+    "url": str,
+    "designation": str,
+    "year": int,
+    "pending": list,
+    "cited_by": list,
+    "conditions": dict,
+}
 
 
 class Table(NamedTuple):
     """A document's table of conductors: its file, and their class."""
 
     path: Path
-    cls: type[Conductor]
+    group: Group[Conductor]
 
 
 class Publication(NamedTuple):
@@ -54,7 +63,8 @@ class Document(NamedTuple):
     files: tuple[Path, ...]
     title: str
     publisher: str
-    url: str
+    url: str | None
+    """Public address. None when the document has none."""
     sha256: str
     retrieved: date
     published: tuple[Publication, ...]
@@ -90,7 +100,7 @@ def documents(root: Path) -> tuple[Document, ...]:
         if ("designation" in given) != ("year" in given):
             raise ValueError(f"{where}: a published work gives its designation and its year")
         transcriptions = sorted(path.parent.glob("*.csv"))
-        tables = tuple(Table(each, _class(each)) for each in transcriptions)
+        tables = tuple(Table(each, _group(each)) for each in transcriptions)
         cited = tuple(given.get("cited_by", ()))
         for module in cited:
             import_module(module)
@@ -101,7 +111,7 @@ def documents(root: Path) -> tuple[Document, ...]:
                 files=(path, *transcriptions),
                 title=given["title"],
                 publisher=given["publisher"],
-                url=given["url"],
+                url=given.get("url"),
                 sha256=given["sha256"],
                 retrieved=given["retrieved"],
                 published=(
@@ -119,13 +129,12 @@ def documents(root: Path) -> tuple[Document, ...]:
     )
 
 
-def _class(table: Path) -> type[Conductor]:
-    """The class a table lists conductors of, by its name: ``conductors.astm.B232.csv``."""
-    module, _, name = table.stem.rpartition(".")
-    cls = getattr(import_module(f"{openline.types.__name__}.{module}"), name, None)
-    if not (isinstance(cls, type) and issubclass(cls, Conductor)):
-        raise ValueError(f"{table}: {table.stem} is no class of conductors")
-    return cls
+def _group(path: Path) -> Group[Conductor]:
+    """The catalog table identified by a source transcription's filename."""
+    table = catalog.group(path.stem.casefold())
+    if not issubclass(table.cls, Conductor):
+        raise ValueError(f"{path}: expected a conductor catalog")
+    return table
 
 
 def _words(text: str) -> tuple[tuple[str, float], ...]:

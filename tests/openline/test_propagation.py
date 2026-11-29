@@ -1,4 +1,4 @@
-"""openline.electrical's propagation and openline.types.propagation: a line's current waves over a
+"""openline.electrical's propagation and openline.electrical.waves: a line's current waves over a
 length, by its coupled phase matrices, against lines of known modes; the modes tracked across a
 sweep of frequencies, and their delays found by Bode's minimum phase; and a pulse carried along a
 lossless line."""
@@ -11,26 +11,35 @@ import pytest
 from numpy.typing import NDArray
 from scipy.linalg import expm  # type: ignore[import-untyped]
 
-from openline import (
-    Bundle,
-    Circuit,
-    Earth,
-    Line,
-    Shield,
-    Strung,
-    conductors,
-    electrical,
-    structures,
-)
+from openline import electrical
 from openline import units as u
+from openline.catalog import conductors, hardware, structures
 from openline.electrical import _propagation
-from openline.types.lines import Phases
-from openline.types.parameters import Parameters
-from openline.types.propagation import Propagation, PropagationSweep
+from openline.electrical._parameters import PreparedLine
+from openline.electrical.matrices import Phases
+from openline.electrical.results import Parameters
+from openline.electrical.waves import Propagation, PropagationSweep
+from openline.environment import Earth
+from openline.hardware import Bundle, Yoke
+from openline.lines import Circuit, Line, Shield, Strung
+from openline.structures.supports import Hold
 
 type Matrix = NDArray[np.complex128]
 
 LENGTH, FREQUENCY = u.km(37), u.hz(1000)
+
+
+def sample_from_parameters(
+    values: Parameters, frequency: u.Frequency, length: u.Length, previous: Matrix | None
+) -> tuple[Propagation, Matrix]:
+    return _propagation._sample(
+        values.impedance.to(u.ohm_per_m),
+        values.admittance.to(u.s_per_m),
+        values.impedance.labels,
+        frequency,
+        length,
+        previous,
+    )
 
 
 def parameters(z: Matrix, y: Matrix) -> Parameters:
@@ -61,8 +70,8 @@ def parameters(z: Matrix, y: Matrix) -> Parameters:
 
 
 def line() -> Line:
-    """Drake on RUS's TH-230 H-frame: a line the sweeps below give their own matrices."""
-    frame = structures.frame.TH_230
+    """Drake on RUS's Triceratops H-frame: a line the sweeps below give their own matrices."""
+    frame = structures.frame.TRICERATOPS
     return Line(
         structure=frame,
         height=u.m(22),
@@ -70,9 +79,9 @@ def line() -> Line:
         circuits=(
             Circuit.uniform(
                 conductors.astm.b232.DRAKE,
-                at=dict(zip("ABC", frame.phases, strict=True)),
+                at=frame.phases,
                 strung=Strung(u.kn(28), u.celsius(15)),
-                insulator_drop=u.m(2.5),
+                insulator=hardware.disc_string.TM_1A_230_12,
             ),
         ),
         shields=(),
@@ -94,7 +103,7 @@ class Known:
             np.asarray(self.transform @ np.diag(self.z) @ self.transform.T, dtype=np.complex128),
             np.asarray(self.inverse.T @ np.diag(self.y) @ self.inverse, dtype=np.complex128),
         )
-        self.sample, self.vectors = _propagation._sample(self.parameters, FREQUENCY, LENGTH, None)
+        self.sample, self.vectors = sample_from_parameters(self.parameters, FREQUENCY, LENGTH, None)
 
 
 SIZES = [1, 3, 6]
@@ -143,7 +152,7 @@ def mixed() -> tuple[Parameters, Propagation, Matrix]:
     z = transform @ np.diag([1e-4 + 2e-3j, 2e-4 + 3e-3j]) @ transform.T
     y = inverse.T @ np.diag([1e-9 + 3e-7j, 2e-9 + 4e-7j]) @ inverse
     given = parameters(z, y)
-    sample, currents = _propagation._sample(given, u.hz(1000), u.km(10), None)
+    sample, currents = sample_from_parameters(given, u.hz(1000), u.km(10), None)
     return given, sample, currents
 
 
@@ -175,7 +184,7 @@ def test_a_mode_s_admittance_is_not_its_eigenvector_s_scale(
         return values, vectors * np.array([2j, -3 + 4j])
 
     monkeypatch.setattr(np.linalg, "eig", rescaled)
-    scaled, _ = _propagation._sample(given, u.hz(1000), u.km(10), None)
+    scaled, _ = sample_from_parameters(given, u.hz(1000), u.km(10), None)
     np.testing.assert_allclose(
         [mode.characteristic_admittance.to(u.siemens) for mode in scaled.modes],
         [mode.characteristic_admittance.to(u.siemens) for mode in sample.modes],
@@ -186,8 +195,8 @@ def test_a_mode_s_admittance_is_not_its_eigenvector_s_scale(
 def test_exactly_repeated_modes_leave_the_phase_matrices_defined() -> None:
     roots = np.array([1e-5 + 2e-3j, 1e-5 + 2e-3j, 2e-5 + 3e-3j])
     matrix = np.diag(roots)
-    sample, basis = _propagation._sample(parameters(matrix, matrix), u.hz(10), u.km(2), None)
-    repeated, _ = _propagation._sample(parameters(matrix, matrix), u.hz(20), u.km(2), basis)
+    sample, basis = sample_from_parameters(parameters(matrix, matrix), u.hz(10), u.km(2), None)
+    repeated, _ = sample_from_parameters(parameters(matrix, matrix), u.hz(20), u.km(2), basis)
     np.testing.assert_allclose(repeated.function.rows, np.diag(np.exp(-2000 * roots)))
     np.testing.assert_allclose(
         repeated.characteristic_admittance.to(u.siemens), np.eye(3), atol=1e-13
@@ -205,15 +214,15 @@ def crossing(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     inverse = np.linalg.solve(TRANSFORM, np.eye(3))
     asked: list[float] = []
 
-    def given(_: Line, *, temperature: u.Temperature, frequency: u.Frequency) -> Parameters:
+    def given(_: PreparedLine, frequency: u.Frequency) -> tuple[Matrix, Matrix]:
         asked.append(frequency.si)
         roots = 1e-5 + 1j * CROSSING[int(frequency.si) - 1]
-        return parameters(
+        return (
             np.asarray(TRANSFORM @ np.diag(roots) @ TRANSFORM.T, dtype=np.complex128),
             np.asarray(inverse.T @ np.diag(roots) @ inverse, dtype=np.complex128),
         )
 
-    monkeypatch.setattr(_propagation, "parameters", given)
+    monkeypatch.setattr(PreparedLine, "solve", given)
     return asked
 
 
@@ -246,15 +255,18 @@ def test_one_frequency_s_propagation_is_a_sweep_s_sample(monkeypatch: pytest.Mon
 
 def bundled() -> Line:
     """Four Dipper subconductors per phase, with two Turkey shields, on a 765 kV tower."""
-    tower = structures.tower.TYPICAL_765KV_TANGENT_TOWER
+    tower = structures.tower.TYRANNOSAURUS
     return Line(
         structure=tower,
         height=u.m(35),
         span=u.m(450),
         circuits=(
             Circuit.uniform(
-                Bundle(conductor=conductors.astm.b232.DIPPER, count=4, spacing=u.m(0.457)),
-                at=dict(zip("ABC", tower.phases, strict=True)),
+                conductors.astm.b232.DIPPER,
+                yoke=Yoke(
+                    bundle=Bundle(4, u.m(0.457)), hold=Hold.SUSPENSION, strings=2, drop=u.m(0)
+                ),
+                at=tower.phases,
                 strung=Strung(u.kn(40), u.celsius(15)),
             ),
         ),
@@ -269,9 +281,12 @@ def bundled() -> Line:
 
 def terminal_blocks(sample: Propagation) -> tuple[Matrix, Matrix]:
     """The sample's equal- and opposite-voltage terminal admittances, in siemens."""
-    return _propagation._terminal_blocks(
-        np.asarray(sample.characteristic_admittance.to(u.siemens)),
-        np.asarray(sample.function.rows),
+    yc = np.asarray(sample.characteristic_admittance.to(u.siemens))
+    h = np.asarray(sample.function.rows)
+    identity = np.eye(len(h))
+    return (
+        np.linalg.solve(identity + h, identity - h) @ yc,
+        np.linalg.solve(identity - h, identity + h) @ yc,
     )
 
 
@@ -304,7 +319,7 @@ def test_decaying_modes_do_not_guarantee_positive_terminal_power() -> None:
     # An intentionally active shunt: forward waves decay, but equal end voltages supply power.
     z, y = np.array([[1 + 10j]]), np.array([[-0.01 + 1j]])
     length = u.m(0.01)
-    sample, _ = _propagation._sample(parameters(z, y), FREQUENCY, length, None)
+    sample, _ = sample_from_parameters(parameters(z, y), FREQUENCY, length, None)
     assert abs(sample.modes[0].function) < 1
     assert passivity_margin(sample) < 0
 
@@ -391,7 +406,7 @@ def test_a_cutoff_delay_recovers_known_delays_without_unwrapping() -> None:
         roots = expected * s + np.array(
             [3 * np.log1p(s / (2 * np.pi * 1700)), 2 * np.log1p(s / (2 * np.pi * 4000)), 1000]
         )
-        sample, previous = _propagation._sample(
+        sample, previous = sample_from_parameters(
             parameters(np.diag(roots), np.diag(roots)), u.hz(float(frequency)), u.m(1), previous
         )
         samples.append(sample)
@@ -417,7 +432,7 @@ def lossless() -> tuple[Matrix, Matrix, NDArray[np.floating[Any]]]:
     for index, frequency in enumerate(np.fft.rfftfreq(count, step)[1:], start=1):
         omega = 2 * np.pi * frequency
         z, y = np.array([[1j * omega * 1e-6]]), np.array([[1j * omega * 25e-12]])
-        sample, _ = _propagation._sample(parameters(z, y), u.hz(float(frequency)), u.km(20), None)
+        sample, _ = sample_from_parameters(parameters(z, y), u.hz(float(frequency)), u.km(20), None)
         current[index] = source[index] * sample.function[0][0]
         voltage[index] = source[index] / sample.characteristic_admittance[0][0].to(u.siemens)
     return current, voltage, pulse
@@ -464,3 +479,18 @@ def test_delays_take_three_frequencies_or_more() -> None:
     known = Known(3)
     with pytest.raises(ValueError, match="three frequencies"):
         PropagationSweep(samples=(known.sample, known.sample)).minimum_delays()
+
+
+def test_frequency_sweep_prepares_wire_pairs_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    from openline.electrical import _line
+
+    layouts = []
+    original = _line.pairs
+
+    def counted(at: _line.Geometry) -> _line.Pairs:
+        layouts.append(at)
+        return original(at)
+
+    monkeypatch.setattr(_line, "pairs", counted)
+    assert len(swept()) == 3
+    assert len(layouts) == 1
