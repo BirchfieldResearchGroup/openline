@@ -1074,7 +1074,7 @@ wheels = [
 
 [[package]]
 name = "openline"
-version = "2026.11.28"
+version = "2026.12.1"
 source = { editable = "." }
 dependencies = [
     { name = "numpy" },
