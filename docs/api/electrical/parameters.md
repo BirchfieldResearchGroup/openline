@@ -20,5 +20,5 @@
 ## Matching
 
 ```{openline:api} openline.matching
-:order: matches Match
+:order: matches Candidates Match
 ```

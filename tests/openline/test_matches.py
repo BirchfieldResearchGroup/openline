@@ -54,6 +54,7 @@ from openline.records import Missing
 from openline.structures import LowestCrossarm, Structure
 from openline.units import (
     Conductance,
+    Frequency,
     Length,
     Reactance,
     Resistance,
@@ -76,11 +77,12 @@ from openline.units import (
 type Given = tuple[Resistance, Reactance, Susceptance, Conductance]
 
 AT = celsius(50)
+HZ = hz(60)
 # How closely matching keeps a value: a relative 2**-21, rounded to nearest.
 KEPT = 2.0**-_candidates._BITS
 # No steel; one layer of aluminum over a steel wire; two and three layers over a steel core.
 GIVEN = (ARBUTUS, PIGEON, DRAKE, CARDINAL)
-WIRES = _candidates._wires(GIVEN, AT)
+WIRES = _candidates._wires(GIVEN, AT, HZ)
 
 
 def table(
@@ -102,7 +104,7 @@ def table(
     if bundled:
         ways = tuple(w for w in ways if all(yoke for c in w for _, _, yoke in c))
     settings = _candidates._settings(stand, kv(voltage))
-    return _candidates._entries(stand, *settings, wires, ways, AT, kv(voltage), blocks)
+    return _candidates._entries(stand, *settings, wires, ways, AT, HZ, kv(voltage), blocks)
 
 
 FRAME = table(TRICERATOPS, 230)  # each of the eight 230 kV strings
@@ -120,17 +122,19 @@ match_frame = partial(
 )
 
 
-def positive(line: Line, circuit: str | None = None) -> tuple[complex, complex]:
+def positive(
+    line: Line, circuit: str | None = None, frequency: Frequency = HZ
+) -> tuple[complex, complex]:
     """A line's positive-sequence impedance, in Ω/m, and admittance, in S/m, of a circuit, its
     first by default, at 50 °C, by ``electrical.parameters``."""
-    found = electrical.parameters(line, temperature=AT, frequency=hz(60))
+    found = electrical.parameters(line, temperature=AT, frequency=frequency)
     own = found.circuit(circuit or line.circuit_names[0]).positive
     return own.impedance.to(ohm_per_m), own.admittance.to(s_per_m)
 
 
-def given(line: Line, length: Length) -> Given:
+def given(line: Line, length: Length, frequency: Frequency = HZ) -> Given:
     """A line's equivalent pi at 50 °C and a length, as ``matches`` takes it."""
-    z, y = positive(line)
+    z, y = positive(line, frequency=frequency)
     surge = cmath.sqrt(z / y)
     angle = cmath.sqrt(z * y) * length.si
     series = surge * cmath.sinh(angle)
@@ -181,7 +185,7 @@ def test_a_circuit_that_mirrors_another_has_its_values() -> None:
 
 
 def test_a_table_of_many_conductors_interpolates_the_earth_to_the_line_s_values() -> None:
-    many = _candidates._wires(catalog.of(B232)[:40], AT)  # more than the earth's 16 points
+    many = _candidates._wires(catalog.of(B232)[:40], AT, HZ)  # more than the earth's 16 points
     found = table(MINMI, 69, many)
     assert len(found.way) > 16
     for row in range(0, len(found.way), 7):
@@ -199,6 +203,34 @@ def test_a_line_is_recovered_from_its_own_equivalent_pi(
     assert best.line == line
     assert best.length.si == pytest.approx(route.si, rel=KEPT)
     assert best.error < 4 * KEPT
+
+
+def test_a_line_is_recovered_at_another_frequency() -> None:
+    line = FRAME.line(len(FRAME.way) // 2)
+    (best,) = match_frame(*given(line, km(80), hz(50)), frequency=hz(50), limit=1)
+    assert best.line == line
+    assert best.error < 4 * KEPT
+
+
+def test_combined_candidates_are_searched_as_one_catalog_the_first_s_lines_first() -> None:
+    among = partial(matching.Candidates, kv(230), conductors=GIVEN, yokes=())
+    frame = among(structures=(TRICERATOPS,))
+    twin = among(structures=(replace(TRICERATOPS, name="Twin"),))
+    args = given(FRAME.line(0), km(80))
+    assert frame.matches(*args, circuits=(1, 2)) == match_frame(*args, circuits=(1, 2))
+    each = (*frame.matches(*args), *twin.matches(*args))
+    expected = tuple(sorted(each, key=lambda fit: fit.error))
+    assert (frame + twin).matches(*args) == expected
+    assert (frame + twin).matches(*args, within=expected[9].error, limit=5) == expected[:5]
+    assert (twin + frame).matches(*args, limit=1)[0].line.structure.name == "Twin"
+
+
+def test_candidates_combine_at_one_voltage_temperature_and_frequency() -> None:
+    among = partial(matching.Candidates, structures=(TRICERATOPS,), conductors=(DRAKE,), yokes=())
+    warm, slow = among(kv(230), temperature=celsius(75)), among(kv(230), frequency=hz(50))
+    for other in (among(kv(161)), warm, slow):
+        with pytest.raises(ValueError, match="one voltage, temperature and frequency"):
+            among(kv(230)) + other
 
 
 @pytest.mark.parametrize("scaled", ["R", "X", "B", "G"])
@@ -403,7 +435,7 @@ def test_a_conductor_without_its_lay_is_left_out(monkeypatch: pytest.MonkeyPatch
         each.cache_clear()
     monkeypatch.setattr(C49, "strandings", {})
     try:
-        assert _candidates._wires((BANTAM, DRAKE), AT).conductors == (DRAKE,)
+        assert _candidates._wires((BANTAM, DRAKE), AT, HZ).conductors == (DRAKE,)
     finally:
         for each in cached:
             each.cache_clear()
@@ -441,8 +473,8 @@ def test_a_mast_of_two_voltages_takes_a_line_on_the_circuits_rated_for_its_volta
 
 
 def test_a_mixed_voltage_mast_needs_a_circuit_at_the_selected_rating() -> None:
-    with pytest.raises(Missing, match="no circuit is rated for 230 kV"):
-        _candidates.build(kv(230), chosen=(THERIZINOSAURUS,), strung=(DRAKE,))
+    with pytest.raises(Missing, match="no circuit is rated for 400 kV"):
+        _candidates.build(kv(400), chosen=(THERIZINOSAURUS,), strung=(DRAKE,))
 
 
 @pytest.mark.parametrize(("angle", "expected"), [(0, {"1"}), (90, {"1"}), (25, {"1", "2"})])
@@ -484,9 +516,14 @@ def test_default_selection_uses_the_lowest_usable_rating_and_skips_duplicate_geo
     assert [table.structure for table in live.tables] == [expected]
 
 
-def test_an_explicit_structure_can_be_used_at_an_unlisted_voltage() -> None:
-    tables = _candidates.build(kv(69), chosen=(TRICERATOPS,), strung=(DRAKE,), yokes=()).tables
-    assert [table.structure for table in tables] == [TRICERATOPS]
+@pytest.mark.parametrize(("voltage", "rating"), [(69, 115), (132, 138), (345, 345)])
+def test_an_explicit_structure_at_an_unlisted_voltage_takes_its_lowest_rating_at_or_above(
+    voltage: int, rating: int
+) -> None:
+    built = _candidates.build(kv(voltage), chosen=(TRICERATOPS,), strung=(DRAKE,), yokes=())
+    (found,) = built.tables
+    assert (found.structure, found.voltage_class) == (TRICERATOPS, kv(rating))
+    assert (voltage_violations(found.line(0, voltage=kv(voltage))) == ()) == (voltage < 345)
 
 
 def test_a_failed_selection_reports_the_structure_and_reason() -> None:
@@ -572,7 +609,8 @@ def test_optimized_search_matches_a_stable_exhaustive_ranking(length: Length | N
     for within in (None, cutoff, 1.0):
         expected = tuple(row for row in exhaustive if within is None or row.error <= within)
         for limit in (None, 1, 5, len(exhaustive) + 1):
-            assert _matches._fitted(index, target, within=within, limit=limit) == expected[:limit]
+            fits = _matches._fitted((index,), target, within=within, limit=limit)
+            assert fits == expected[:limit]
 
 
 def test_key_lookup_keeps_complex_neighbors_in_search_order() -> None:
@@ -614,7 +652,7 @@ def test_invalid_rows_preserve_the_physical_identity_and_order_of_tied_matches(
         index = _matches._Index(source)
         assert len(index.key) == len(expected)
         for limit in (None, 1):
-            fits = _matches._fitted(index, target, within=1e-8, limit=limit)
+            fits = _matches._fitted((index,), target, within=1e-8, limit=limit)
             assert [(fit.line, fit.circuit) for fit in fits] == expected[:limit]
 
 

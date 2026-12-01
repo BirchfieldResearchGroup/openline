@@ -1,4 +1,4 @@
-"""Physical transmission-line candidates and their 60 Hz catalog rows."""
+"""Physical transmission-line candidates and their catalog rows."""
 
 import math
 from collections import Counter
@@ -26,7 +26,18 @@ from openline.records import Missing
 from openline.structures import Pole, Structure
 from openline.structures.geometry import Point, TransversePoint
 from openline.structures.supports import Support
-from openline.units import Length, Temperature, Voltage, celsius, hz, kv, m, ohm_m, ohm_per_m
+from openline.units import (
+    Frequency,
+    Length,
+    Temperature,
+    Voltage,
+    celsius,
+    hz,
+    kv,
+    m,
+    ohm_m,
+    ohm_per_m,
+)
 
 type Floats = NDArray[np.float64]
 type Ints = NDArray[np.intp]
@@ -175,30 +186,37 @@ def build(
     strings: tuple[InsulatorString, ...] | None = None,
     yokes: tuple[Yoke, ...] | None = None,
     temperature: Temperature = TEMPERATURE,
+    frequency: Frequency = FREQUENCY,
 ) -> Catalog:
     """The selected voltage class and its candidate tables. Without explicit structures,
     try each catalog class at or above the operating voltage until one can carry a line.
-    Structures with the same supports, datum and circuit voltages are tabulated once."""
+    An explicit structure takes the lowest class it lists at or above that voltage, or else
+    the voltage. Structures alike in supports, datum, circuit voltages and class are tabulated
+    once."""
     strung = _phase_conductors() if strung is None else strung
     yokes = catalog.of(Yoke) if yokes is None else yokes
     reasons: dict[str, list[str]] = {}
     if chosen is None:
-        groups = [(at, stands) for at, stands in by_voltage().items() if at >= voltage]
+        groups = [[(at, s) for s in stands] for at, stands in by_voltage().items() if at >= voltage]
     else:
-        groups = [(voltage, list(chosen))]
-    for at, group in groups:
+        groups = [
+            [(min((v for v in s.voltages if v >= voltage), default=voltage), s) for s in chosen]
+        ]
+    for group in groups:
         found: list[_Table] = []
         seen = set()
-        tried = _strings(at) if strings is None else strings
-        for structure in group:
+        for at, structure in group:
             try:
                 stand = _stand(structure)
-                if (stand.supports, stand.datum, stand.circuit_voltages) in seen:
+                if (stand.supports, stand.datum, stand.circuit_voltages, at) in seen:
                     continue
-                seen.add((stand.supports, stand.datum, stand.circuit_voltages))
+                seen.add((stand.supports, stand.datum, stand.circuit_voltages, at))
                 settings = _settings(stand, voltage)
                 lines = strung_circuits(stand, at)
-                table = _table(stand, *settings, strung, tried, yokes, temperature, lines, at)
+                tried = _strings(at) if strings is None else strings
+                table = _table(
+                    stand, *settings, strung, tried, yokes, temperature, frequency, lines, at
+                )
                 found.append(table._replace(structure=structure))
             except Missing as reason:
                 reasons.setdefault(str(reason), []).append(structure.name)
@@ -226,15 +244,18 @@ def _table(
     strings: tuple[InsulatorString, ...],
     yokes: tuple[Yoke, ...],
     temperature: Temperature,
+    frequency: Frequency,
     circuits: tuple[int, ...],
     voltage_class: Voltage,
 ) -> _Table:
     """Candidates on one structure, for each of the conductors ``strung`` on each way its
     ``strings`` and ``yokes`` hold its ``circuits`` (``held_with``), and each of those
     circuits with distinct wire geometry."""
-    wires = _wires(strung, temperature)
+    wires = _wires(strung, temperature, frequency)
     ways = held_with(structure, strings, yokes, circuits)
-    return _entries(structure, shield, clearance, wires, ways, temperature, voltage_class)
+    return _entries(
+        structure, shield, clearance, wires, ways, temperature, frequency, voltage_class
+    )
 
 
 def _settings(
@@ -332,10 +353,12 @@ def held_with(
 
 
 @lru_cache(maxsize=64)
-def _wires(given: tuple[Conductor, ...], temperature: Temperature) -> _Wires:
+def _wires(given: tuple[Conductor, ...], temperature: Temperature, frequency: Frequency) -> _Wires:
     """The conductors given that a line can be strung with, and their values at
-    ``temperature``."""
-    kept = [(each, found) for each in given if (found := _strung_values(each, temperature))]
+    ``temperature`` and ``frequency``."""
+    kept = [
+        (each, found) for each in given if (found := _strung_values(each, temperature, frequency))
+    ]
     return _Wires(
         conductors=tuple(each for each, _ in kept),
         strung=tuple(found[0] for _, found in kept),
@@ -349,14 +372,14 @@ def _wires(given: tuple[Conductor, ...], temperature: Temperature) -> _Wires:
 
 @lru_cache(maxsize=8192)
 def _strung_values(
-    conductor: Conductor, temperature: Temperature
+    conductor: Conductor, temperature: Temperature, frequency: Frequency
 ) -> tuple[Strung, complex, float, float, float] | None:
     """Stringing, internal impedance, mean sag and midspan sag at the two temperatures."""
     # Where a design leaves the core grade open, use the first grade its standard lists.
     core = conductor.grades[0] if conductor.grades else None
     try:
         strung = mechanical.strung(conductor, FINAL_UNLOADED, span=SPAN, core=core)
-        impedance = internal_impedance(conductor, temperature=temperature, frequency=FREQUENCY)
+        impedance = internal_impedance(conductor, temperature=temperature, frequency=frequency)
         mean = _line.mean_sag(conductor, strung, span=SPAN, temperature=temperature)
         middle = mechanical.sag(conductor, strung, span=SPAN, temperature=temperature)
         clear = mechanical.sag(conductor, strung, span=SPAN, temperature=GROUND.temperature)
@@ -372,6 +395,7 @@ def _entries(
     phase: _Wires,
     ways: tuple[Hung, ...],
     temperature: Temperature,
+    frequency: Frequency,
     voltage_class: Voltage,
     blocks: tuple[int, ...] | None = None,
 ) -> _Table:
@@ -379,7 +403,7 @@ def _entries(
     held, with ``wire`` its shield wire, at each height the structure lists or else at the
     height that keeps ``clearance``. Fit the requested circuit indices, or each distinct
     circuit by default. A candidate whose wires would reach the earth is left out."""
-    shield = None if wire is None else _wires((wire,), temperature)
+    shield = None if wire is None else _wires((wire,), temperature, frequency)
     shields = (
         ()
         if shield is None
@@ -410,7 +434,7 @@ def _entries(
                 shields=shields,
                 earth=EARTH,
             )
-            dry, zs, ys = _values(first, lift, phase, shield, fitted)
+            dry, zs, ys = _values(first, lift, phase, shield, frequency, fitted)
             kept = int(dry.sum())
             for column, block in enumerate(fitted):
                 way.append(np.full(kept, index, dtype=np.intp))
@@ -444,6 +468,7 @@ def _values(
     lift: Floats,
     phase: _Wires,
     shield: _Wires | None,
+    frequency: Frequency,
     blocks: tuple[int, ...] = (0,),
 ) -> tuple[NDArray[np.bool_], Complexes, Complexes]:
     """Which conductors stay clear of the earth on a structure, and their lines' positive-
@@ -476,7 +501,7 @@ def _values(
             radii=np.where(phased, phase.radius[some, None], grounded.radius[0]),
         )
         own = np.where(phased, phase.internal[some, None], grounded.internal[0])
-        series, shunt = solve_batch(at, own, earth=EARTH, frequency=FREQUENCY)
+        series, shunt = solve_batch(at, own, earth=EARTH, frequency=frequency)
         for column, block in enumerate(blocks):
             phases = slice(3 * block, 3 * block + 3)
             z[start : start + together, column] = _diagonal(series[:, phases, phases], 1)

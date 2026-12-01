@@ -373,6 +373,13 @@ def test_a_structure_built_higher_raises_its_supports_and_their_mounts_alike() -
         assert after.mounts == tuple(mount.raised(m(50)) for mount in before.mounts)
 
 
+def test_a_support_spread_moves_its_point_and_mounts_across_alike() -> None:
+    for before in LCRA.supports:
+        after = before.spread(2)
+        held = zip((before.point, *before.mounts), (after.point, *after.mounts), strict=True)
+        assert all(now == replace(was, across=2 * was.across) for was, now in held)
+
+
 @pytest.mark.parametrize(
     "name",
     [

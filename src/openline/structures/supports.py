@@ -101,6 +101,11 @@ class Support(Record, kw_only=False):
             mounts=tuple(mount.raised(by) for mount in self.mounts),
         )
 
+    def spread(self, by: float) -> Self:
+        """The support, ``by`` times as far across from the centerline."""
+        point, *mounts = (replace(p, across=p.across * by) for p in (self.point, *self.mounts))
+        return replace(self, point=point, mounts=tuple(mounts))
+
     def end(self, insulator: "InsulatorString | None" = None) -> Point | TransversePoint:
         """Where it holds one conductor with ``insulator``: at ``point`` where the structure
         fixes the wire or holds it in a clamp, on a post or pin; a suspension string's design
