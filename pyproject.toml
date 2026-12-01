@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "openline"
-version = "2026.11.28"
+version = "2026.12.1"
 description = "Electrical and mechanical modeling of overhead transmission lines"
 readme = "README.md"
 license = "MIT"

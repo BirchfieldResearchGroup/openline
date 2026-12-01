@@ -1,8 +1,9 @@
-"""Catalog lines that match a line's equivalent circuit at 60 Hz."""
+"""Catalog lines that match a line's equivalent circuit."""
 
 import cmath
 import math
 from collections.abc import Iterable, Sequence
+from copy import copy
 from functools import lru_cache
 from heapq import merge
 from itertools import repeat
@@ -15,11 +16,19 @@ from openline.conductors import Conductor
 from openline.hardware import InsulatorString, Yoke
 from openline.lines import Line
 from openline.matching import candidates as _candidates
-from openline.matching.candidates import TEMPERATURE, Catalog, Complexes, Floats, Ints
+from openline.matching.candidates import (
+    FREQUENCY,
+    TEMPERATURE,
+    Catalog,
+    Complexes,
+    Floats,
+    Ints,
+)
 from openline.matching.result import Match
 from openline.structures import Structure
 from openline.units import (
     Conductance,
+    Frequency,
     Length,
     Reactance,
     Resistance,
@@ -29,7 +38,7 @@ from openline.units import (
     m,
 )
 
-__all__ = ["matches"]
+__all__ = ["Candidates", "matches"]
 
 
 def matches(
@@ -49,8 +58,9 @@ def matches(
     insulators: Iterable[InsulatorString] | None = None,
     yokes: Iterable[Yoke] | None = None,
     temperature: Temperature = TEMPERATURE,
+    frequency: Frequency = FREQUENCY,
 ) -> tuple[Match, ...]:
-    r"""Catalog lines whose positive-sequence equivalent pi at 60 Hz comes closest to
+    r"""Catalog lines whose positive-sequence equivalent pi comes closest to
     :math:`R + jX` and :math:`G + jB`, best first; with ``within``, only those whose error is
     that or less. A positive ``limit`` returns at most that many across all circuit counts.
 
@@ -60,10 +70,11 @@ def matches(
     shunt admittance. Equal errors are ordered by count, then catalog order.
 
     Candidates hang on ``structures``, by default those of the lowest voltage the catalog lists
-    at or above ``voltage``, a davit pole on its reference pole; strung with ``conductors``, by
-    default every phase conductor; from ``insulators``, by default every catalog string of that
-    voltage; with one conductor a phase, or a bundle on ``yokes``, by default every catalog
-    yoke, as they suit the structure's supports; at ``temperature`` (50 °C unless given). Each
+    at or above ``voltage``, a given structure at the lowest it lists at or above ``voltage``, a
+    davit pole on its reference pole; strung with ``conductors``, by default every phase
+    conductor; from ``insulators``, by default every catalog string of that voltage; with one
+    conductor a phase, or a bundle on ``yokes``, by default every catalog yoke, as they suit the
+    structure's supports; at ``temperature`` and ``frequency`` (50 °C and 60 Hz unless given). Each
     returned circuit carries both the requested operating voltage and the selected equipment
     class. Each circuit at the selected rating is fitted with its peers present. On a mixed-voltage
     structure, circuits of other ratings are omitted. Mirror-equivalent circuits are fitted
@@ -73,6 +84,87 @@ def matches(
     minimum route length ``distance``. A given length must also reach that distance. Each
     candidate's values are kept to 20 bits of significand, a relative 4.8e-7, and its error is
     resolved to that."""
+    target, counts = _asked(R, X, B, G, circuits, length, distance, within, limit)
+    among = Candidates(
+        voltage,
+        structures=structures,
+        conductors=conductors,
+        insulators=insulators,
+        yokes=yokes,
+        temperature=temperature,
+        frequency=frequency,
+    )
+    return _fitted(among._parts, target, circuits=counts, within=within, limit=limit)
+
+
+class Candidates:
+    """The lines :func:`~openline.matching.matches` searches, selected alike and built once to
+    search many times. ``a + b`` searches both as one catalog, ``a`` first;
+    ``a.matches(...) or b.matches(...)`` searches ``b`` only where ``a`` has no match."""
+
+    __slots__ = ("_at", "_parts")
+
+    def __init__(
+        self,
+        voltage: Voltage,
+        *,
+        structures: Iterable[Structure[Any]] | None = None,
+        conductors: Iterable[Conductor] | None = None,
+        insulators: Iterable[InsulatorString] | None = None,
+        yokes: Iterable[Yoke] | None = None,
+        temperature: Temperature = TEMPERATURE,
+        frequency: Frequency = FREQUENCY,
+    ) -> None:
+        self._at = (voltage, temperature, frequency)
+        self._parts: tuple[_Index, ...] = (
+            _index(
+                voltage,
+                None if structures is None else tuple(structures),
+                None if conductors is None else tuple(conductors),
+                None if insulators is None else tuple(insulators),
+                None if yokes is None else tuple(yokes),
+                temperature,
+                frequency,
+            ),
+        )
+
+    def __add__(self, other: "Candidates") -> "Candidates":
+        if self._at != other._at:
+            raise ValueError("candidates combine at one voltage, temperature and frequency")
+        both = copy(self)
+        both._parts = self._parts + other._parts
+        return both
+
+    def matches(
+        self,
+        R: Resistance,
+        X: Reactance,
+        B: Susceptance,
+        G: Conductance,
+        *,
+        circuits: int | Iterable[int] = 1,
+        length: Length | None = None,
+        distance: Length | None = None,
+        within: float | None = None,
+        limit: int | None = None,
+    ) -> tuple[Match, ...]:
+        """As :func:`~openline.matching.matches`, among these candidates."""
+        target, counts = _asked(R, X, B, G, circuits, length, distance, within, limit)
+        return _fitted(self._parts, target, circuits=counts, within=within, limit=limit)
+
+
+def _asked(
+    R: Resistance,
+    X: Reactance,
+    B: Susceptance,
+    G: Conductance,
+    circuits: int | Iterable[int],
+    length: Length | None,
+    distance: Length | None,
+    within: float | None,
+    limit: int | None,
+) -> tuple["_Target", list[int]]:
+    """A search's target and its distinct circuit counts, once its values are checked."""
     if R.si <= 0 or X.si <= 0 or B.si <= 0 or G.si < 0:
         raise ValueError("matches needs positive R, X and B, and G of zero or more")
     if (length is not None and length.si <= 0) or (distance is not None and distance.si <= 0):
@@ -84,16 +176,8 @@ def matches(
     counts = tuple(circuits) if isinstance(circuits, Iterable) else (circuits,)
     if not counts or any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in counts):
         raise ValueError("circuits must contain one or more positive integers")
-    index = _index(
-        voltage,
-        None if structures is None else tuple(structures),
-        None if conductors is None else tuple(conductors),
-        None if insulators is None else tuple(insulators),
-        None if yokes is None else tuple(yokes),
-        temperature,
-    )
     target = _Target.from_pi(complex(R.si, X.si), complex(G.si, B.si), length, distance)
-    return _fitted(index, target, circuits=sorted(set(counts)), within=within, limit=limit)
+    return target, sorted(set(counts))
 
 
 class _Index:
@@ -166,21 +250,17 @@ def _index(
     strings: tuple[InsulatorString, ...] | None,
     yokes: tuple[Yoke, ...] | None,
     temperature: Temperature,
+    frequency: Frequency,
 ) -> _Index:
     """The search index for this catalog selection, loaded from disk when available."""
-    if (
-        chosen is None
-        and strung is None
-        and strings is None
-        and yokes is None
-        and temperature == TEMPERATURE
-    ):
+    given = (chosen, strung, strings, yokes, temperature, frequency)
+    if given == (None, None, None, None, TEMPERATURE, FREQUENCY):
         from openline.matching.storage import read
 
         stored = read(voltage)
         if stored is not None:
             return _Index(stored)
-    return _Index(_candidates.build(voltage, chosen, strung, strings, yokes, temperature))
+    return _Index(_candidates.build(voltage, *given))
 
 
 class _Target(NamedTuple):
@@ -256,7 +336,7 @@ def _ranked(errors: Floats, within: float, limit: int | None) -> Ints:
 
 
 def _fitted(
-    index: _Index,
+    parts: Sequence[_Index],
     target: _Target,
     *,
     circuits: Sequence[int] = (1,),
@@ -274,16 +354,16 @@ def _fitted(
     groups = []
     for count in circuits:
         single = target._replace(series=target.series * count, shunt=target.shunt / count)
-        candidates = index.candidates(single, within, limit)
-        meters, errors = single.score(index.key[candidates], index.gamma[candidates])
-        order = _ranked(errors, ceiling, limit)
-        rows = order if isinstance(candidates, slice) else candidates[order]
-        groups.append(
-            zip(errors[order], repeat(count, len(order)), rows, meters[order], strict=True)
-        )
+        for part, index in enumerate(parts):
+            candidates = index.candidates(single, within, limit)
+            meters, errors = single.score(index.key[candidates], index.gamma[candidates])
+            order = _ranked(errors, ceiling, limit)
+            rows = order if isinstance(candidates, slice) else candidates[order]
+            placed = repeat((count, part), len(order))
+            groups.append(zip(errors[order], placed, rows, meters[order], strict=True))
     found = []
-    for error, count, row, length in merge(*groups):
-        line, circuit = index.fitted(int(row))
+    for error, (count, part), row, length in merge(*groups):
+        line, circuit = parts[part].fitted(int(row))
         found.append(
             Match(
                 line=line,
