@@ -6,17 +6,131 @@
 ```{openline:api} openline.limits.rules
 ```
 
-## Axial forces
+## Reading a check
+
+Pass a response or a study to a check. The study keeps failed and incomplete
+cases visible. A known failure governs even when other checks are missing.
+The largest known ratio is available as `utilization`. Inspect `status` and
+`missing` before relying on it. An empty selection is inapplicable.
+
+```python
+from openline.limits import axial
+
+checks = axial.check(study)
+leg = checks.member("AD")
+print(leg.status, leg.utilization)
+for item in checks.missing:
+    print(item.case, item.mark, item.reason)
+```
+
+```{openline:api} openline.limits.results
+```
+
+## Specified axial limits
+
+The member check reads the installed piece's tension and compression limits.
+The attachment check reads the limit at each end or through connection.
 
 ```{openline:api} openline.limits.axial
 ```
 
 ## ASCE/SEI 10-15
 
-These equations take the critical net area, effective slenderness and yield
-stress established for the member. They cover individual limit states only.
+Use the member marks, sections, steel grades and drill patterns on the tower.
+Give the engineering decisions that establish each resistance in a basis.
+This example illustrates one angle and one of its connections. Its numbers
+are illustrative. Other loaded connections still require their own details.
+
+```python
+from openline import units as u
+from openline.limits import asce10
+
+brace = asce10.Member(
+    mark="P",
+    role="brace",
+    flat_width=u.mm(85),
+    slenderness=asce10.angle_slenderness(110, eccentric_ends=2, restrained_ends=0),
+    net=u.mm2(1680),
+    one_leg=True,
+)
+end = asce10.Connection(
+    joint="B",
+    member="P",
+    fastener=asce10.Fastener(shear=u.kn(45)),
+    block=asce10.Block(shear=u.mm2(600), tension=u.mm2(280)),
+    end=u.mm(40),
+    edge=u.mm(32),
+    finish="rolled",
+)
+basis = asce10.Basis(members=(brace,), connections=(end,))
+checks = asce10.check(study, basis=basis)
+```
+
+The checks cover selected rules of
+[ASCE/SEI 10-15](https://sp360.asce.org/personifyebusiness/Merchandise/Product-Details/productId/233128914).
+A pass applies to the checks performed. It does not certify a structure.
+
+- Treat each marked member as one design panel. Establish the governing slenderness,
+  flat width to the fillet and critical net section, including any short-leg adjustment.
+  The column curve uses the local stress from Section 3.7 for plain angles.
+  Establish full effectiveness separately for other shapes.
+- Bending uses installed principal axes. In Section 3.13 the governing cut
+  retains its six simultaneous actions. Section 3.12 calls for separate panel
+  and end peaks. Their stations appear in `inputs` with the maximum compression
+  from the same case. Amplification requires first-order forces. Supply design
+  moments where lateral support or full effectiveness is unavailable.
+- The bolt calculation uses the [elastic bolt group method](https://lwlin.me.berkeley.edu/me102B/eccentric.pdf)
+  on one plane of identical bolts. It checks the drilled member, using its
+  bore lengths for thickness. Opening tension requires a stated prying force.
+  Establish the mating part, welds, anchorages, splices, redundant bracing
+  system and any out-of-plane load sharing separately.
 
 ```{openline:api} openline.limits.asce10
+```
+
+## Serviceability
+
+Give limits for the selected service cases. For drift, give a reference
+joint at another elevation. Hardware checks use the solved string state.
+
+```python
+from openline.limits import serviceability
+
+apex = serviceability.Joint(mark="D", relative_to="A", drift=1 / 200)
+movement = serviceability.check(study, joints=(apex,))
+```
+
+```{openline:api} openline.limits.serviceability
+```
+
+## Foundations
+
+Each footing takes the action on its base, including the moment from moving
+the reaction to that point. Additional weight acts through the base centroid.
+Give independent resistances on the same load basis as the study.
+
+```python
+from openline.limits import foundations
+
+soil = foundations.Contact(across=u.m(2), along=u.m(3), pressure=u.kpa(120))
+foot = foundations.Footing(
+    joint="A",
+    weight=u.kn(100),
+    contact=soil,
+    sliding=u.kn(35),
+    uplift=u.kn(50),
+    overturning=u.kn_m(50),
+    torsion=u.kn_m(10),
+)
+checked = foundations.check(study, basis=(foot,))
+```
+
+The optional rectangular contact check uses
+[linear contact pressure under a rigid footing](https://www.fhwa.dot.gov/engineering/geotech/pubs/010943.pdf#page=127).
+Loss of full contact leaves the pressure check missing. Site resistance,
+partial contact and interaction of soil failure modes require separate evaluation.
+
+```{openline:api} openline.limits.foundations
 ```
 
 ## NESC

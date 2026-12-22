@@ -7,10 +7,11 @@ from typing import Literal
 
 import numpy as np
 
-from openline.limits.axial import Checks
+from openline.limits.results import Checks, Status
 from openline.mechanical.results import Mode, Response
 from openline.structures._spatial import Array, xyz
 
+from ._annotations import _number, _rule, _text
 from ._sheet import Drawing, sheet
 
 _TENSION = 0x00776E
@@ -37,16 +38,11 @@ def centerlines(result: Response | Mode, scale: float) -> dict[str, Array]:
 
 
 def colors(checks: Checks) -> dict[str, int]:
-    """The most severe specified axial utilization at each mark."""
-    result = {}
-    for mark in checks.response.structure.pieces:
-        values = [c.utilization for c in checks.member(mark)]
-        known = [v for v in values if v is not None]
-        if not known or len(known) != len(values):
-            result[mark] = _UNKNOWN
-        else:
-            result[mark] = _COMPRESSION if max(known) > 1 else _TENSION
-    return result
+    """An exceeded limit stays visible even with other missing checks."""
+    palette = {Status.FAIL: _COMPRESSION, Status.PASS: _TENSION}
+    return {
+        mark: palette.get(checks.member(mark).status, _UNKNOWN) for mark in checks.structure.pieces
+    }
 
 
 def _path(points: Array, color: int, width: float, title: str) -> str:
@@ -66,7 +62,8 @@ def _view(
     palette: dict[str, int] | None = None,
     values: dict[str, float] | None = None,
     unit: str = "",
-    arrows: bool = False,
+    arrows: Literal["applied", "reaction"] | None = None,
+    description: str | None = None,
 ) -> Drawing:
     tower = result.structure
     lines = centerlines(result, scale)
@@ -80,7 +77,7 @@ def _view(
             (points @ _PROJECTION.T - middle) * factor + np.array([550.0, 408.0]), dtype=float
         )
 
-    case = result.case.name if isinstance(result, Response) else "Normalized shape"
+    case = description or (result.case.name if isinstance(result, Response) else "Normalized shape")
     paths = [
         f'<text x="40" y="15" font-size="18">{escape(case)}</text>',
         f'<text x="1060" y="15" text-anchor="end" font-size="16">{escape(legend)}</text>',
@@ -111,12 +108,47 @@ def _view(
             if largest:
                 width = 1.0 + 4.0 * math.sqrt(abs(value) / largest)
         paths.append(_path(project(points), color, width, label))
+    height = 850
     if arrows and isinstance(result, Response):
         joints = {j.mark: xyz(j.point) for j in tower.connections}
-        forces = np.array([[r.across.si, r.along.si, r.up.si] for r in result.reactions])
-        maximum = max(np.linalg.norm(forces, axis=1), default=0.0)
-        for reaction, force in zip(result.reactions, forces, strict=True):
-            tip = project(joints[reaction.joint])
+        # Compare actual forces. Each distributed load is shown by its
+        # resultant at midspan, not by the finite-element equivalent couples.
+        arrows_at: list[tuple[str, Array, Array, int]] = []
+        at_joints = result.reactions if arrows == "reaction" else result.loads
+        for r in at_joints:
+            arrows_at.append(
+                (
+                    r.joint,
+                    joints[r.joint],
+                    np.array([r.across.si, r.along.si, r.up.si]),
+                    _COMPRESSION,
+                )
+            )
+        if arrows == "applied":
+            for f in result.concentrated:
+                piece = tower.pieces[f.member]
+                arrows_at.append(
+                    (
+                        f.member,
+                        xyz(piece.centroid(f.station)),
+                        np.array([f.across.si, f.along.si, f.up.si]),
+                        _COMPRESSION,
+                    )
+                )
+            for q in result.distributed:
+                piece = tower.pieces[q.member]
+                arrows_at.append(
+                    (
+                        q.member,
+                        xyz(piece.centroid(piece.working_length / 2)),
+                        piece.working_length.si * np.array([q.across.si, q.along.si, q.up.si]),
+                        _TENSION,
+                    )
+                )
+        maximum = max((float(np.linalg.norm(f)) for _, _, f, _ in arrows_at), default=0.0)
+        labels: list[tuple[float, float]] = []
+        for mark, position, force, tone in arrows_at:
+            tip = project(position)
             vector = _PROJECTION @ force
             size = np.linalg.norm(vector)
             if not size:
@@ -125,17 +157,51 @@ def _view(
             start = tip - 60 * vector / maximum
             side = 4 * np.array([-direction[1], direction[0]])
             base = tip - direction * min(10.0, float(size / maximum * 30))
-            label = f"{reaction.joint}  {reaction.across}, {reaction.along}, {reaction.up}"
+            label = mark + "  " + ", ".join(f"{v / 1000:.4g}" for v in force) + " kN"
             paths.append(
-                _path(
-                    np.array([start, tip, base + side, tip, base - side]), _COMPRESSION, 3.0, label
+                _path(np.array([start, tip, base + side, tip, base - side]), tone, 3.0, label)
+            )
+            if len(arrows_at) <= 20:
+                label_x = float(start[0]) + (21 if direction[0] < 0 else -21)
+                y = float(start[1]) - 10
+                while any(abs(label_x - a) < 60 and abs(y - b) < 21 for a, b in labels):
+                    y += 23
+                labels.append((label_x, y))
+                paths.append(
+                    f'<text class="ol-label" x="{label_x:.1f}" y="{y:.1f}">{escape(mark)}</text>'
                 )
+        if 0 < len(arrows_at) <= 10:
+            columns = (
+                ("Mark", 40),
+                ("Source", 210),
+                ("Across kN", 620),
+                ("Along kN", 830),
+                ("Up kN", 1060),
             )
-            paths.append(
-                f'<text class="ol-label" x="{start[0]:.1f}" y="{start[1] + 20:.1f}">'
-                f"{escape(reaction.joint)}</text>"
-            )
-    return sheet(tower.name, title, 1100, 850, "".join(paths), f"{case}. {legend}")
+            for heading, x0 in columns:
+                paths.append(
+                    _text(x0, 838, heading, align="start" if x0 < 600 else "end", bold=True)
+                )
+            for index, (mark, _, force, tone) in enumerate(arrows_at):
+                y = 882 + 41 * index
+                origin = (
+                    "Reaction"
+                    if arrows == "reaction"
+                    else "Distributed"
+                    if tone == _TENSION
+                    else "Point"
+                )
+                paths.extend(
+                    [
+                        _rule(40, y - 28, 1020),
+                        _text(40, y, mark, bold=True),
+                        _text(210, y, origin, color=f"#{tone:06x}"),
+                    ]
+                )
+                for k, value in enumerate(force):
+                    paths.append(_text(620 + 210 * k, y, _number(value / 1000), align="end"))
+            height = 874 + 41 * len(arrows_at)
+    return sheet(tower.name, title, 1100, height, "".join(paths), f"{case}. {legend}")
 
 
 def deformed(response: Response, *, scale: float = 1.0) -> Drawing:
@@ -185,16 +251,29 @@ def moment(response: Response, *, axis: Literal["y", "z"] = "z") -> Drawing:
     )
 
 
+def loads(response: Response) -> Drawing:
+    """Applied force vectors. Teal represents each distributed force at midspan."""
+    return _view(
+        response,
+        "Applied forces",
+        "Orange point forces, teal line resultants. Couples omitted.",
+        arrows="applied",
+    )
+
+
 def reactions(response: Response) -> Drawing:
     """Foundation forces acting on the structure at a common scale."""
-    return _view(response, "Reactions", "Foundation forces, arrows to scale", arrows=True)
+    return _view(response, "Reactions", "Foundation forces, arrows to scale", arrows="reaction")
 
 
 def utilization(checks: Checks) -> Drawing:
-    """Compare axial member forces with specified capacities."""
+    """Governing member status over the requested checks and cases."""
+    if not checks.responses:
+        raise ValueError("need a solved case to draw utilization")
     return _view(
-        checks.response,
-        "Axial utilization",
+        checks.responses[0],
+        "Member utilization",
         "Teal within limit, orange over, gray unassessed",
         palette=colors(checks),
+        description=f"{len(checks.failed)} failed checks, {len(checks.missing)} missing",
     )

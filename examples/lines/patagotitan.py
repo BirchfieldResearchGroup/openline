@@ -2,6 +2,7 @@
 
 Hang six Tern conductors per phase across a 426.72 m span. The drawing
 leaves the shield construction open. Here we use half-inch A475 strand.
+The steel takeoff includes marked steel fittings as well as the angles.
 """
 
 # %% Setup
@@ -19,12 +20,13 @@ from openline.materials import Steel
 
 # %% Calculation
 tower = PATAGOTITAN
+angles = u.kg(sum(schedule.mass.si for schedule in tower.schedules))
 steel = mechanical.takeoff(tower).select(material=Steel).mass
 splice = next(j for j in tower.connections if j.name == "leg splice")
 bolts = len(splice.bolts)
 unconnected = mechanical.connectivity(tower).unconnected
 
-# Results: steel, bolts, unconnected
+# Results: angles, steel, bolts, unconnected
 
 span = u.m(426.72)
 circuit = Circuit.uniform(
@@ -54,14 +56,18 @@ line = Line(
     earth=Earth(u.ohm_m(100), 10),
 )
 temperature = u.celsius(35)
-pulls = mechanical.SpanLoad(line, end="start", temperature=u.celsius(15)).pulls
-bundle_weight = -pulls[0].up
-readiness = mechanical.readiness(tower)
+ahead = mechanical.SpanLoad(line, "start", u.celsius(15))
+back = mechanical.SpanLoad(line, "end", u.celsius(15))
+bundle_end_load = -ahead.pulls[0].up
+installed = mechanical.LoadCase(
+    name="Installed", loads=(mechanical.SelfWeight(), back, ahead)
+)
+readiness = mechanical.readiness(tower, installed)
 parameters = electrical.parameters(line, temperature, u.hz(60))
 positive = parameters.positive.impedance
 zero = parameters.zero.impedance
 
-# Results: positive, zero
+# Results: bundle_end_load, positive, zero
 
 assembly = geometry.assemble(line, temperature=temperature)
 phase_sag = assembly.wires[0].sag
@@ -78,3 +84,4 @@ span_scene = drawing.scene(assembly)
 # tower_scene.save("tower.glb")
 # span_scene.save("span.dxf")
 # span_scene.select(connection=splice.mark, station=span).save("splice.step")
+gaps = drawing.gaps(tower)

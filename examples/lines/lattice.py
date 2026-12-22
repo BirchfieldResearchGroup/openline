@@ -64,15 +64,16 @@ lift = tall.phases[0].point.height - standard.phases[0].point.height
 # Results: standard_mass, tall_mass, lift
 
 dead = mechanical.LoadCase(name="Steel weight", loads=(mechanical.SelfWeight(),))
-response = mechanical.analyze(standard, dead)
+response = mechanical.analyze(standard, dead, divisions=4)
 base = response.reaction("J0001").up
 # An elastic factor below one flags instability under this idealization.
-stability = mechanical.buckling(response, count=1)
+stability = mechanical.buckling(response, count=4)
 factor = stability.factors[0]
 
 # Results: base, factor
 
+
 # %% Plot
 frame = drawing.isometric(tall)
 forces = drawing.axial(response)
-shape = drawing.mode(stability.modes[0])
+shape = drawing.buckling(stability)

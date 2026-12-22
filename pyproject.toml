@@ -27,6 +27,7 @@ dependencies = ["numpy>=2", "scipy>=1.15"]
 
 [project.optional-dependencies]
 drawing = ["resvg-py>=0.5"]
+reports = ["matplotlib>=3.9", "resvg-py>=0.5"]
 dxf = ["ezdxf>=1.4"]
 step = ["cadquery-ocp-novtk>=8"]
 

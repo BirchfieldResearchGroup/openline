@@ -30,7 +30,7 @@ unit = "m"
 datum = "nominal grade"
 density_kg_per_m3 = 7850
 working_points = "tower.py Lattice._angle, before end cuts"
-cut_faces = "tower.py Model.solids, equal angles with square corners"
+cut_faces = "tower.py Model.solids with installed section corrections listed under profiles"
 details = "Component solids, bolt assemblies, swept profiles and wire stubs in structure coordinates"
 connections = "680 physical joint groups from the lattice operations. Group membership does not specify a load path or per-bolt drilling."
 bolt_groups = "At brace joints, groups follow emitted brace, flange, gusset and through-member bolts. Elsewhere groups describe joint assemblies."
@@ -38,6 +38,28 @@ marks = "Scheduled member marks from the drawing. Other marks use the physical i
 steps = "X-facing climbing steps use the global Y direction for the local hexagon axis because the supplied frame degenerates on those steps."
 waist = "pylon765/tower.py lines 748-769. The four side struts BO025 through BO028 are drawn with plates disabled. No fastening operation identifies their attachments."
 omissions = "Render-only lettering and barbs, bolt threads, steel fillets and optional high-resolution render refinements"
+
+[conditions.profiles]
+# SHA-256 of the steel table in UTF-8 with LF before squaring the 68 listed profiles.
+original_steel_sha256 = "c7096a3f1172d42bb7eb661e10c4422b75c4b8002ab13dda50aa91921f5a4ef8"
+basis = "The member table specifies equal angles. The drawing uses six vertices per face and omits fillets. OpenLine uses nominal square-corner sections for 68 solids whose transverse profiles disagree with the schedule. The other 512 solids are unchanged."
+method = "Retain both heel cuts, all working points, winding, bisector and axial corner stations. In the plane normal to the member, restore the scheduled legs and thickness about the bisector. Dimensions and shifts below compare the supplied and corrected geometry."
+mass_basis = "Both masses below count the 580 cut angles at 7850 kg/m3. See reported.steel_mass_t for the separate design sheet value."
+legs = "LE001 to LE008 have an included angle of 91.671 degrees. The largest corner shift is 2.989 mm."
+fork = "FO001 through FO015, odd marks only, range from 88.996 to 91.136 degrees. The largest corner shift is 1.517 mm."
+bridge = "BR006, BR008, BR010 and BR012 have an included angle of 91.189 degrees. The largest corner shift is 1.326 mm."
+peak_chords = "PE001 through PE008 range from 91.707 to 93.432 degrees. The largest corner shift is 2.689 mm."
+peak_braces = "PE009 through PE028 and PE049 through PE068 have a tilted cut with a corner up to 1.496 mm along the axis. The projected legs are short by up to 0.022 mm. The axial cut offsets remain in place."
+gross_mass_kg = 30132.18520985
+original_solids_kg = 30128.21784294
+
+[conditions.climbing]
+mounts = "The 162 step bolt shanks alternate directions on two climbing runs. At each step elevation the working line is 45 mm from the shank start in its direction and 55 mm in the other outward horizontal direction."
+runs = [["LE007", "LE008", "FO015", "FO016"], ["LE001", "LE002", "FO003", "FO004"]]
+steps_per_member = [11, 32, 22, 16]
+guard_legs = ["LE007", "LE003", "LE001", "LE005", "LE005", "LE007", "LE003", "LE001"]
+guards = "Each guard arm starts on the inner face of its matching mounting plate 50 mm above center, 100 mm inward and 2 mm outward from the leg working line at height 4.4 m. The guard wires run between arms and have no specified weight."
+transfer = "Apply the step or arm and plate weights at the member centroid at the station where the working line reaches the mounting elevation. These marks establish neither drilling nor bolt capacity."
 
 # The default drawing geometry below is a manual transcription of the pinned
 # generator. The member table and design sheet give no independent dimensions

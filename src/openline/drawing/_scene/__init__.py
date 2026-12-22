@@ -9,7 +9,7 @@ from pathlib import Path
 
 from openline.geometry import Assembly, Segment
 from openline.hardware import Fitting
-from openline.limits.axial import Checks
+from openline.limits.results import Checks
 from openline.mechanical.results import Mode, Response
 from openline.records import Missing
 from openline.structures.geometry import Point
@@ -94,8 +94,8 @@ class Scene:
         )
 
     def colored(self, checks: Checks) -> "Scene":
-        """Color members in a GLB by specified axial capacity utilization."""
-        if checks.response.structure != self._index.design:
+        """Color members by the governing result of their applicable checks."""
+        if checks.structure != self._index.design:
             raise ValueError("color the structure used for this result")
         return replace(self, _colors=colors(checks))
 

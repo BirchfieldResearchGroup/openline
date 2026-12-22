@@ -13,10 +13,19 @@ from types import MappingProxyType
 from typing import Literal
 
 from openline.records import Record
+from openline.structures._spatial import xyz
 from openline.structures.foundations import Springs
 from openline.structures.geometry import Point
 from openline.structures.members import Member
-from openline.structures.schedule import AxialCapacity, Bolt, Component, Owner, Piece
+from openline.structures.schedule import (
+    AtJoint,
+    AxialCapacity,
+    Bolt,
+    Component,
+    OnMember,
+    Owner,
+    Piece,
+)
 from openline.structures.supports import Support, Wire
 from openline.units import Length, RotationalStiffness, m
 
@@ -248,6 +257,34 @@ class Connection(Record):
         """Bolt marks across all groups, each listed once."""
         return tuple(mark for group in self.bolt_groups for mark in group.bolts)
 
+    def station(self, piece: Piece) -> Length:
+        """Distance along the working line to the incidence.
+
+        A through connection without a given station projects normally onto
+        the line. Its projection must lie between the two working points.
+        """
+        for incidence in self.members:
+            if incidence.member != piece.mark:
+                continue
+            if incidence.at == "start":
+                return m(0)
+            length = piece.working_length
+            if incidence.at == "end":
+                return length
+            station = incidence.station
+            if station is None:
+                start = xyz(piece.start)
+                axis = (xyz(piece.end) - start) / length.si
+                station = m(float((xyz(self.point) - start) @ axis))
+            if not 0 < station.si < length.si:
+                raise ValueError(f"{self.mark} needs an interior station on {piece.mark}")
+            return station
+        raise ValueError(f"{piece.mark} does not participate in {self.mark}")
+
+    def eccentricity(self, piece: Piece) -> Length:
+        """Distance from the joint datum to the installed centroid at this incidence."""
+        return m(self.point.distance(piece.centroid(self.station(piece))))
+
     def offset(self, piece: Piece) -> Length:
         """Distance to a participating piece's working end or continuous working axis."""
         for incidence in self.members:
@@ -292,6 +329,11 @@ class Inventory(Record):
             if used.intersection(joint.bolts):
                 raise ValueError("a bolt cannot be assigned to multiple connections")
             used.update(joint.bolts)
+        joints = {joint.mark for joint in self.connections}
+        for item in self.components:
+            attachment = item.attachment
+            if isinstance(attachment, AtJoint) and attachment.joint not in joints:
+                raise ValueError(f"{item.mark} refers to an unknown joint {attachment.joint}")
 
     @cached_property
     def _index(self) -> dict[str, Component]:
@@ -302,9 +344,9 @@ class Inventory(Record):
         """Physical components indexed by their mark."""
         return MappingProxyType(self._index)
 
-    def check(self, pieces: set[str], supports: tuple[Support, ...]) -> None:
+    def check(self, pieces: Mapping[str, Piece], supports: tuple[Support, ...]) -> None:
         """Check the drawing's references against the tower that carries it."""
-        if pieces.intersection(self._index) or any(j.mark in pieces for j in self.connections):
+        if pieces.keys() & self._index.keys() or any(j.mark in pieces for j in self.connections):
             raise ValueError("piece marks cannot be reused for components or connections")
         marks = {j.mark for j in self.connections}
         for support in supports:
@@ -315,6 +357,13 @@ class Inventory(Record):
                 if end.member not in pieces:
                     raise ValueError(f"{joint.mark} refers to an unknown piece {end.member}")
         for item in self.components:
+            attachment = item.attachment
+            if isinstance(attachment, OnMember):
+                piece = pieces.get(attachment.member)
+                if piece is None:
+                    raise ValueError(f"{item.mark} refers to an unknown piece {attachment.member}")
+                if attachment.station > piece.working_length:
+                    raise ValueError(f"{item.mark} has a station outside {attachment.member}")
             if item.support is None:
                 continue
             if item.support >= len(supports):

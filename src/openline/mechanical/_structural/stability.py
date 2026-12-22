@@ -1,6 +1,7 @@
 """Free vibration and elastic bifurcation in the same constrained coordinates."""
 
 import math
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -9,17 +10,38 @@ from scipy.sparse import linalg as sla  # type: ignore[import-untyped]
 
 from openline import units as u
 from openline.structures._spatial import Array
+from openline.structures.foundations import SoilCurve
 from openline.structures.members import Behavior
 
-from .._loading import masses
+from .._errors import Instability
+from .._mass import masses
 from ..results import Buckling, Mode, Response
 from .elements import mass
-from .model import Model
+from .model import Model, locate
 from .recovery import mode
-from .solve import Instability, assemble, elastic
+from .solve import _positive, assemble, elastic
 
 
-def _eigen(model: Model, other: Any, count: int) -> list[tuple[float, Array]]:
+def _stress(model: Model, response: Response) -> Any:
+    """Geometric stiffness of a first-order, configuration-independent action."""
+    if response.structure != model.tower or response.divisions != model.divisions:
+        raise ValueError("preload must have the same structure and mesh")
+    if response.supports:
+        raise ValueError("use loads independent of the displaced supports for eigenanalysis")
+    if response.order != 1:
+        raise ValueError("elastic stability needs a first-order reference state")
+    blocks = []
+    for e in model.members:
+        member = response.member(e.piece.mark)
+        start = member.at(u.m(e.start.distance)).axial.si
+        end = member.at(u.m(e.end.distance), side="before").axial.si
+        blocks.append(e.g * (start + end) / 2)
+    return assemble(model, np.array(blocks))
+
+
+def _eigen(
+    model: Model, other: Any, count: int, preload: Response | None
+) -> list[tuple[float, Array, float]]:
     """Solve A v = mu K v, including massless coordinates without inverting A."""
     if type(count) is not int or count < 1:
         raise ValueError("specify a positive number of modes")
@@ -28,9 +50,13 @@ def _eigen(model: Model, other: Any, count: int) -> list[tuple[float, Array]]:
         for e in model.members
     ):
         raise ValueError("eigenanalysis requires bilateral members")
+    if any(isinstance(b.stiffness, SoilCurve) for _, _, b in model.bearings):
+        raise ValueError("eigenanalysis requires linear bearing stiffness")
     p = model.free
     a = p.T @ other @ p
     k = p.T @ elastic(model) @ p
+    if preload is not None:
+        k += p.T @ _stress(model, preload) @ p
     n = k.shape[0]
     if not n:
         raise ValueError("no free coordinates")
@@ -40,19 +66,28 @@ def _eigen(model: Model, other: Any, count: int) -> list[tuple[float, Array]]:
                 a.toarray(), k.toarray(), subset_by_index=(max(0, n - count), n - 1)
             )
         else:
+            # The generalized sparse solve requires a positive definite metric.
+            d = k.diagonal()
+            scale = sparse.diags(1 / np.sqrt(np.where(d > 0, d, 1)))
+            _positive((scale @ k @ scale).tocsc())
             values, vectors = sla.eigsh(a, k=count, M=k, which="LA")
     except (np.linalg.LinAlgError, RuntimeError) as exc:
         raise Instability("eigenanalysis needs stable elastic stiffness") from exc
     threshold = max(abs(values)) * 1e-12
-    return [
-        (1 / float(v), p @ vec)
-        for v, vec in zip(values[::-1], vectors[:, ::-1].T, strict=True)
-        if v > threshold
-    ]
+    pairs = []
+    for value, vec in zip(values[::-1], vectors[:, ::-1].T, strict=True):
+        if value <= threshold:
+            continue
+        left, right = a @ vec, value * (k @ vec)
+        error = np.linalg.norm(left - right) / (np.linalg.norm(left) + np.linalg.norm(right))
+        if not math.isfinite(error) or error > 1e-5:
+            raise Instability(f"eigenpair relative residual {error:.3g}")
+        pairs.append((1 / float(value), p @ vec, float(error)))
+    return pairs
 
 
-def vibration(model: Model, count: int) -> tuple[Mode, ...]:
-    members, joints = masses(model.tower)
+def vibration(model: Model, count: int, preload: Response | None) -> tuple[Mode, ...]:
+    members, joints, points = masses(model.tower)
     blocks = np.array(
         [
             mass(
@@ -64,26 +99,43 @@ def vibration(model: Model, count: int) -> tuple[Mode, ...]:
             for e in model.members
         ]
     )
+    for i, t, total in locate(model, points):
+        shape = np.array([1.0 - t, t])
+        point_mass = total * np.outer(shape, shape)
+        for j in range(3):
+            dofs = [j, j + 6]
+            blocks[i][np.ix_(dofs, dofs)] += point_mass
     lumped = np.zeros_like(model.springs)
     for mark, total in joints.items():
         i = model.joints[mark]
         lumped[i : i + 3] = total
     m = assemble(model, blocks) + sparse.diags(lumped)
-    return tuple(
-        mode(model, v, u.hz(math.sqrt(value) / math.tau)) for value, v in _eigen(model, m, count)
-    )
+    shapes = []
+    for value, v, error in _eigen(model, m, count, preload):
+        momentum = m @ v
+        participating = (model.translations.T @ momentum) ** 2 / (v @ momentum)
+        shapes.append(
+            replace(
+                mode(model, v, u.hz(math.sqrt(value) / math.tau)),
+                residual=error,
+                preload=preload,
+                effective_mass=(
+                    u.kg(participating[0]),
+                    u.kg(participating[1]),
+                    u.kg(participating[2]),
+                ),
+            )
+        )
+    return tuple(shapes)
 
 
-def critical(model: Model, response: Response, count: int) -> Buckling:
-    if response.order != 1:
-        raise ValueError("elastic buckling needs a first-order reference state")
-    blocks = []
-    for e in model.members:
-        member = response.member(e.piece.mark)
-        start = member.at(u.m(e.start.distance)).axial.si
-        end = member.at(u.m(e.end.distance), side="before").axial.si
-        blocks.append(-e.g * (start + end) / 2)
-    pairs = _eigen(model, assemble(model, np.array(blocks)), count)
+def critical(model: Model, response: Response, count: int, preload: Response | None) -> Buckling:
+    pairs = _eigen(model, -_stress(model, response), count, preload)
     return Buckling(
-        factors=tuple(x for x, _ in pairs), modes=tuple(mode(model, v) for _, v in pairs)
+        response=response,
+        preload=preload,
+        factors=tuple(x for x, _, _ in pairs),
+        modes=tuple(
+            replace(mode(model, v), residual=error, preload=preload) for _, v, error in pairs
+        ),
     )

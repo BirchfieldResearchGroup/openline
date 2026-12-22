@@ -1,0 +1,132 @@
+"""Check simultaneous actions at the design point of each foundation."""
+
+import math
+from dataclasses import replace
+
+from openline import units as u
+from openline.mechanical.loads import Load
+from openline.mechanical.results import Response, Study
+from openline.records import Record
+from openline.structures.geometry import Point
+
+from ._validation import index, positive
+from .results import Check, Checks, Inputs, collect, responses
+
+__all__ = ["Contact", "Footing", "check"]
+
+
+class Contact(Record):
+    """Rectangular base aligned with structure axes, checked for full soil contact."""
+
+    across: u.Length
+    along: u.Length
+    pressure: u.Stress
+    """Permitted peak compressive pressure for this foundation and loading basis."""
+
+    def __post_init__(self) -> None:
+        positive(u.Length, self.across, self.along)
+        positive(u.Stress, self.pressure)
+
+
+class Footing(Record):
+    """Independent limits at one supported joint. The point is the base centroid."""
+
+    joint: str
+    point: Point | None = None
+    """Where to compare moments. Defaults to the joint itself."""
+    weight: u.Force | None = None
+    """Additional downward load through the base centroid in every case."""
+    compression: u.Force | None = None
+    uplift: u.Force | None = None
+    sliding: u.Force | None = None
+    overturning: u.Moment | None = None
+    torsion: u.Moment | None = None
+    contact: Contact | None = None
+
+    def __post_init__(self) -> None:
+        if not self.joint.strip():
+            raise ValueError("a footing needs a joint mark")
+        positive(u.Force, self.weight, self.compression, self.uplift, self.sliding)
+        positive(u.Moment, self.overturning, self.torsion)
+
+
+def _pressure(case: str, load: Load, contact: Contact, inputs: Inputs) -> Check:
+    b, length = contact.across.si, contact.along.si
+    axial = -load.up.si
+    spread = 6 * (abs(load.moment_across.si) / length + abs(load.moment_along.si) / b)
+    low = u.Stress((axial - spread) / (b * length))
+    full = low.si >= 0
+    return Check(
+        kind="foundation",
+        mark=load.joint,
+        case=case,
+        load=load,
+        rule="Bearing pressure",
+        clause="Elastic full contact",
+        resistance=contact.pressure,
+        demand=u.Stress((axial + spread) / (b * length)) if full else None,
+        reason=None if full else "Base loses contact. Solve for partial contact.",
+        inputs=(
+            *inputs,
+            ("Across", contact.across),
+            ("Along", contact.along),
+            ("Minimum pressure", low),
+        ),
+    )
+
+
+def check(source: Response | Study, *, basis: tuple[Footing, ...]) -> Checks:
+    """Reverse each reaction and transport it to the base before adding footing weight.
+
+    Every nonzero action needs a resistance. A contact check may provide the vertical
+    compression check. Project limits must already match the case factors and datum.
+    """
+    joints = {j.mark: j.point for j in source.structure.connections if j.restraint or j.springs}
+    footings = index(basis, lambda b: b.joint, joints)
+    checks: list[Check] = []
+    for response in responses(source):
+        for reaction in response.reactions:
+            mark = reaction.joint
+            case = response.case.name
+            footing = footings.get(mark, Footing(joint=mark))
+            point = footing.point or joints[mark]
+            weight = footing.weight or u.n(0)
+            base = response.foundation(mark, point=point)
+            load = replace(base, up=base.up - weight)
+            inputs: Inputs = (
+                ("Across datum", point.across),
+                ("Along datum", point.along),
+                ("Height datum", point.height),
+                ("Added weight", weight),
+            )
+            actions: tuple[tuple[str, u.Force | u.Moment, u.Force | u.Moment | None], ...] = (
+                ("Compression", -load.up, footing.compression),
+                ("Uplift", load.up, footing.uplift),
+                ("Sliding", u.n(math.hypot(load.across.si, load.along.si)), footing.sliding),
+                (
+                    "Overturning",
+                    u.n_m(math.hypot(load.moment_across.si, load.moment_along.si)),
+                    footing.overturning,
+                ),
+                ("Torsion", abs(load.moment_up), footing.torsion),
+            )
+            for name, demand, limit in actions:
+                if demand.si <= 0 or (name == "Compression" and footing.contact and limit is None):
+                    continue
+                checks.append(
+                    Check(
+                        kind="foundation",
+                        mark=mark,
+                        case=case,
+                        load=load,
+                        inputs=inputs,
+                        rule=name,
+                        demand=demand,
+                        resistance=limit,
+                        clause="Specified foundation limit",
+                        reason=None if limit is not None else f"Missing {name.lower()} resistance",
+                    )
+                )
+            if footing.contact is not None:
+                checks.append(_pressure(case, load, footing.contact, inputs))
+    return collect(source, checks)

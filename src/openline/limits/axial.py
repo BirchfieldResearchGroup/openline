@@ -1,92 +1,74 @@
-"""Compare axial demands with capacities specified for the installed parts."""
+"""Compare signed forces with capacities on the installed members and attachments."""
 
-import math
-from typing import Literal
+from __future__ import annotations
 
-from openline.mechanical.results import Response
-from openline.records import Record
+from openline import units as u
+from openline.mechanical.results import Response, Study
 from openline.structures.schedule import AxialCapacity
-from openline.units import Force
 
-__all__ = ["Check", "Checks", "check"]
+from .results import Check, Checks, collect, responses
 
-
-class Check(Record):
-    """One demand and its specified limit. Utilization is absent without a matching limit."""
-
-    member: str
-    joint: str | None
-    direction: Literal["tension", "compression"]
-    demand: Force
-    capacity: Force | None
-
-    @property
-    def utilization(self) -> float | None:
-        """Demand divided by capacity, both magnitudes."""
-        if self.capacity is None:
-            return None
-        if self.capacity.si == 0:
-            return math.inf if self.demand.si else 0.0
-        return self.demand / self.capacity
+__all__ = ["check"]
 
 
-class Checks(Record):
-    """Only specified axial limits. Other limit states remain outside this check."""
-
-    response: Response
-    members: tuple[Check, ...]
-    connections: tuple[Check, ...]
-
-    @property
-    def missing(self) -> tuple[Check, ...]:
-        """Demands for which no limit was supplied."""
-        return tuple(c for c in (*self.members, *self.connections) if c.capacity is None)
-
-    @property
-    def governing(self) -> Check | None:
-        """Highest known utilization. Inspect missing demands separately."""
-        known = (c for c in (*self.members, *self.connections) if c.capacity is not None)
-        return max(known, key=lambda c: c.utilization or 0.0, default=None)
-
-    def member(self, mark: str) -> tuple[Check, ...]:
-        """Checks of the member itself, one per loaded direction."""
-        if mark not in self.response.structure.pieces:
-            raise KeyError(mark)
-        return tuple(c for c in self.members if c.member == mark)
+def _limit(capacity: AxialCapacity | None, force: u.Force) -> u.Force | None:
+    if capacity is None:
+        return None
+    return capacity.tension if force.si >= 0 else capacity.compression
 
 
-def _check(mark: str, joint: str | None, force: Force, capacity: AxialCapacity | None) -> Check:
-    limit = (
-        None if capacity is None else (capacity.tension if force.si >= 0 else capacity.compression)
-    )
-    return Check(
-        member=mark,
-        joint=joint,
-        direction="tension" if force.si >= 0 else "compression",
-        demand=abs(force),
-        capacity=limit,
-    )
-
-
-def check(response: Response) -> Checks:
-    """Compare signed axial extremes and the force transferred by each incidence.
-
-    Supply limits on the same design basis as the case. A through attachment
-    carries the change of force across its station.
-    """
-    members: list[Check] = []
-    connections: list[Check] = []
-    tower = response.structure
-    for result in response.members:
-        values = [f.axial for s in result.segments for f in (s.first, s.last)]
-        low, high = min(values), max(values)
-        capacity = tower.pieces[result.mark].capacity
-        if low.si < 0:
-            members.append(_check(result.mark, None, low, capacity))
-        if high.si > 0:
-            members.append(_check(result.mark, None, high, capacity))
-    for j, r in zip(tower.connections, response.connections, strict=True):
-        for i, t in zip(j.members, r.transfers, strict=True):
-            if t.axial.si:
-                connections.append(_check(i.member, j.mark, t.axial, i.capacity))
-    return Checks(response=response, members=tuple(members), connections=tuple(connections))
+def check(source: Response | Study) -> Checks:
+    """Specified axial limits only. Through attachments carry the change across the cut."""
+    checks: list[Check] = []
+    attachments = {
+        (j.mark, i.member): i.capacity for j in source.structure.connections for i in j.members
+    }
+    for response in responses(source):
+        case = response.case.name
+        tower = response.structure
+        for result in response.members:
+            cuts = [
+                (s, x, f) for s in result.segments for x, f in ((s.start, s.first), (s.end, s.last))
+            ]
+            for direction, sign in (("Tension", 1), ("Compression", -1)):
+                s, x, f = max(cuts, key=lambda p: sign * p[2].axial.si)
+                if sign * f.axial.si <= 0:
+                    continue
+                limit = _limit(tower.pieces[result.mark].capacity, f.axial)
+                checks.append(
+                    Check(
+                        mark=result.mark,
+                        kind="member",
+                        case=case,
+                        rule=direction,
+                        clause="Specified axial limit",
+                        demand=abs(f.axial),
+                        resistance=limit,
+                        station=x,
+                        side="before" if x == s.end else "after",
+                        forces=f,
+                        reason="Missing member capacity" if limit is None else None,
+                    )
+                )
+        for joint in response.connections:
+            for t in joint.transfers:
+                if not t.axial.si:
+                    continue
+                limit = _limit(attachments[joint.mark, t.member], t.axial)
+                checks.append(
+                    Check(
+                        mark=joint.mark,
+                        kind="connection",
+                        case=case,
+                        rule="Tension" if t.axial.si > 0 else "Compression",
+                        clause="Specified axial limit",
+                        demand=abs(t.axial),
+                        resistance=limit,
+                        load=t.load,
+                        inputs=(("Member", t.member),),
+                        reason=f"Missing attachment capacity for {t.member}"
+                        if limit is None
+                        else None,
+                    )
+                )
+    return collect(source, checks)

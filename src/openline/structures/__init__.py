@@ -243,7 +243,7 @@ class Tower[D: Datum](Structure[D]):
         ):
             raise ValueError("mountings must match the tower's supports in order")
         if isinstance(self.inventory, Inventory):
-            self.inventory.check(set(self.pieces), self.supports)
+            self.inventory.check(self.pieces, self.supports)
 
     @cached_property
     def _pieces(self) -> dict[str, Piece]:
@@ -258,7 +258,7 @@ class Tower[D: Datum](Structure[D]):
     def _inventory(self) -> Inventory:
         if callable(self.inventory):
             inventory = self.inventory()
-            inventory.check(set(self.pieces), self.supports)
+            inventory.check(self.pieces, self.supports)
             return inventory
         return self.inventory or Inventory()
 

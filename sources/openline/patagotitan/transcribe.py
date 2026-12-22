@@ -18,6 +18,7 @@ import numpy as np
 from components import Components, build
 from joints import Joints, lattice
 from numpy.typing import NDArray
+from steelwork import attachments, profiles
 
 REPO = Path(__file__).resolve().parents[3]
 DATA = REPO / "src/openline/catalog/structures/_data/patagotitan"
@@ -160,7 +161,7 @@ def fittings(components):
     return records([[*key, marks] for key, marks in groups.items()])
 
 
-def details(components, connections):
+def details(components, connections, groups):
     return (
         '{"components":'
         + records(components)
@@ -168,6 +169,8 @@ def details(components, connections):
         + records(connections)
         + ',\n"fittings":'
         + fittings(components)
+        + ',\n"attachments":'
+        + records(attachments(components, groups, CONDITIONS["climbing"]))
         + ',\n"bolt":'
         + encode({key: CONDITIONS["bolt"][key] for key in ("head", "nut", "tail")})
         + "}"
@@ -187,7 +190,8 @@ def main():
     model = build(tower, lattice(tower, joints), parts)
     members = verify(model, table, json.loads(spec.read_text("utf8")))
     drawing, groups = geometry(model, members, parts)
-    hardware = details(parts.components, joints.records(parts))
+    profiles(groups)
+    hardware = details(parts.components, joints.records(parts), groups)
     tables = ",\n".join(f"{encode(name)}:{records(rows)}" for name, rows in groups.items())
     steel = encode(drawing)[:-1] + ',\n"groups":{\n' + tables + "\n}}"
     for filename, data in (("steel.json", steel), ("details.json", hardware)):

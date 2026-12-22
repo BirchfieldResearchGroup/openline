@@ -1,6 +1,7 @@
-r"""Sag and tension in a level span, accounting for conductor weight, stiffness, and expansion."""
+r"""Sag and tension in a span, accounting for conductor weight, stiffness, and expansion."""
 
 import math
+from dataclasses import dataclass
 from functools import lru_cache
 
 from openline.conductors import Conductor
@@ -16,13 +17,24 @@ __all__ = ["sag", "strung", "tension"]
 # The ratio wS/2H at which a catenary's tension at its supports, H cosh(wS/2H), is least: the
 # root of u tanh u = 1.
 _RATIO_AT_LEAST_SUPPORT_TENSION = 1.199678640257734
+_LEVEL = m(0)
 
 
-def tension(conductor: Conductor, strung: Strung, span: Length, temperature: Temperature) -> Force:
-    r"""Horizontal tension :math:`H` in a level span :math:`S` at ``temperature``.
+def tension(
+    conductor: Conductor,
+    strung: Strung,
+    span: Length,
+    temperature: Temperature,
+    *,
+    rise: Length = _LEVEL,
+) -> Force:
+    r"""Horizontal tension :math:`H` in a span :math:`S` at ``temperature``.
 
-    With weight per unit length :math:`w` and catenary constant :math:`c = H/w`, the conductor
-    has length :math:`L` and mean tension :math:`\bar N`:
+    Give the horizontal span and end height minus start height as ``rise``. The stringing
+    tension is horizontal at the specified inclination. For level supports, the
+    following expressions apply. With weight per unit length :math:`w` and catenary
+    constant :math:`c = H/w`, the conductor has length :math:`L` and mean tension
+    :math:`\bar N` as follows.
 
     .. math::  L &= 2c\sinh\frac{S}{2c} \\
                \bar N &= H\,\frac{S + c\sinh(S/c)}{2L}
@@ -38,9 +50,11 @@ def tension(conductor: Conductor, strung: Strung, span: Length, temperature: Tem
     stringing tension includes creep and permanent set, which are not modeled apart."""
     if not (0 < span.si < math.inf and 0 < strung.tension.si < math.inf):
         raise ValueError("span and stringing tension must be positive and finite")
+    if not isinstance(rise, Length) or not math.isfinite(rise.si):
+        raise ValueError("rise must be a finite length")
     if temperature == strung.temperature:
         return strung.tension
-    return n(_tension(conductor, span, strung, temperature))
+    return n(_tension(conductor, span, strung, temperature, rise))
 
 
 def sag(
@@ -50,19 +64,23 @@ def sag(
     temperature: Temperature,
     *,
     at: float = 0.5,
+    rise: Length = _LEVEL,
 ) -> Length:
-    r"""Vertical drop below the supports at fraction ``at``, :math:`u`, of a level span; midspan
-    by default:
+    r"""Vertical drop below the straight chord at horizontal fraction ``at``.
+
+    For a level span and fraction :math:`u`
 
     .. math::  y(u) = c\left[\cosh\frac{S}{2c} - \cosh\frac{(u - \tfrac12)S}{c}\right]
 
     with :math:`c = H/w` from :func:`tension` and :func:`weight`."""
     if not 0 <= at <= 1:
         raise ValueError("expected a span fraction between zero and one")
-    c = tension(conductor, strung, span, temperature).si / weight(conductor).si
-    # The product avoids subtracting nearly equal hyperbolic cosines near a support.
+    c = tension(conductor, strung, span, temperature, rise=rise).si / weight(conductor).si
+    # Use the nearer end so no large cosines are subtracted near a support.
     a = span.si / (2 * c)
-    return m(2 * c * math.sinh(a * at) * math.sinh(a * (1 - at)))
+    t, dz = (at, rise.si) if at <= 0.5 else (1 - at, -rise.si)
+    shift = math.asinh(dz / (2 * c * math.sinh(a)))
+    return m(t * dz + 2 * c * math.sinh(a * t) * math.sinh(a * (1 - t) - shift))
 
 
 def strung(
@@ -90,49 +108,73 @@ def strung(
     return Strung(n((low + high) / 2), limit.temperature)
 
 
+@dataclass(frozen=True, slots=True)
+class Plane:
+    """Chord projections normal to and against a uniform load, in SI units."""
+
+    span: float
+    rise: float
+    load: float
+
+    def geometry(self, h: float) -> tuple[float, float]:
+        """Arc length and mean tension for the given transverse tension."""
+        c = h / self.load
+        half = self.span / (2 * c)
+        level = 2 * c * math.sinh(half)
+        length = math.hypot(level, self.rise)
+        # The catenary arguments at the ends are shift +/- half, where
+        # sinh(shift) = rise / level. Integrate H cosh(x/c) over arc length.
+        double = 1 + 2 * (self.rise / level) ** 2
+        mean = h * (self.span + c * math.sinh(2 * half) * double) / (2 * length)
+        return length, mean
+
+    def pull(self, h: float, sign: int) -> float:
+        """Component against the load at the start (+1) or end (-1)."""
+        c = h / self.load
+        half = self.span / (2 * c)
+        level = 2 * c * math.sinh(half)
+        return (
+            sign * h * (self.rise / level) * math.cosh(half)
+            - self.load * math.hypot(level, self.rise) / 2
+        )
+
+
 @lru_cache(maxsize=4096)
 def _tension(
     conductor: Conductor,
     span: Length,
     strung: Strung,
     temperature: Temperature,
-    resultant: float | None = None,
+    rise: Length,
+    loaded: Plane | None = None,
 ) -> float:
-    """Solve tension in newtons by bisection with relative tolerance 1e-12."""
-    w, s = weight(conductor).si, span.si
+    """Use the same bare stringing geometry for every weather condition."""
+    if not (0 < span.si < math.inf and 0 < strung.tension.si < math.inf):
+        raise ValueError("span and stringing tension must be positive and finite")
+    bare = Plane(span.si, rise.si, weight(conductor).si)
+    current = loaded or bare
+    if current == bare and temperature == strung.temperature:
+        return strung.tension.si
     parts = [
         (k.si, strand.material.expansion.si)
         for k, strand in zip(stiffness(conductor), conductor.strands, strict=True)
     ]
-    held = strung.tension.si
     stretched = sum(k for k, _ in parts)
-    unstressed = _length(held, w, s) / (1 + _mean(held, w, s) / stretched)
-    if resultant is not None:
-        # The natural length belongs to the bare wire at stringing.
-        w = resultant
-    rise = temperature.to(celsius) - strung.temperature.to(celsius)
+    length, mean = bare.geometry(strung.tension.si)
+    unstressed = length / (1 + mean / stretched)
+    delta = temperature.to(celsius) - strung.temperature.to(celsius)
 
     def excess(h: float) -> float:
-        length = _length(h, w, s)
-        pulled = sum(k * max(length / (unstressed * (1 + a * rise)) - 1, 0) for k, a in parts)
-        return pulled - _mean(h, w, s)
+        length, mean = current.geometry(h)
+        pulled = sum(k * max(length / (unstressed * (1 + a * delta)) - 1, 0) for k, a in parts)
+        return pulled - mean
 
-    low, high = w * s / 50, w * s * 100
+    low, high = current.load * current.span / 50, current.load * current.span * 100
+    if excess(low) <= 0:
+        raise ValueError("span exceeds the tension solution range")
     while excess(high) > 0:
         high *= 2
     while (high - low) > 1e-12 * high:
         middle = (low + high) / 2
         low, high = (middle, high) if excess(middle) > 0 else (low, middle)
     return (low + high) / 2
-
-
-def _length(h: float, w: float, s: float) -> float:
-    """The catenary's length, in meters, at a horizontal tension ``h``."""
-    c = h / w
-    return 2 * c * math.sinh(s / (2 * c))
-
-
-def _mean(h: float, w: float, s: float) -> float:
-    """Tension averaged over the catenary's length, in newtons."""
-    c = h / w
-    return h * (s + c * math.sinh(s / c)) / (2 * _length(h, w, s))

@@ -62,9 +62,16 @@ def test_takeoff_does_not_treat_unknowns_as_zero(bill: mechanical.Takeoff) -> No
     steel = bill.select(material=Steel)
     assert len(steel.items) == 6145
     assert steel.mass.si == pytest.approx(steel.volume.si * 7850)
-    assert sum(
-        i.mass.si for i in steel.items if i.mark in t.pieces and i.mass is not None
-    ) == pytest.approx(30128.21784293783)
+    members = {i.mark: i for i in steel.items if i.mark in t.pieces}
+    assert members.keys() == t.pieces.keys()
+    for schedule in t.schedules:
+        for piece in schedule.pieces:
+            mass = members[piece.mark].mass
+            assert mass is not None
+            assert mass.si == pytest.approx(piece.mass(schedule.density).si, rel=1e-9)
+    assert sum(i.mass.si for i in members.values() if i.mass is not None) == pytest.approx(
+        sum(schedule.mass.si for schedule in t.schedules), rel=1e-10
+    )
     assert len(steel.select(group="Bolts").items) == 4600
     assert bill.select(material=Concrete).known_mass == u.kg(0)
     with pytest.raises(Missing):

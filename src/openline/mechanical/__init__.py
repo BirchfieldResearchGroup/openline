@@ -1,14 +1,16 @@
 """Conductor mechanics, span loading, quantities and structural analysis."""
 
-from ._analysis import analyze, buckling, envelope, modes, readiness
+from ._analysis import analyze, buckling, envelope, modes, readiness, study
 from ._catenary import sag, strung, tension
 from ._connectivity import Connectivity, connectivity
+from ._errors import Instability, Nonconvergence
 from ._properties import expansion, mass, masses, modulus, stiffness, strength, weight
-from ._structural.solve import Instability, Nonconvergence
 from ._takeoff import Takeoff, TakeoffItem, takeoff
 from .loads import (
     Combination,
     Distributed,
+    Equipment,
+    Exposure,
     Ice,
     Load,
     LoadCase,
@@ -25,6 +27,8 @@ __all__ = [
     "Combination",
     "Connectivity",
     "Distributed",
+    "Equipment",
+    "Exposure",
     "Ice",
     "Instability",
     "Load",
@@ -53,6 +57,7 @@ __all__ = [
     "stiffness",
     "strength",
     "strung",
+    "study",
     "takeoff",
     "tension",
     "weight",

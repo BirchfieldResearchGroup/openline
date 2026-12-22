@@ -136,9 +136,9 @@ def test_axial_bar_and_factored_actions() -> None:
     assert r.connection("A").transfers[0].axial.si == pytest.approx(1e5)
     alt = mech.analyze(t, mech.Combination(name="Push", cases=((-0.5, case),)))
     limits = mech.envelope((r, alt))
-    assert limits.member("P").minimum.si == pytest.approx(-50000)
-    assert limits.reaction("A").across.minimum_case == "Pull"
-    assert limits.reaction("A").across.maximum_case == "Push"
+    assert limits.member("P").axial.minimum.value.si == pytest.approx(-50000)
+    assert limits.reaction("A").across.minimum.case == "Pull"
+    assert limits.reaction("A").across.maximum.case == "Push"
     checks = axial.check(r)
     assert checks.governing is not None
     assert checks.governing.utilization == pytest.approx(100 / 75)
@@ -432,8 +432,9 @@ def test_readiness_reports_eccentric_joints_even_without_supports() -> None:
     a = replace(a, restraint=None)
     b = replace(b, members=(replace(b.members[0], rigid_offset=False),))
     report = mech.readiness(replace(t, inventory=Inventory(connections=(a, b))))
-    assert any("foundation" in issue for issue in report.issues)
-    assert any("B on P" in issue and "offset" in issue for issue in report.issues)
+    assert any("foundation" in issue.reason for issue in report.issues)
+    offset = next(issue for issue in report.issues if issue.offset is not None)
+    assert (offset.mark, offset.joint, offset.at, offset.offset) == ("P", "B", "end", u.mm(100))
 
 
 def test_euler_column_and_free_vibration_converge() -> None:
@@ -457,6 +458,10 @@ def test_euler_column_and_free_vibration_converge() -> None:
     assert second.displacement("J1").up.si == pytest.approx(-exact, rel=1e-5)
     stepped = mech.analyze(t, bent, order=2, divisions=6, steps=8)
     assert stepped.displacement("J1").up.si == pytest.approx(-exact, rel=1e-5)
+    assert len(stepped.iterations) == 8
+    assert all(n >= 1 for n in stepped.iterations)
+    assert stepped.force_error < u.n(1e-6)
+    assert stepped.moment_error < u.n_m(1e-6)
     with pytest.raises(ValueError, match="steps"):
         mech.analyze(t, case, steps=0)
     with pytest.raises(mech.Instability):
@@ -466,3 +471,89 @@ def test_euler_column_and_free_vibration_converge() -> None:
             order=2,
             divisions=6,
         )
+
+
+def test_weight_source_is_unique_for_the_active_combination() -> None:
+    g = mech.LoadCase(name="Steel", loads=(mech.SelfWeight(),))
+    h = mech.LoadCase(name="Equipment", loads=(mech.SelfWeight(), mech.Load(joint="B", up=u.n(-1))))
+    with pytest.raises(ValueError, match="self-weight"):
+        mech.Combination(name="Duplicate", cases=((1.0, g), (1.0, h)))
+    valid = mech.Combination(name="Factored", cases=((1.5, g), (0.0, h)))
+    t = beam()
+    assert mech.analyze(t, valid).reaction("A").up.si == pytest.approx(
+        1.5 * mech.analyze(t, g).reaction("A").up.si
+    )
+
+
+def test_joint_moment_needs_a_rotational_path() -> None:
+    case = mech.LoadCase(name="Torsion", loads=(mech.Load(joint="B", moment_across=u.n_m(1)),))
+    report = mech.readiness(bar(), case)
+    assert not report.ready
+    assert "B has an applied couple" in report.issues[0].reason
+    with pytest.raises(Missing, match="couple"):
+        mech.analyze(bar(), case)
+    assert mech.readiness(beam(), case).ready
+    assert mech.analyze(beam(), case).reaction("A").moment_across.si == pytest.approx(-1)
+
+
+def test_distributed_second_order_bending_needs_resolution() -> None:
+    t = beam(right=FIXED)
+    case = mech.LoadCase(name="Uniform", loads=(mech.Distributed(member="P", up=u.n_per_m(-12)),))
+    assert mech.readiness(t, case).ready
+    assert not mech.readiness(t, case, order=2).ready
+    with pytest.raises(Missing, match="divisions"):
+        mech.analyze(t, case, order=2)
+    assert mech.readiness(t, case, order=2, divisions=2).ready
+
+    def minimum(order: int, count: int) -> float:
+        result = mech.analyze(t, case, order=order, divisions=count)
+        return min(p.height.si for segment in result.curves for p in segment.points)
+
+    linear = minimum(1, 1)
+    assert linear == pytest.approx(-12 * 5**4 / (384 * EI))
+    fine = minimum(2, 16)
+    assert linear < fine < 0
+    assert minimum(2, 8) == pytest.approx(fine, rel=1e-6)
+
+
+def test_limits_keep_case_cut_and_simultaneous_components() -> None:
+    t = beam(left=PIN, right=GUIDE, start=Attachment.PINNED, end=Attachment.PINNED)
+    case = mech.LoadCase(name="Uniform", loads=(mech.Distributed(member="P", up=u.n_per_m(-12)),))
+    r = mech.analyze(t, case)
+    alt = mech.analyze(t, mech.Combination(name="Reverse", cases=((-0.5, case),)))
+    envelope = mech.envelope((r, alt))
+    bound = envelope.member("P").moment_z.minimum
+    assert bound.station is not None
+    assert bound.station.si == pytest.approx(2.5)
+    assert bound.value.si == pytest.approx(-37.5)
+    assert bound.case == "Uniform"
+    assert bound.forces == envelope.response(bound.case).member("P").at(bound.station)
+    assert envelope.member("P").moment_z.maximum.case == "Reverse"
+    assert envelope.reaction("A").up.maximum.value.si == pytest.approx(30)
+    assert envelope.displacement("A").rotation_along.maximum.value.si == pytest.approx(0)
+    assert envelope.reaction("B").moment_up.minimum.value.si == pytest.approx(0)
+    with pytest.raises(ValueError, match="analysis order"):
+        mech.envelope((r, mech.analyze(t, alt.case, order=2, divisions=4)))
+
+
+def test_limits_resolve_both_sides_of_a_point_action() -> None:
+    t = beam(left=PIN, right=GUIDE, start=Attachment.PINNED, end=Attachment.PINNED, through=1)
+    case = mech.LoadCase(
+        name="Point & line",
+        loads=(mech.Load(joint="J1", up=u.n(20)), mech.Distributed(member="P", up=u.n_per_m(-6))),
+    )
+    r = mech.analyze(t, case)
+    env = mech.envelope((r,))
+    shear = env.member("P").shear_y
+    assert shear.minimum.station == shear.maximum.station == u.m(2.5)
+    assert shear.minimum.side == "before"
+    assert shear.maximum.side == "after"
+    assert shear.maximum.value.si - shear.minimum.value.si == pytest.approx(20)
+    assert "Station jump" in drawing.member(r, "P").svg()
+    assert "Point &amp; line" in drawing.foundation(env, "A").svg()
+    assert "Geometry only" in drawing.gaps(t).svg()
+    load = mech.LoadCase(name="Compression", loads=(mech.Load(joint="B", across=u.n(-100)),))
+    b = mech.buckling(mech.analyze(t, load, divisions=6), count=1)
+    assert "Compression" in drawing.buckling(b).svg()
+    with pytest.raises(ValueError, match="mode"):
+        drawing.buckling(b, mode=0)

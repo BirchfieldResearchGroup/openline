@@ -1168,6 +1168,10 @@ drawing = [
 dxf = [
     { name = "ezdxf" },
 ]
+reports = [
+    { name = "matplotlib" },
+    { name = "resvg-py" },
+]
 step = [
     { name = "cadquery-ocp-novtk" },
 ]
@@ -1201,11 +1205,13 @@ docs = [
 requires-dist = [
     { name = "cadquery-ocp-novtk", marker = "extra == 'step'", specifier = ">=8" },
     { name = "ezdxf", marker = "extra == 'dxf'", specifier = ">=1.4" },
+    { name = "matplotlib", marker = "extra == 'reports'", specifier = ">=3.9" },
     { name = "numpy", specifier = ">=2" },
     { name = "resvg-py", marker = "extra == 'drawing'", specifier = ">=0.5" },
+    { name = "resvg-py", marker = "extra == 'reports'", specifier = ">=0.5" },
     { name = "scipy", specifier = ">=1.15" },
 ]
-provides-extras = ["drawing", "dxf", "step"]
+provides-extras = ["drawing", "reports", "dxf", "step"]
 
 [package.metadata.requires-dev]
 dev = [

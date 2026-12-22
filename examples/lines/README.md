@@ -9,3 +9,6 @@
 7. [frames.py](frames.py)
 8. [patagotitan.py](patagotitan.py)
 9. [lattice.py](lattice.py)
+10. [portal.py](portal.py)
+11. [benchmark.py](benchmark.py)
+12. [coupled.py](coupled.py)

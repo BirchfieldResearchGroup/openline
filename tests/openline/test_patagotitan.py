@@ -4,7 +4,9 @@ from collections import Counter
 from dataclasses import replace
 from math import pi, sin
 
+import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from openline import catalog, electrical, geometry, matching, mechanical
 from openline import units as u
@@ -23,7 +25,16 @@ from openline.records import Missing
 from openline.structures import Tower
 from openline.structures.connections import Incidence
 from openline.structures.geometry import Point
-from openline.structures.schedule import Bolt, Cylinder, Owner, Prism, Revolution, Schedule, Tube
+from openline.structures.schedule import (
+    Bolt,
+    Cylinder,
+    OnMember,
+    Owner,
+    Prism,
+    Revolution,
+    Schedule,
+    Tube,
+)
 from openline.structures.sections import EqualAngle
 from openline.structures.supports import Hold, VSeat
 
@@ -70,6 +81,85 @@ def test_the_angle_schedule_uses_unrounded_sections_and_cut_faces() -> None:
     assert (brace.working_length - brace.cut).to(u.mm) == pytest.approx(60)
     assert isinstance(brace.solid, Prism)
     assert len(brace.solid.first) == len(brace.solid.last) == 6
+
+
+def _xyz(p: Point) -> NDArray[np.float64]:
+    return np.array([p.across.si, p.along.si, p.height.si])
+
+
+def test_all_assembled_cuts_carry_the_scheduled_angle_and_centroid() -> None:
+    tower = PATAGOTITAN
+    installed = {i.mark: i for i in geometry.assemble(tower).items if i.mark in tower.pieces}
+    assert installed.keys() == tower.pieces.keys()
+    for mark, piece in tower.pieces.items():
+        item = installed[mark]
+        assert item.axis == geometry.Segment(piece.start, piece.end)
+        assert item.shape == piece.solid
+        assert isinstance(item.shape, Prism)
+        assert isinstance(piece.section, EqualAngle)
+        b, t = piece.section.leg.si, piece.section.thickness.si
+        start = _xyz(piece.start)
+        axis = (_xyz(piece.end) - start) / piece.working_length.si
+        # Project the drawn corners into the normal plane. Oblique cuts
+        # can change the axial position of a corner.
+        corners = np.array([_xyz(p) for p in item.shape.first]) - start
+        corners -= np.outer(corners @ axis, axis)
+        heel = corners[0]
+        legs = (corners[[1, -1]] - heel) / b
+        assert np.allclose(legs @ legs.T, np.eye(2), atol=1e-9, rtol=0), mark
+        outline = np.array([[0, 0], [b, 0], [b, t], [t, t], [t, b], [0, b]])
+        assert np.allclose(heel + outline @ legs, corners, atol=1e-10, rtol=0), mark
+        # Add the two rectangles and subtract the overlap at the heel.
+        c = (b * b + b * t - t * t) / (2 * (2 * b - t))
+        for station in (u.m(0), piece.working_length):
+            center = start + axis * station.si + heel + c * legs.sum(axis=0)
+            assert np.allclose(_xyz(piece.centroid(station)), center, atol=1e-9, rtol=0), mark
+
+
+def test_climbing_runs_follow_the_supported_leg_and_fork_stations() -> None:
+    tower = PATAGOTITAN
+    counts: Counter[str] = Counter()
+    for part in tower.components.values():
+        if part.name not in ("step bolt", "guard arm", "guard plate"):
+            assert part.attachment is None
+            continue
+        mount = part.attachment
+        assert isinstance(mount, OnMember)
+        member = tower.pieces[mount.member]
+        assert member.role == "chord"
+        counts[member.mark] += 1
+        start, end = _xyz(member.start), _xyz(member.end)
+        station = start + (end - start) * mount.station.si / member.working_length.si
+        shape = part.shapes[0]
+        if part.name == "step bolt":
+            assert isinstance(shape, Cylinder)
+            direction = (_xyz(shape.end) - _xyz(shape.start)) / 0.210
+            assert np.allclose(
+                station - _xyz(shape.start),
+                0.045 * direction + 0.055 * direction[[1, 0, 2]],
+                atol=1e-10,
+                rtol=0,
+            )
+        else:
+            assert isinstance(shape, Prism)
+            if part.name == "guard arm":
+                base = _xyz(shape.first[0])
+            else:
+                base = np.mean([_xyz(p) for p in shape.first], axis=0) + np.array([0, 0, 0.050])
+            assert station[2] == pytest.approx(4.4)
+            assert sorted(abs(station - base)) == pytest.approx([0, 0.002, 0.100], abs=1e-9)
+    assert counts == {
+        "LE001": 15,
+        "LE003": 4,
+        "LE005": 4,
+        "LE007": 15,
+        "LE002": 32,
+        "LE008": 32,
+        "FO003": 22,
+        "FO015": 22,
+        "FO004": 16,
+        "FO016": 16,
+    }
 
 
 def test_component_marks_and_shapes() -> None:
@@ -220,11 +310,16 @@ def test_joint_inventory_retains_documented_incidences_and_unique_bolt_groups() 
     assert [tower.components[p].name for p in splice.parts] == ["splice plate"] * 4
     for member in splice.members:
         assert splice.offset(pieces[member.member]).to(u.mm) == pytest.approx(2.059, abs=0.001)
+    assert splice.station(pieces["LE001"]) == pieces["LE001"].working_length
+    assert splice.station(pieces["LE002"]) == u.m(0)
+    assert splice.eccentricity(pieces["LE001"]).to(u.mm) == pytest.approx(84.764619)
+    assert splice.eccentricity(pieces["LE002"]).to(u.mm) == pytest.approx(81.7087, abs=0.001)
     crossings = [j for j in joints if j.name == "crossing"]
     assert len(crossings) == 36
     for joint in crossings:
         assert [i.at for i in joint.members] == ["through", "through"]
         assert all(joint.offset(pieces[i.member]).si < 1e-9 for i in joint.members)
+        assert all(joint.eccentricity(pieces[i.member]).si > 0 for i in joint.members)
         assert len(joint.bolts) == 1
         assert tower.components[joint.parts[0]].name == "ring filler"
 
@@ -393,6 +488,9 @@ def test_reject_inconsistent_drawings_and_hardware() -> None:
     with pytest.raises(ValueError, match="thickness"):
         replace(piece.section, thickness=piece.section.leg)
     assert isinstance(piece.solid, Prism)
+    with pytest.raises(Missing, match="matching installed section"):
+        # A catalog correction does not authorize reshaping a user-supplied cut.
+        replace(piece, section=EqualAngle(u.mm(200), u.mm(25))).centroid(u.m(0))
     with pytest.raises(ValueError, match="extrusion"):
         replace(piece.solid, last=piece.solid.last[::-1])
     with pytest.raises(ValueError, match="density"):

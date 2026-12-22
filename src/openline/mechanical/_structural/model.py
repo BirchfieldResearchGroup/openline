@@ -13,11 +13,13 @@ from openline import units as u
 from openline.materials import Material
 from openline.records import Missing
 from openline.structures import Tower
-from openline.structures._spatial import Array, unit, xyz
+from openline.structures._spatial import Array, xyz
 from openline.structures.connections import Attachment, Connection, Incidence, Release
+from openline.structures.foundations import Bearing
 from openline.structures.members import Behavior
-from openline.structures.schedule import Piece
+from openline.structures.schedule import OnMember, Piece
 
+from ..results import Issue
 from . import elements
 
 
@@ -72,45 +74,83 @@ class Model:
     free: Any
     springs: Array
     fixed: list[bool]
+    rotations: list[bool]
     divisions: int
+    bearings: list[tuple[int, Array, Bearing]]
+    translations: Array
 
 
-def issues(tower: Tower[Any]) -> list[str]:
-    """Report missing engineering data once per category with affected marks."""
+def inspect_model(tower: Tower[Any]) -> tuple[list[Issue], dict[str, list[Station]]]:
+    """Report every affected physical mark, even when assembly must be skipped."""
     from .._connectivity import connectivity
 
     if not tower.pieces:
-        return ["no scheduled members"]
+        return [Issue(reason="no scheduled members")], {}
     problems = []
+    ends: dict[str, list[Station]] = defaultdict(list)
     if len(tower.schedules) != len(tower.parts):
-        problems.append("some parts have no scheduled members")
+        problems.append(Issue(reason="some parts have no scheduled members"))
     graph = connectivity(tower)
-    if graph.unconnected:
-        problems.append("members without connections: " + ", ".join(graph.unconnected))
-    if graph.open_ends:
-        problems.append(
-            f"{len(graph.open_ends)} open ends, starting with "
-            f"{graph.open_ends[0].member} {graph.open_ends[0].at}"
-        )
-    if graph.unattached:
-        problems.append("joints without a path to members: " + ", ".join(graph.unattached))
+    problems.extend(
+        Issue(reason="an end connection", mark=i.member, at=i.at) for i in graph.open_ends
+    )
+    problems.extend(
+        Issue(reason="a path to scheduled members", joint=mark) for mark in graph.unattached
+    )
     if not any(j.restraint or j.springs for j in tower.connections):
-        problems.append("no foundation restraints or springs")
-    if count := sum(p.behavior is None for p in tower.pieces.values()):
-        problems.append(f"{count} members need structural behavior")
-    if count := sum(i.attachment is None for j in tower.connections for i in j.members):
-        problems.append(f"{count} attachments need joint behavior")
-    inconsistent = []
+        problems.append(Issue(reason="no foundation restraints or springs"))
+
+    inconsistent: set[str] = set()
     for p in tower.pieces.values():
+        if p.behavior is None:
+            problems.append(Issue(reason="member behavior", mark=p.mark))
         try:
             _ = p._placement
         except Missing:
-            inconsistent.append(p.mark)
-    if inconsistent:
-        problems.append(
-            f"{len(inconsistent)} installed profiles disagree with the section, "
-            f"starting with {inconsistent[0]}"
-        )
+            inconsistent.add(p.mark)
+            problems.append(Issue(reason="a section matching the installed profile", mark=p.mark))
+
+    for joint in tower.connections:
+        for i in joint.members:
+            piece = tower.pieces[i.member]
+            if i.attachment is None:
+                problems.append(
+                    Issue(reason="attachment behavior", mark=i.member, joint=joint.mark, at=i.at)
+                )
+            if i.member in inconsistent:
+                # Only the working line is known until the section is resolved.
+                offset = joint.offset(piece)
+                if not i.rigid_offset and offset.si > 1e-9:
+                    problems.append(
+                        Issue(
+                            reason="working point offset treatment",
+                            mark=i.member,
+                            joint=joint.mark,
+                            at=i.at,
+                            offset=offset,
+                        )
+                    )
+            else:
+                station = _station(piece, joint, i)
+                if isinstance(station, Issue):
+                    problems.append(station)
+                elif i.attachment is None:
+                    continue
+                elif (
+                    piece.behavior not in (None, Behavior.FLEXURAL)
+                    and i.attachment is not Attachment.PINNED
+                ):
+                    problems.append(
+                        Issue(
+                            reason="a pinned axial attachment",
+                            mark=i.member,
+                            joint=joint.mark,
+                            at=i.at,
+                        )
+                    )
+                else:
+                    ends[i.member].append(station)
+
     for schedule in tower.schedules:
         material = schedule.material
         try:
@@ -119,42 +159,28 @@ def issues(tower: Tower[Any]) -> list[str]:
             if any(p.behavior is Behavior.FLEXURAL for p in schedule.pieces):
                 _ = material.shear_modulus()
         except Missing as error:
-            problems.append(str(error))
-    if problems:
-        # Assembly will be skipped. Still report offsets on the parts of the
-        # frame with known attachments, using the same station as the solver.
-        offsets = 0
-        for joint in tower.connections:
-            for incidence in joint.members:
-                piece = tower.pieces[incidence.member]
-                if incidence.member in inconsistent or incidence.attachment is None:
-                    if not incidence.rigid_offset and joint.offset(piece).si > 1e-9:
-                        offsets += 1
-                    continue
-                try:
-                    _station(piece, joint, incidence)
-                except Missing as error:
-                    problems.append(str(error))
-        if offsets:
-            problems.append(f"working points needing explicit offsets: {offsets}")
-    return list(dict.fromkeys(problems))
+            problems.append(Issue(reason=str(error)))
+    return list(dict.fromkeys(problems)), ends
 
 
-def _station(piece: Piece, joint: Connection, i: Incidence) -> Station:
-    length = piece.working_length.si
-    x = unit(xyz(piece.end) - xyz(piece.start))
-    span = xyz(joint.point) - xyz(piece.start)
-    if i.at == "through":
-        distance = i.station.si if i.station is not None else float(x @ span)
-        if not 0 < distance < length:
-            raise ValueError(f"{joint.mark} must be inside {piece.mark}")
-    else:
-        distance = 0.0 if i.at == "start" else length
+def _station(piece: Piece, joint: Connection, i: Incidence) -> Station | Issue:
+    try:
+        distance = joint.station(piece).si
+    except ValueError:
+        return Issue(mark=piece.mark, joint=joint.mark, at=i.at, reason="an interior station")
     offset = xyz(piece.centroid(u.m(distance))) - xyz(joint.point)
     if np.linalg.norm(offset) < 1e-9:
         offset[:] = 0
     elif not i.rigid_offset or (i.at == "through" and i.station is None):
-        raise Missing(f"{joint.mark} on {piece.mark} needs an explicit rigid offset and station")
+        return Issue(
+            reason="an explicit rigid offset and station"
+            if i.at == "through"
+            else "an explicit rigid offset",
+            joint=joint.mark,
+            mark=piece.mark,
+            at=i.at,
+            offset=u.m(float(np.linalg.norm(offset))),
+        )
     return Station(joint, i, distance, offset)
 
 
@@ -164,14 +190,15 @@ def _arm(r: Array) -> Array:
     return np.array([[0, c, -b], [-c, 0, a], [b, -a, 0]])
 
 
-def compile_model(tower: Tower[Any], divisions: int = 1) -> Model:
+def compile_model(tower: Tower[Any], ends: dict[str, list[Station]], divisions: int) -> Model:
     """Use one station per incidence, shared by both segments of a through member."""
     if type(divisions) is not int or divisions < 1:
         raise ValueError("divisions must be a positive integer")
     joints = {j.mark: 6 * n for n, j in enumerate(tower.connections)}
-    ends: dict[str, list[Station]] = defaultdict(list)
+    rotations = [False, False, False, True, True, True] * len(joints)
     fixed: list[bool] = []
     springs: list[float] = []
+    bearings = []
     directions: dict[str, list[Array]] = defaultdict(list)
     for joint in tower.connections:
         if not joint.members:
@@ -182,20 +209,23 @@ def compile_model(tower: Tower[Any], divisions: int = 1) -> Model:
         )
         springs.extend(spring)
         directions[joint.mark].extend(np.eye(3)[i] for i in range(3) if spring[3 + i])
-        for incidence in joint.members:
-            piece = tower.pieces[incidence.member]
-            if (
-                piece.behavior is not Behavior.FLEXURAL
-                and incidence.attachment is not Attachment.PINNED
-            ):
-                raise ValueError(f"axial member {piece.mark} requires pinned attachments")
-            ends[piece.mark].append(_station(piece, joint, incidence))
+        if joint.springs:
+            for bearing in joint.springs.bearings:
+                arm = xyz(bearing.point) - xyz(joint.point)
+                moment = np.cross(arm, bearing.axis)
+                directions[joint.mark].append(moment)
+                bearings.append((joints[joint.mark], np.r_[bearing.axis, moment], bearing))
     # Each released rotation is a relative member rotation. Its spring stores
     # energy directly in that coordinate. Free rotations never receive a penalty.
     members: list[Element] = []
     rows: list[int] = []
     cols: list[int] = []
     values: list[float] = []
+    translations = {index: np.eye(3) for index in joints.values()}
+    pickups: dict[str, set[float]] = defaultdict(set)
+    for component in tower.components.values():
+        if isinstance(attachment := component.attachment, OnMember):
+            pickups[attachment.member].add(attachment.station.si)
     for schedule in tower.schedules:
         material = schedule.material
         for p in schedule.pieces:
@@ -225,6 +255,7 @@ def compile_model(tower: Tower[Any], divisions: int = 1) -> Model:
                             extra.append((3 + axis, len(springs)))
                             springs.append(0.0 if k is True else k.si)
                             fixed.append(False)
+                            rotations.append(True)
                 entries = [
                     (int(a), j0 + int(b), float(block[a, b]))
                     for a, b in zip(*np.nonzero(block), strict=True)
@@ -237,15 +268,25 @@ def compile_model(tower: Tower[Any], divisions: int = 1) -> Model:
                         f"duplicate station on {p.mark} at {s.joint.mark} and {t.joint.mark}"
                     )
                 count = divisions if flex else 1
-                stiffness, g = elements.matrices(p, material, length / count, flex)
+                # A flexural member is continuous through each equipment load.
+                # A bar transfers loads to the adjoining panel points instead.
+                cuts = [s.distance + length * i / count for i in range(1, count)]
+                if flex:
+                    for x in sorted(pickups[p.mark]):
+                        if s.distance + 1e-9 < x < t.distance - 1e-9 and all(
+                            abs(y - x) > 1e-9 for y in cuts
+                        ):
+                            cuts.append(x)
                 left: Station | Interior = s
                 left_map = maps[n]
-                for i in range(1, count + 1):
+                for x in [*sorted(cuts), t.distance]:
+                    stiffness, g = elements.matrices(p, material, x - left.distance, flex)
                     right: Station | Interior
-                    if i == count:
+                    if x == t.distance:
                         right, right_map = t, maps[n + 1]
                     else:
-                        right = Interior(s.distance + length * i / count)
+                        right = Interior(x)
+                        translations[len(springs)] = axes
                         right_map = []
                         for axis in range(6):
                             if spin and axis == 3:
@@ -253,6 +294,7 @@ def compile_model(tower: Tower[Any], divisions: int = 1) -> Model:
                             right_map.append((axis, len(springs), 1.0))
                             springs.append(0.0)
                             fixed.append(False)
+                            rotations.append(axis >= 3)
                     for side, entries in enumerate((left_map, right_map)):
                         for row, col, value in entries:
                             rows.append(len(members) * 12 + side * 6 + row)
@@ -300,4 +342,43 @@ def compile_model(tower: Tower[Any], divisions: int = 1) -> Model:
         values.append(1.0)
         nfree += 1
     free = sparse.csr_matrix((values, (rows, cols)), shape=(len(springs), nfree))
-    return Model(tower, joints, members, transform, free, np.array(springs), fixed, divisions)
+    influence = np.zeros((len(springs), 3))
+    for index, block in translations.items():
+        influence[index : index + 3] = block
+    return Model(
+        tower,
+        joints,
+        members,
+        transform,
+        free,
+        np.array(springs),
+        fixed,
+        rotations,
+        divisions,
+        bearings,
+        influence,
+    )
+
+
+def locate[T](model: Model, points: dict[str, dict[float, T]]) -> list[tuple[int, float, T]]:
+    """Element index, fractional position and attached quantity. Each station occurs once."""
+    by_member: dict[str, list[int]] = defaultdict(list)
+    for i, e in enumerate(model.members):
+        by_member[e.piece.mark].append(i)
+    answer = []
+    for mark, loads in points.items():
+        indices = by_member[mark]
+        ends = [model.members[i].end.distance for i in indices]
+        for x, total in loads.items():
+            i = indices[min(int(np.searchsorted(ends, x)), len(ends) - 1)]
+            e = model.members[i]
+            if abs(x - e.end.distance) <= 1e-9:
+                t = 1.0
+            elif abs(x - e.start.distance) <= 1e-9:
+                t = 0.0
+            elif not e.flexural and e.start.distance < x < e.end.distance:
+                t = (x - e.start.distance) / e.length
+            else:
+                raise ValueError(f"missing attachment station on {mark}")
+            answer.append((i, t, total))
+    return answer

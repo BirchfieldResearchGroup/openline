@@ -22,6 +22,7 @@ from openline.structures.schedule import (
     Bolt,
     Component,
     Cylinder,
+    OnMember,
     Owner,
     Piece,
     Prism,
@@ -168,7 +169,13 @@ class InventoryFile:
     def __call__(self) -> Inventory:
         data = json.loads((_DATA / self.name / "details.json").read_text(encoding="utf8"))
         fittings = _fittings(data["fittings"])
-        if unknown := fittings.keys() - {row[0] for row in data["components"]}:
+        components = {row[0] for row in data["components"]}
+        attachments = {}
+        for mark, member, station in data["attachments"]:
+            if mark not in components or mark in attachments:
+                raise ValueError(f"invalid attachment for {mark}")
+            attachments[mark] = OnMember(member, m(station))
+        if unknown := fittings.keys() - components:
             raise ValueError(f"unknown fitting marks {sorted(unknown)}")
         ends = _bolt_ends(data["components"], data["bolt"])
         materials = {c.__name__: c for c in (Aluminum, Concrete, Copper, Steel)}
@@ -183,6 +190,7 @@ class InventoryFile:
                     phase=phase,
                     material=materials[material] if material else None,
                     fitting=fittings.get(mark),
+                    attachment=attachments.get(mark),
                     shapes=(*_solids(shapes), *ends.get(mark, ())),
                 )
                 for mark, group, name, owner, support, phase, material, shapes in data["components"]

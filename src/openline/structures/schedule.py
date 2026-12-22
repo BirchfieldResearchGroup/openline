@@ -35,11 +35,13 @@ type _Section = EqualAngle | UnequalAngle | Polygon | Rectangle | Circle
 type _Role = Literal["chord", "brace", "strut"]
 
 __all__ = [
+    "AtJoint",
     "AxialCapacity",
     "Bolt",
     "Component",
     "Cylinder",
     "Meridian",
+    "OnMember",
     "Owner",
     "Piece",
     "Prism",
@@ -431,6 +433,29 @@ class Owner(Enum):
     """A spacer for a bundle of subconductors."""
 
 
+class AtJoint(Record, kw_only=False):
+    """Transfer a component's weight at a joint datum."""
+
+    joint: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.joint, str) or not self.joint.strip():
+            raise ValueError("specify the supporting joint")
+
+
+class OnMember(Record, kw_only=False):
+    """Transfer weight to the member centroid at a station from its working start."""
+
+    member: str
+    station: Length
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.member, str) or not self.member.strip():
+            raise ValueError("specify the supporting member")
+        if not isinstance(self.station, Length) or not 0 <= self.station.si < math.inf:
+            raise ValueError("specify a nonnegative station on the member")
+
+
 class Component(Record):
     """A part with one mark and one or more solids."""
 
@@ -452,6 +477,8 @@ class Component(Record):
     """Material where specified, including its grade where known."""
     mass: Mass | None = None
     """Published mass of the whole marked item, including all its solids."""
+    attachment: OnMember | AtJoint | None = None
+    """Where the structure carries this item's weight, independent of wire support."""
     fitting: "hardware.Fitting | None" = None
     """Engineering definition for a fitting of known purpose and size."""
 
@@ -468,6 +495,8 @@ class Component(Record):
             not isinstance(self.mass, Mass) or not 0 < self.mass.si < math.inf
         ):
             raise ValueError("component mass must be positive and finite")
+        if self.attachment is not None and not isinstance(self.attachment, OnMember | AtJoint):
+            raise ValueError("specify a member station or joint for the component")
         if self.fitting is not None and not isinstance(
             self.fitting, hardware.WireFitting | hardware.Ring
         ):

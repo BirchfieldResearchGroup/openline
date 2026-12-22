@@ -71,12 +71,23 @@ def connectivity(tower: Tower[Any], case: LoadCase | Combination | None = None) 
         for joint in joints.values():
             fixed = joint.restraint.directions if joint.restraint else ()
             springs = joint.springs.directions if joint.springs else ()
+            if joint.springs:
+                for bearing in joint.springs.bearings:
+                    restrained[group[joint.mark]].update(k for k, v in enumerate(bearing.axis) if v)
             for directions in (fixed, springs):
                 restrained[group[joint.mark]].update(
                     i for i, value in enumerate(directions[:3]) if value
                 )
         applied = resolve(tower, case)
-        for loads in (applied.joint, applied.line):
+        spans = applied.spans.evaluate({}, tangent=False)[0] if applied.spans is not None else {}
+        for member, points in applied.concentrated.items():
+            if any(
+                value and k not in restrained[group[member]]
+                for v in points.values()
+                for k, value in enumerate(v)
+            ):
+                unrestrained[member] = None
+        for loads in (applied.joint, applied.line, spans):
             for mark, values in loads.items():
                 if any(
                     force and i not in restrained[group[mark]] for i, force in enumerate(values[:3])

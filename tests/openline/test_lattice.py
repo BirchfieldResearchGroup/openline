@@ -62,7 +62,7 @@ def test_pinned_and_rigid_suspension_towers(layout: Suspension) -> None:
     assert 0 < buckling.factors[0] < 1
     assert "<svg" in drawing.mode(buckling.modes[0]).svg()
     with pytest.raises(mechanical.Instability):
-        mechanical.analyze(tower, dead, order=2)
+        mechanical.analyze(tower, dead, order=2, divisions=2)
     circuit = Circuit.uniform(
         TERN,
         tower.phases,
@@ -95,27 +95,45 @@ def test_pinned_and_rigid_suspension_towers(layout: Suspension) -> None:
     assert loaded.along > start.pulls[0].along
     assert loaded.across.si > 0
     single = mechanical.LoadCase(name="One span", loads=(start,))
-    with pytest.raises(Missing, match="string geometry"):
-        mechanical.analyze(tower, single)
+    pulled = mechanical.analyze(tower, single)
+    phase = pulled.support(tower.phases[0])
+    assert phase.swing.si > 0
+    assert phase.position.along.si > 0
+    assert 0 < phase.pulls[0].along.si < start.pulls[0].along.si
+    assert sum(j.along.si for j in pulled.reactions) == pytest.approx(
+        -sum(s.pulls[0].along.si for s in pulled.supports), rel=1e-8
+    )
     balanced = mechanical.LoadCase(name="Adjacent", loads=(start, replace(start, end="end")))
     result = mechanical.analyze(tower, balanced)
-    assert sum(j.up.si for j in result.reactions) == pytest.approx(6 * 16818.198853891852)
-    assert abs(sum(j.along.si for j in result.reactions)) < 1e-6
+    assert len(result.supports) == len(tower.phases)
+    assert all(len(s.tensions) == len(s.pins) == len(s.pulls) == 2 for s in result.supports)
+    assert all(t.si > 0 for s in result.supports for t in s.tensions)
+    assert sum(j.up.si for j in result.reactions) == pytest.approx(
+        -sum(p.up.si for s in result.supports for p in s.pulls), rel=1e-8
+    )
+    # Unequal deflections change the two end pulls even on a straight route.
+    assert sum(j.along.si for j in result.reactions) == pytest.approx(
+        -sum(p.along.si for s in result.supports for p in s.pulls), abs=1e-6
+    )
 
 
 def test_catalog_readiness_distinguishes_geometry_and_engineering() -> None:
     case = mechanical.LoadCase(name="Gravity", loads=(mechanical.SelfWeight(),))
     report = mechanical.readiness(PATAGOTITAN, case)
     assert not report.ready
-    for message in (
-        "76 open ends",
-        "J0123",
-        "68 installed profiles",
-        "foundation",
-        "mass",
-        "modulus",
-    ):
-        assert any(message in issue for issue in report.issues)
+    assert {i.joint for i in report.issues if i.reason == "a path to scheduled members"} == {
+        f"J{n:04}" for n in range(123, 129)
+    }
+    assert sum(i.reason == "an end connection" for i in report.issues) == 76
+    assert sum(i.reason == "a section matching the installed profile" for i in report.issues) == 0
+    assert sum(i.reason == "attachment behavior" for i in report.issues) == 1736
+    assert sum(i.reason == "member behavior" for i in report.issues) == 580
+    assert sum(i.offset is not None for i in report.issues) == 1736
+    assert {i.mark for i in report.issues if i.reason == "a mass"} == set(
+        mechanical.takeoff(PATAGOTITAN).unresolved
+    )
+    assert "foundation" in str(report)
+    assert "modulus" in str(report)
     with pytest.raises(Missing):
         mechanical.analyze(PATAGOTITAN, case)
 

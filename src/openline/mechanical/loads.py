@@ -4,13 +4,15 @@ import math
 from typing import Literal
 
 from openline import units as u
-from openline.lines import Line
+from openline.lines import Line, Phase
 from openline.records import Record
 from openline.structures.supports import Support
 
 __all__ = [
     "Combination",
     "Distributed",
+    "Equipment",
+    "Exposure",
     "Ice",
     "Load",
     "LoadCase",
@@ -113,6 +115,52 @@ class SelfWeight(Record):
     """Gravity on each marked member and component once, using the takeoff."""
 
 
+class Exposure(Record, kw_only=False):
+    """Scale a tower load on selected marks or a band of elevations.
+
+    Scale wind pressure, member ice thickness or component ice volume.
+    Use the member midpoint or component attachment height above the datum.
+    Include the lower bound and exclude the upper bound. Overlapping factors
+    multiply. Leave the marks empty to include all of them.
+    """
+
+    factor: float
+    above: u.Length | None = None
+    below: u.Length | None = None
+    marks: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for z in (self.above, self.below):
+            if z is not None:
+                _check(u.Length, z)
+        if self.above is not None and self.below is not None and self.above >= self.below:
+            raise ValueError("exposure elevations must increase")
+        if not 0 <= self.factor < math.inf:
+            raise ValueError("exposure needs a finite nonnegative factor")
+        if len(set(self.marks)) != len(self.marks) or any(not m.strip() for m in self.marks):
+            raise ValueError("exposure marks must be distinct and nonempty")
+
+    def _applies(self, mark: str, z: float) -> bool:
+        return (
+            (not self.marks or mark in self.marks)
+            and (self.above is None or z >= self.above.si)
+            and (self.below is None or z < self.below.si)
+        )
+
+
+def _exposure(
+    exposure: tuple[Exposure, ...],
+    items: tuple[tuple[str, u.Area | u.Volume], ...],
+    kind: type[u.Area] | type[u.Volume],
+) -> None:
+    if not all(isinstance(e, Exposure) for e in exposure):
+        raise TypeError("expected tower exposure factors")
+    if len(dict(items)) != len(items) or any(
+        not mark.strip() or not isinstance(v, kind) or not 0 <= v.si < math.inf for mark, v in items
+    ):
+        raise ValueError(f"expected one nonnegative {kind.__name__} per component mark")
+
+
 class Wind(Record):
     """Uniform cross-flow drag on exposed members or on a span's wires.
 
@@ -125,8 +173,12 @@ class Wind(Record):
     direction: u.Angle
     density: u.Density
     drag: float
+    exposure: tuple[Exposure, ...] = ()
+    areas: tuple[tuple[str, u.Area], ...] = ()
+    """Projected area per additional tower component, including any ice."""
 
     def __post_init__(self) -> None:
+        _exposure(self.exposure, self.areas, u.Area)
         if not (
             isinstance(self.speed, u.Speed)
             and 0 <= self.speed.si < math.inf
@@ -145,12 +197,20 @@ class Wind(Record):
 
 
 class Ice(Record):
-    """Uniform radial ice on each wire."""
+    """Radial ice on span wires or, as a standalone load, on the tower.
+
+    Coating increases the diameter seen by wind. A tower's ice coating
+    applies to all active wind cases in the same combination.
+    """
 
     thickness: u.Length
     density: u.Density
+    exposure: tuple[Exposure, ...] = ()
+    volumes: tuple[tuple[str, u.Volume], ...] = ()
+    """Ice volume per additional tower component, before exposure factors."""
 
     def __post_init__(self) -> None:
+        _exposure(self.exposure, self.volumes, u.Volume)
         if not (
             isinstance(self.thickness, u.Length)
             and 0 < self.thickness.si < math.inf
@@ -158,6 +218,24 @@ class Ice(Record):
             and 0 < self.density.si < math.inf
         ):
             raise ValueError("ice needs positive radial thickness and density")
+
+
+class Equipment(Record, kw_only=False):
+    """An additional force at a support's bundle center in structure axes.
+
+    Use once per assembly for equipment outside the existing weight inventory.
+    A negative vertical force loads the strings and yoke downwards.
+    """
+
+    support: Support
+    across: u.Force = u.n(0)
+    along: u.Force = u.n(0)
+    up: u.Force = u.n(0)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.support, Support):
+            raise TypeError("equipment needs a support")
+        _check(u.Force, self.across, self.along, self.up)
 
 
 class WirePull(Record):
@@ -170,9 +248,11 @@ class WirePull(Record):
 
 
 class SpanLoad(Record, kw_only=False):
-    """Conductor and shield pulls from one end of a level span.
+    """Pulls from one end of a span, in the supporting structure's axes.
 
-    Positive along points from start to end. Equipment weight is separate.
+    The line supplies the horizontal span. Bearing points from start to end,
+    measured from along toward across. Rise is end height minus start height.
+    Both describe the same span at either end. Equipment weight is separate.
     """
 
     line: Line
@@ -180,27 +260,76 @@ class SpanLoad(Record, kw_only=False):
     temperature: u.Temperature
     wind: Wind | None = None
     ice: Ice | None = None
+    bearing: u.Angle = u.Angle(0)
+    rise: u.Length = u.m(0)
+    terminations: tuple[Support, ...] = ()
+    """Choose one support per phase that has multiple terminations."""
+    released: tuple[Support, ...] = ()
+    """Supports whose complete bundle or shield pull has been removed at this end."""
 
     def __post_init__(self) -> None:
+        _check(u.Angle, self.bearing)
+        _check(u.Length, self.rise)
+        if not isinstance(self.line, Line):
+            raise TypeError("a span load needs a line")
+        if not isinstance(self.line.span, u.Length) or not 0 < self.line.span.si < math.inf:
+            raise ValueError("span must be positive and finite")
+        phases = [p for c in self.line.circuits for p in c.phases]
+        if len(self.terminations) != sum(len(p.supports) > 1 for p in phases) or len(
+            set(self.terminations)
+        ) != len(self.terminations):
+            raise ValueError("select one termination per multi-support phase")
+        selected = [self.termination(p) for p in phases]
+        selected.extend(w.support for w in self.line.shields)
+        if len(set(selected)) != len(selected):
+            raise ValueError("each phase or shield needs a distinct termination")
+        if len(set(self.released)) != len(self.released) or not set(selected).issuperset(
+            self.released
+        ):
+            raise ValueError("release only distinct wire supports selected at this end")
         if self.wind is not None and not isinstance(self.wind, Wind):
             raise TypeError("expected wind conditions")
         if self.ice is not None and not isinstance(self.ice, Ice):
             raise TypeError("expected radial ice")
+        if (self.wind and (self.wind.areas or self.wind.exposure)) or (
+            self.ice and (self.ice.volumes or self.ice.exposure)
+        ):
+            raise ValueError("tower exposure and component loads do not apply to span wires")
         if self.end not in ("start", "end") or not (
             isinstance(self.temperature, u.Temperature) and 0 <= self.temperature.si < math.inf
         ):
             raise ValueError("specify span end and finite absolute temperature")
 
+    def termination(self, phase: Phase) -> Support:
+        """The wire support selected for this phase at the specified end."""
+        if not any(phase in circuit.phases for circuit in self.line.circuits):
+            raise ValueError("phase does not belong to this span")
+        if len(phase.supports) == 1:
+            return phase.supports[0]
+        selected = [s for s in phase.supports if s in self.terminations]
+        if len(selected) != 1:
+            raise ValueError("select one termination per multi-support phase")
+        return selected[0]
+
     @property
     def pulls(self) -> tuple[WirePull, ...]:
         """Bundle and shield resultants before transfer through the hardware."""
-        from ._loading import pulls
+        from ._span import pulls
 
         return pulls(self)
 
 
 type Action = (
-    Load | Movement | Distributed | TemperatureChange | SelfWeight | SpanLoad | Wind | Pretension
+    Load
+    | Movement
+    | Distributed
+    | TemperatureChange
+    | SelfWeight
+    | SpanLoad
+    | Wind
+    | Ice
+    | Pretension
+    | Equipment
 )
 
 
@@ -213,23 +342,12 @@ class LoadCase(Record):
     def __post_init__(self) -> None:
         if not self.name.strip() or not self.loads:
             raise ValueError("a load case needs a name and applied forces")
-        if not all(
-            isinstance(
-                x,
-                Load
-                | Movement
-                | Distributed
-                | TemperatureChange
-                | SelfWeight
-                | SpanLoad
-                | Wind
-                | Pretension,
-            )
-            for x in self.loads
-        ):
+        if not all(isinstance(x, Action.__value__) for x in self.loads):
             raise TypeError("unknown structural action")
         if sum(isinstance(x, SelfWeight) for x in self.loads) > 1:
             raise ValueError("count self-weight once per load case")
+        if sum(isinstance(x, Ice) for x in self.loads) > 1:
+            raise ValueError("use one tower ice coating per load case")
 
 
 class Combination(Record):
@@ -245,3 +363,15 @@ class Combination(Record):
             or any(not math.isfinite(f) or not isinstance(case, LoadCase) for f, case in self.cases)
         ):
             raise ValueError("give a name and finite factors on load cases")
+        if (
+            sum(
+                isinstance(action, SelfWeight)
+                for factor, case in self.cases
+                if factor
+                for action in case.loads
+            )
+            > 1
+        ):
+            raise ValueError("factor one self-weight source per combination")
+        if sum(isinstance(a, Ice) for f, c in self.cases if f for a in c.loads) > 1:
+            raise ValueError("use one tower ice coating per combination")

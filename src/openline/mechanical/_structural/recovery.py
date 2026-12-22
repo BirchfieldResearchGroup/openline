@@ -8,17 +8,20 @@ from openline import units as u
 from openline.structures._spatial import Array, xyz
 from openline.structures.geometry import Point
 
-from ..loads import Combination, Load, LoadCase, Movement
+from .._loading import Loading
+from ..loads import Combination, Distributed, Load, LoadCase, Movement
 from ..results import (
     ConnectionResult,
     Curve,
     Forces,
     MemberResult,
     Mode,
+    PointForce,
     Response,
     Segment,
     Transfer,
 )
+from . import ground
 from .model import Element, Interior, Model
 from .solve import Solution
 
@@ -98,7 +101,13 @@ def _slopes(d: Array, h: float) -> tuple[tuple[float, float, float], ...]:
 def _members(model: Model, solution: Solution, order: int) -> tuple[MemberResult, ...]:
     groups: dict[str, list[Segment]] = defaultdict(list)
     motions = (model.transform @ solution.displacement).reshape(-1, 12)
-    for e, d, f, q in zip(model.members, motions, solution.actions, solution.line, strict=True):
+    for e, d, f, q, n in zip(
+        model.members, motions, solution.actions, solution.line, solution.normal, strict=True
+    ):
+        if not e.flexural:
+            # The bar's section moves with its chord. Project only for global transfers.
+            f = np.zeros(12)
+            f[0], f[6] = -n, n
         groups[e.piece.mark].append(
             Segment(
                 member=e.piece.mark,
@@ -135,9 +144,11 @@ def mode(model: Model, d: Array, frequency: u.Frequency | None = None) -> Mode:
     )
 
 
-def recover(model: Model, case: LoadCase | Combination, order: int, solution: Solution) -> Response:
+def recover(
+    model: Model, case: LoadCase | Combination, order: int, solution: Solution, loading: Loading
+) -> Response:
     totals: dict[tuple[str, str], Array] = defaultdict(lambda: np.zeros(7))
-    for e, actions in zip(model.members, solution.actions, strict=True):
+    for e, actions, n in zip(model.members, solution.actions, solution.normal, strict=True):
         for station, f in zip((e.start, e.end), actions.reshape(2, 6), strict=True):
             if isinstance(station, Interior):
                 continue
@@ -146,7 +157,7 @@ def recover(model: Model, case: LoadCase | Combination, order: int, solution: So
             force = e.axes.T @ f[:3]
             total[:3] += force
             total[3:6] += e.axes.T @ f[3:] + np.cross(station.offset, force)
-            total[6] += f[0]
+            total[6] += f[0] if e.flexural else (-n if station is e.start else n)
     connections = []
     reactions = []
     for joint in model.tower.connections:
@@ -174,5 +185,23 @@ def recover(model: Model, case: LoadCase | Combination, order: int, solution: So
         reactions=tuple(reactions),
         members=_members(model, solution, order),
         connections=tuple(connections),
-        residual=solution.residual,
+        history=solution.history,
+        bearings=ground.results(model, solution.displacement),
+        supports=solution.supports,
+        loads=tuple(
+            _load(mark, solution.joint[j : j + 6])
+            for mark, j in model.joints.items()
+            if np.any(solution.joint[j : j + 6])
+        ),
+        distributed=tuple(
+            Distributed(member=mark, across=u.n_per_m(x), along=u.n_per_m(y), up=u.n_per_m(z))
+            for mark, (x, y, z) in loading.line.items()
+            if x or y or z
+        ),
+        concentrated=tuple(
+            PointForce(member=mark, station=u.m(x), across=u.n(f[0]), along=u.n(f[1]), up=u.n(f[2]))
+            for mark, points in loading.concentrated.items()
+            for x, f in points.items()
+            if np.any(f)
+        ),
     )
