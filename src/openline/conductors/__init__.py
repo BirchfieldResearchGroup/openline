@@ -1,10 +1,10 @@
-"""Bare overhead conductors, grouped by construction and standard: each its names and its wires,
-nothing openline calculates.
+"""Bare overhead conductors by construction and standard, and measured wire specifications.
 
 Families specify wire materials and shapes, for example
 ``ACSR[Round[Aluminum1350H19], Round[CoatedSteel]]``. Standards such as ``astm.B232`` define
 designations and stranding rules. Printing a conductor produces its data sheet."""
 
+import math
 from collections.abc import Mapping
 from dataclasses import fields
 from functools import cached_property
@@ -23,7 +23,17 @@ from openline.materials import (
     ZincCoatedSteel,
 )
 from openline.records import Design, Record
-from openline.units import Area, Force, Length, Stress, m2
+from openline.units import (
+    Area,
+    Force,
+    ForcePerLength,
+    Frequency,
+    Impedance,
+    Length,
+    Stress,
+    Temperature,
+    m2,
+)
 
 __all__ = [
     "AAAC",
@@ -40,12 +50,69 @@ __all__ = [
     "IEC",
     "Conductor",
     "Homogeneous",
+    "ImpedancePoint",
     "Reinforced",
     "SteelCored",
     "SteelStrand",
     "Stranding",
     "Surface",
+    "WireSpec",
 ]
+
+
+class ImpedancePoint(Record):
+    """Measured internal impedance per length at one frequency and temperature."""
+
+    temperature: Temperature
+    """Wire temperature."""
+    frequency: Frequency
+    """Measurement frequency."""
+    impedance: Impedance
+    """Internal impedance, excluding external and earth-return terms."""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.temperature, Temperature) or not 0 < self.temperature.si < math.inf:
+            raise ValueError("invalid measurement temperature")
+        if not isinstance(self.frequency, Frequency) or not 0 <= self.frequency.si < math.inf:
+            raise ValueError("invalid measurement frequency")
+        if not isinstance(self.impedance, Impedance) or not (
+            0 < self.impedance.resistance.si < math.inf
+            and math.isfinite(self.impedance.reactance.si)
+        ):
+            raise ValueError("internal impedance requires positive resistance and finite reactance")
+        if self.frequency.si == 0 and self.impedance.reactance.si != 0:
+            raise ValueError("DC reactance must be zero")
+
+
+class WireSpec(Record):
+    """A wire specified by measurements.
+
+    Use for a span with a known unit weight but no complete strand construction.
+    """
+
+    diameter: Length
+    """Outside diameter."""
+    weight: ForcePerLength
+    """Weight per unit length."""
+    name: str = "Wire"
+    """Designation used in reports."""
+    internal: tuple[ImpedancePoint, ...] = ()
+    """Known internal impedance values, used only at their measured conditions."""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.diameter, Length) or not 0 < self.diameter.si < math.inf:
+            raise ValueError("wire diameter must be a positive finite length")
+        if not isinstance(self.weight, ForcePerLength) or not 0 < self.weight.si < math.inf:
+            raise ValueError("wire weight must be positive and finite per unit length")
+        if not self.name.strip():
+            raise ValueError("a wire needs a name")
+        if len({(p.temperature, p.frequency) for p in self.internal}) != len(self.internal):
+            raise ValueError("duplicate internal impedance measurement")
+
+    @property
+    def title(self) -> str:
+        """Identification for line reports."""
+        return self.name
 
 
 class Surface(Record):

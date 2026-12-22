@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from typing import Any
 
-from openline.hardware import DiscString, Mounting
+from openline.hardware import DiscString, Mounting, WireFitting
 from openline.lines import Line
 from openline.structures import Structure, Tower
 from openline.structures.geometry import Face, TransversePoint, apart
@@ -87,6 +87,7 @@ def _item(detail: Detail) -> Item:
         phase=detail.phase,
         material=detail.component.material,
         owner=detail.owner,
+        fitting=detail.component.fitting,
     )
 
 
@@ -178,6 +179,11 @@ def fittings(structure: Structure[Any], line: Line | None = None) -> Iterator[It
                     continue
                 choice, label = selected[index]
                 if not _matches(detail.owner, original, choice):
+                    continue
+                fitting = detail.component.fitting
+                if isinstance(fitting, WireFitting) and (
+                    choice.diameter is None or not fitting.fits(choice.diameter)
+                ):
                     continue
             yield replace(_item(detail), shape=shift.shape(detail.shape), phase=label)
             covered.add((index, detail.owner))

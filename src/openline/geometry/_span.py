@@ -1,10 +1,15 @@
 """Analytic wire positions and their drawable curves along a level span."""
 
+import math
 from collections.abc import Iterator
-from itertools import chain
+from itertools import chain, pairwise
+
+import numpy as np
 
 from openline import mechanical
+from openline.hardware import Damper, Spacer
 from openline.lines import Line, Phase, Shield
+from openline.structures._spatial import Array, xyz
 from openline.structures.geometry import Point
 from openline.structures.schedule import Owner, Tube
 from openline.units import Length, Temperature, m
@@ -38,9 +43,8 @@ def _wires(
     temperature: Temperature | None,
 ) -> tuple[SpanWire, ...]:
     conductor, strung = selection.conductor, selection.strung
-    force = strung.tension
-    if temperature is not None and temperature != strung.temperature:
-        force = mechanical.tension(conductor, strung, line.span, temperature)
+    condition = strung.temperature if temperature is None else temperature
+    force = mechanical.tension(conductor, strung, line.span, condition)
     starts = (
         _starts(selection)
         if isinstance(selection, Phase)
@@ -75,10 +79,18 @@ def _curve(wire: SpanWire, stations: tuple[Length, ...]) -> Item:
 
 
 def _accessories(
-    wires: tuple[SpanWire, ...], stations: tuple[Length, ...], key: str
+    wires: tuple[SpanWire, ...], stations: tuple[Length, ...], key: str, selection: Phase | Shield
 ) -> Iterator[Item]:
     first = wires[0]
     name = "damper" if first.phase is None else "spacer"
+    if not stations:
+        return
+    size = first.conductor.diameter
+    fitting = (
+        Spacer(diameter=size, bundle=selection.bundle)
+        if isinstance(selection, Phase)
+        else Damper(diameter=size)
+    )
     for i, distance in enumerate(stations, 1):
         # The line gives the accessory's station but no outline. Put a spacer
         # at its bundle center and a damper at the shield wire center.
@@ -95,6 +107,7 @@ def _accessories(
             phase=first.phase,
             shape=center,
             station=distance,
+            fitting=fitting,
         )
 
 
@@ -109,10 +122,31 @@ def span(
         stations = selection.spacers if isinstance(selection, Phase) else selection.dampers
         wires.extend(bundle)
         items.extend(_curve(wire, stations) for wire in bundle)
-        items.extend(_accessories(bundle, stations, key))
+        items.extend(_accessories(bundle, stations, key, selection))
 
     for label, phase in phases(line):
         install(phase, label, label)
     for i, shield in enumerate(line.shields, 1):
         install(shield, None, f"shield/{i}")
     return tuple(wires), tuple(items)
+
+
+def wire_path(wire: SpanWire, shape: Tube, error: float) -> Array:
+    """Limit linear interpolation error to max(abs(y'')) * step**2 / 8.
+
+    Keep all existing knots including exact accessory locations. Evaluate any new
+    stations on the same analytic catenary used for mechanical calculations.
+    """
+    c = wire.tension.si / mechanical.weight(wire.conductor).si
+    curvature = math.cosh(wire.span.si / (2 * c)) / c
+    step = math.sqrt(8 * error / curvature)
+    if step < wire.span.si / 1_000_000:
+        raise ValueError("scene tolerance requires more than one million wire intervals")
+    result = [xyz(shape.path[0])]
+    for a, b in pairwise(shape.path):
+        length = (b.along - a.along).si
+        count = max(1, math.ceil(length / step))
+        start = (a.along - wire.start.along).si
+        result.extend(xyz(wire.at(m(start + length * i / count))) for i in range(1, count))
+        result.append(xyz(b))
+    return np.asarray(result)

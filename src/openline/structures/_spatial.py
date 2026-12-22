@@ -1,16 +1,11 @@
-"""Shared coordinates, section frames and chord-controlled catenary sampling."""
+"""Coordinates and local section frames shared by structural geometry and quantities."""
 
 import math
-from itertools import pairwise
 
 import numpy as np
 import numpy.typing as npt
 
-from openline import mechanical
-from openline.geometry import SpanWire
 from openline.structures.geometry import Point
-from openline.structures.schedule import Tube
-from openline.units import m
 
 type Array = npt.NDArray[np.float64]
 
@@ -60,22 +55,7 @@ def frames(path: Array, closed: bool) -> tuple[Array, Array]:
     return tangent, unit(u)
 
 
-def wire_path(wire: SpanWire, shape: Tube, error: float) -> Array:
-    """Limit linear interpolation error to max(abs(y'')) * step**2 / 8.
-
-    Keep all existing knots including exact accessory locations. Evaluate any new
-    stations on the same analytic catenary used for mechanical calculations.
-    """
-    c = wire.tension.si / mechanical.weight(wire.conductor).si
-    curvature = math.cosh(wire.span.si / (2 * c)) / c
-    step = math.sqrt(8 * error / curvature)
-    if step < wire.span.si / 1_000_000:
-        raise ValueError("scene tolerance requires more than one million wire intervals")
-    result = [xyz(shape.path[0])]
-    for a, b in pairwise(shape.path):
-        length = (b.along - a.along).si
-        count = max(1, math.ceil(length / step))
-        start = (a.along - wire.start.along).si
-        result.extend(xyz(wire.at(m(start + length * i / count))) for i in range(1, count))
-        result.append(xyz(b))
-    return np.asarray(result)
+def section_axes(path: Array, radii: Array, closed: bool) -> tuple[Array, Array]:
+    """Oriented radius vectors of the circular sections used by the ruled solid."""
+    tangent, first = frames(path, closed)
+    return first * radii[:, None], np.cross(tangent, first) * radii[:, None]

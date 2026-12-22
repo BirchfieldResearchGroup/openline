@@ -3,10 +3,11 @@ r"""Sag and tension in a level span, accounting for conductor weight, stiffness,
 import math
 from functools import lru_cache
 
-from openline.conductors import Conductor
+from openline.conductors import Conductor, WireSpec
 from openline.limits.rules import TensionLimit
 from openline.lines import Strung
 from openline.materials import Steel
+from openline.records import Missing
 from openline.units import Force, ForcePerLength, Length, Temperature, celsius, m, n
 
 from ._properties import stiffness, strength, weight
@@ -18,7 +19,9 @@ __all__ = ["catenary", "sag", "strung", "tension"]
 _RATIO_AT_LEAST_SUPPORT_TENSION = 1.199678640257734
 
 
-def tension(conductor: Conductor, strung: Strung, span: Length, temperature: Temperature) -> Force:
+def tension(
+    conductor: Conductor | WireSpec, strung: Strung, span: Length, temperature: Temperature
+) -> Force:
     r"""Horizontal tension :math:`H` in a level span :math:`S` at ``temperature``.
 
     With weight per unit length :math:`w` and catenary constant :math:`c = H/w`, the conductor
@@ -36,11 +39,15 @@ def tension(conductor: Conductor, strung: Strung, span: Length, temperature: Tem
     with :math:`L_0` the unstressed length at the stringing temperature :math:`T_0`, where the
     strands share one strain. When the aluminum goes slack, the core carries the load. The
     stringing tension includes creep and permanent set, which are not modeled apart."""
+    if temperature == strung.temperature:
+        return strung.tension
+    if isinstance(conductor, WireSpec):
+        raise Missing(f"{conductor.title} needs strand properties to change temperature")
     return n(_tension(conductor, span, strung, temperature))
 
 
 def sag(
-    conductor: Conductor,
+    conductor: Conductor | WireSpec,
     strung: Strung,
     span: Length,
     temperature: Temperature,
@@ -74,7 +81,11 @@ def catenary(weight: ForcePerLength, tension: Force, span: Length, *, at: float 
 
 
 def strung(
-    conductor: Conductor, limit: TensionLimit, span: Length, *, core: type[Steel] | None = None
+    conductor: Conductor | WireSpec,
+    limit: TensionLimit,
+    span: Length,
+    *,
+    core: type[Steel] | None = None,
 ) -> Strung:
     r"""Stringing that brings the tension at the supports of a level span to ``limit``.
 

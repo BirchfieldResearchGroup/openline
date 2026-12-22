@@ -15,8 +15,8 @@ from openline import catalog, drawing, geometry
 from openline import units as u
 from openline.catalog.structures.frame import TRICERATOPS
 from openline.catalog.structures.tower import CAMARASAURUS, PATAGOTITAN
-from openline.drawing._scene._curves import wire_path
 from openline.drawing._scene._primitives import prism, sides, sweep
+from openline.geometry._span import wire_path
 from openline.records import Missing
 from openline.structures import Structure
 from openline.structures.schedule import Owner, Tube

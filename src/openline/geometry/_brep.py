@@ -24,11 +24,12 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Shape, TopoDS_Shell, TopoDS_Solid
 
-from openline.geometry import Item, Segment, SpanWire
+from openline.geometry._span import wire_path
+from openline.structures._spatial import Array, basis, section_axes, xyz
 from openline.structures.geometry import Point
 from openline.structures.schedule import Bolt, Cylinder, Prism
 
-from ._curves import Array, basis, frames, wire_path, xyz
+from ._model import Item, Segment, SpanWire
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,10 +98,9 @@ def _tube(path: Array, radii: Array, closed: bool) -> TopoDS_Solid:
     interpolation along the path retains the supplied radii and every bend.
     Repeating the initial section closes a ring without coincident end caps.
     """
-    t, u = frames(path, closed)
-    v = np.cross(t, u)
+    u, v = section_axes(path, radii, closed)
     offsets = np.stack([u, u + v, v, v - u, -u, -u - v, -v, u - v, u])
-    points = path + offsets * radii[:, None]
+    points = path + offsets
     if closed:
         points = np.concatenate((points, points[:, :1]), axis=1)
     n = points.shape[1]
@@ -134,7 +134,7 @@ def _tube(path: Array, radii: Array, closed: bool) -> TopoDS_Solid:
     return solid
 
 
-def place(item: Item, wire: SpanWire | None, tolerance: float) -> Placed:
+def place(item: Item, wire: SpanWire | None = None, tolerance: float | None = None) -> Placed:
     shape = item.shape
     if isinstance(shape, Point):
         return Placed(
@@ -165,6 +165,8 @@ def place(item: Item, wire: SpanWire | None, tolerance: float) -> Placed:
         path = np.array([xyz(p) for p in shape.path]) * 1000
         radii = np.array([r.si for r in shape.radii]) * 1000
     else:
+        if tolerance is None:
+            raise ValueError("a span wire requires the scene chord tolerance")
         path = wire_path(wire, shape, tolerance) * 1000
         radii = np.full(len(path), wire.radius.si * 1000)
     if len(path) == 2 and radii[0] == radii[1]:

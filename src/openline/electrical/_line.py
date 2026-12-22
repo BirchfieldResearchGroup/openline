@@ -8,7 +8,7 @@ from typing import NamedTuple
 import numpy as np
 from numpy.typing import NDArray
 
-from openline.conductors import Conductor
+from openline.conductors import Conductor, WireSpec
 from openline.lines import Hanging, Line, Placed, Strung
 from openline.structures.geometry import Point
 from openline.units import Length, Temperature, m
@@ -104,7 +104,7 @@ class Pairs(NamedTuple):
 class Held(NamedTuple):
     """A wire of a line where the structure holds it."""
 
-    conductor: Conductor
+    conductor: Conductor | WireSpec
     """What it is strung with."""
     strung: Strung
     """How it is strung."""
@@ -127,7 +127,7 @@ def held(line: Line, temperature: Temperature) -> list[Held]:
     Raises ``ValueError`` where a wire sags to the earth at ``temperature``: its midspan sag
     is found once for the wires strung alike."""
     found = attached(line)
-    sags: dict[tuple[Conductor, Strung], float] = {}
+    sags: dict[tuple[Conductor | WireSpec, Strung], float] = {}
     for wire in found:
         key = (wire.conductor, wire.strung)
         if key not in sags:
@@ -167,7 +167,7 @@ def groups(wires: list[Held]) -> list[list[int]]:
 def geometry(line: Line, wires: list[Held], temperature: Temperature) -> Geometry:
     """A line's wires, each at its height averaged along the span (``mean_sag``). Series
     impedance and shunt admittance take this same geometry."""
-    sets: dict[tuple[Conductor, Strung], int] = {}
+    sets: dict[tuple[Conductor | WireSpec, Strung], int] = {}
     for wire in wires:
         sets.setdefault((wire.conductor, wire.strung), len(sets))
     drops = [mean_sag(c, s, span=line.span, temperature=temperature) for c, s in sets]
@@ -216,7 +216,7 @@ def pairs(at: Geometry) -> Pairs:
 
 
 def mean_sag(
-    conductor: Conductor, strung: Strung, *, span: Length, temperature: Temperature
+    conductor: Conductor | WireSpec, strung: Strung, *, span: Length, temperature: Temperature
 ) -> float:
     r"""A wire's sag averaged along a level span, in meters:
 

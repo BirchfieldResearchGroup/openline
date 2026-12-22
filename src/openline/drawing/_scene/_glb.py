@@ -8,9 +8,10 @@ from typing import Any
 import numpy as np
 
 from openline.geometry import Item
+from openline.hardware import Armour, Ring, Spacer
+from openline.structures._spatial import Array, xyz
 from openline.structures.schedule import Bolt, Cylinder, Tube
 
-from ._curves import Array, xyz
 from ._materials import Finish, finish
 from ._mesh import Mesher, Placed
 from ._primitives import Indices
@@ -158,6 +159,20 @@ def _properties(index: Index, items: tuple[Item, ...]) -> Object:
         info["material"] = first.material.__name__
     if first.owner is not None:
         info["owner"] = first.owner.name.lower()
+    fitting = first.fitting
+    if fitting is not None:
+        properties: Object = {"kind": type(fitting).__name__}
+        if isinstance(fitting, Ring):
+            properties.update(purpose=fitting.purpose, tubeDiameter=fitting.tube_diameter.si)
+        else:
+            properties["wireDiameter"] = fitting.diameter.si
+            if isinstance(fitting, Armour):
+                properties["rodDiameter"] = fitting.rod_diameter.si
+            if isinstance(fitting, Spacer):
+                properties["count"] = fitting.bundle.count
+                if fitting.bundle.spacing is not None:
+                    properties["spacing"] = fitting.bundle.spacing.si
+        info["fitting"] = properties
     if first.phase is not None:
         info["phase"] = first.phase
     piece = index.pieces.get(first.mark)

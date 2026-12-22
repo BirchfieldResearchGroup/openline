@@ -123,6 +123,32 @@ def records(rows):
     return "[\n" + ",\n".join(map(encode, rows)) + "\n]"
 
 
+def fittings(components):
+    """Assign engineering roles once at transcription, independently of display names."""
+    span = tomllib.loads(Path(__file__).with_name("document.toml").read_text("utf8"))["conditions"][
+        "span"
+    ]
+    phase = span["phase_diameter_mm"] / 1000
+    shield = span["shield_diameter_mm"] / 1000
+    groups = defaultdict(list)
+    for mark, _, name, *_, shapes in components:
+        if name in ("clamp", "shield clamp"):
+            key = ("clamp", phase if name == "clamp" else shield)
+        elif name in ("grading ring", "bundle shield ring", "armour rod"):
+            radii = shapes[0][2]
+            if min(radii) != max(radii):
+                raise ValueError(f"nonuniform fitting section at {mark}")
+            diameter = float(radii[0]) * 2
+            if name == "armour rod":
+                key = ("armour", phase, diameter)
+            else:
+                key = ("ring", "grading" if name == "grading ring" else "shielding", diameter)
+        else:
+            continue
+        groups[key].append(mark)
+    return records([[*key, marks] for key, marks in groups.items()])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="directory with the original design files")
@@ -138,7 +164,15 @@ def main():
     drawing, groups = geometry(model, members, parts)
     hardware = records(parts.components)
     connections = records(joints.records(parts))
-    details = '{"components":' + hardware + ',\n"connections":' + connections + "}"
+    details = (
+        '{"components":'
+        + hardware
+        + ',\n"connections":'
+        + connections
+        + ',\n"fittings":'
+        + fittings(parts.components)
+        + "}"
+    )
     tables = ",\n".join(f"{encode(name)}:{records(rows)}" for name, rows in groups.items())
     steel = encode(drawing)[:-1] + ',\n"groups":{\n' + tables + "\n}}"
     for filename, data in (("steel.json", steel), ("details.json", details)):

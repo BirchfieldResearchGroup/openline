@@ -3,6 +3,7 @@ yokes that hold a bundle's conductors."""
 
 import math
 from collections.abc import Iterable, Sequence
+from typing import Literal
 
 from openline.materials import Glass, Porcelain
 from openline.records import Design, Record
@@ -10,13 +11,20 @@ from openline.structures.supports import Hold, Support, VSeat
 from openline.units import Angle, Force, Length, Voltage, degrees, m, mm
 
 __all__ = [
+    "Armour",
     "Bundle",
+    "Clamp",
     "CompositeString",
+    "Damper",
     "DiscString",
+    "Fitting",
     "Fittings",
     "Hardware",
     "InsulatorString",
     "Mounting",
+    "Ring",
+    "Spacer",
+    "WireFitting",
     "Yoke",
     "bundled",
 ]
@@ -57,6 +65,71 @@ class Bundle(Record, kw_only=False):
         if self.spacing is None:
             return "1 conductor"
         return f"{self.count} conductors, {self.spacing.to(mm):.4g} mm apart"
+
+
+class WireFitting(Record):
+    """A fitting selected for one nominal wire diameter."""
+
+    diameter: Length
+    """Diameter of the wire it fits."""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.diameter, Length) or not 0 < self.diameter.si < math.inf:
+            raise ValueError("wire diameter must be a positive finite length")
+
+    def fits(self, diameter: Length) -> bool:
+        """Whether the wire has the specified nominal size."""
+        return math.isclose(self.diameter.si, diameter.si, rel_tol=0, abs_tol=1e-9)
+
+
+class Clamp(WireFitting):
+    """A suspension or shield clamp at a support."""
+
+
+class Armour(WireFitting):
+    """One protective rod wrapped around a wire."""
+
+    rod_diameter: Length
+    """Outside diameter of the rod."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if not isinstance(self.rod_diameter, Length) or not 0 < self.rod_diameter.si < math.inf:
+            raise ValueError("armour rod diameter must be positive and finite")
+
+
+class Damper(WireFitting):
+    """A vibration damper on a single wire."""
+
+
+class Spacer(WireFitting):
+    """A spacer between the subconductors of one bundle."""
+
+    bundle: Bundle
+    """The bundle the spacer holds."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.bundle.count < 2:
+            raise ValueError("a spacer requires at least two subconductors")
+
+
+class Ring(Record):
+    """A field control ring. The component sweep defines its path and placement."""
+
+    purpose: Literal["grading", "shielding"]
+    """Grade the field at a string end or shield the bundle fittings."""
+    tube_diameter: Length
+    """Outside diameter of the tube forming the ring."""
+
+    def __post_init__(self) -> None:
+        if self.purpose not in ("grading", "shielding"):
+            raise ValueError("unknown ring purpose")
+        if not isinstance(self.tube_diameter, Length) or not 0 < self.tube_diameter.si < math.inf:
+            raise ValueError("ring tube diameter must be positive and finite")
+
+
+type Fitting = Clamp | Armour | Damper | Spacer | Ring
 
 
 class Hardware(Design):

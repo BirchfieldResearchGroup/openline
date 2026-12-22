@@ -17,8 +17,8 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.XCAFDoc import XCAFDoc_ColorGen, XCAFDoc_DocumentTool
 
 from openline.geometry import Item
+from openline.geometry._brep import place
 
-from ._brep import place
 from ._materials import finish
 from ._selection import Index, Key
 

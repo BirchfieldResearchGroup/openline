@@ -11,9 +11,10 @@ from ._hardware import fittings
 from ._model import Assembly, Item, Segment, SpanWire
 from ._placement import installed
 from ._span import span
+from ._strike import Strike, strike
 from ._structure import framing
 
-__all__ = ["Assembly", "Item", "Segment", "SpanWire", "assemble"]
+__all__ = ["Assembly", "Item", "Segment", "SpanWire", "Strike", "assemble", "strike"]
 
 
 def assemble(

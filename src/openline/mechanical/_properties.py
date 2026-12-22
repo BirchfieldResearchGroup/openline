@@ -4,7 +4,7 @@ from wire geometry, materials, and the rules of the conductor's standard."""
 from decimal import ROUND_HALF_EVEN, Decimal
 from functools import lru_cache
 
-from openline.conductors import Conductor
+from openline.conductors import Conductor, WireSpec
 from openline.conductors.strands import Center, Helical, Layer, Strand
 from openline.materials import Metal, Steel
 from openline.records import Missing
@@ -27,14 +27,22 @@ from openline.units import (
 __all__ = ["expansion", "mass", "masses", "modulus", "stiffness", "strength", "weight"]
 
 
-def mass(conductor: Conductor) -> MassPerLength:
-    """Mass per unit length: each wire's area times its density and stranding factor, summed."""
+def mass(conductor: Conductor | WireSpec) -> MassPerLength:
+    """Mass per length from strands or specified unit weight under standard gravity."""
+    if isinstance(conductor, WireSpec):
+        return kg_per_m(conductor.weight.si / GRAVITY)
     return kg_per_m(sum(each.si for each in masses(conductor)))
 
 
-def masses(conductor: Conductor) -> tuple[MassPerLength, ...]:
+def masses(conductor: Conductor | WireSpec) -> tuple[MassPerLength, ...]:
     """Each strand's mass per unit length, in the conductor's strand order."""
-    return _masses(conductor)
+    return _masses(_construction(conductor))
+
+
+def _construction(conductor: Conductor | WireSpec) -> Conductor:
+    if isinstance(conductor, WireSpec):
+        raise Missing(f"{conductor.title} has no specified strand construction")
+    return conductor
 
 
 @lru_cache(maxsize=4096)
@@ -48,9 +56,9 @@ def _masses(conductor: Conductor) -> tuple[MassPerLength, ...]:
     return tuple(kg_per_m(total) for total in found.values())
 
 
-def weight(conductor: Conductor) -> ForcePerLength:
+def weight(conductor: Conductor | WireSpec) -> ForcePerLength:
     """Weight per unit length under standard gravity."""
-    return _weight(conductor)
+    return conductor.weight if isinstance(conductor, WireSpec) else _weight(conductor)
 
 
 @lru_cache(maxsize=4096)
@@ -59,23 +67,23 @@ def _weight(conductor: Conductor) -> ForcePerLength:
     return n_per_m(mass(conductor).si * GRAVITY)
 
 
-def modulus(conductor: Conductor) -> Stress:
+def modulus(conductor: Conductor | WireSpec) -> Stress:
     r"""Axial elastic modulus from strand stiffness and cross-sectional area:
 
     .. math::  E = \frac{1}{A}\sum_s k_s"""
-    return Stress(sum(k.si for k in stiffness(conductor)) / conductor.area.si)
+    return Stress(sum(k.si for k in stiffness(conductor)) / _construction(conductor).area.si)
 
 
-def expansion(conductor: Conductor) -> PerKelvin:
+def expansion(conductor: Conductor | WireSpec) -> PerKelvin:
     r"""Thermal expansion coefficient, weighted by axial strand stiffness:
 
     .. math::  \alpha = \frac{\sum_s \alpha_s k_s}{\sum_s k_s}"""
-    parts = zip(stiffness(conductor), conductor.strands, strict=True)
+    parts = zip(stiffness(conductor), _construction(conductor).strands, strict=True)
     weighted = [(k.si, strand.material.expansion.si) for k, strand in parts]
     return per_kelvin(sum(k * a for k, a in weighted) / sum(k for k, _ in weighted))
 
 
-def stiffness(conductor: Conductor) -> tuple[Force, ...]:
+def stiffness(conductor: Conductor | WireSpec) -> tuple[Force, ...]:
     r"""Axial stiffness of each strand, in the conductor's strand order:
 
     .. math::  k_s = \sum_{i \in s} E_i A_i \cos^3\theta_i
@@ -85,7 +93,7 @@ def stiffness(conductor: Conductor) -> tuple[Force, ...]:
     :math:`\varepsilon\cos^2\theta_i`, and the wire's tension acts along the axis by another
     :math:`\cos\theta_i`. Bending and torsion are neglected. Raises ``Missing`` without the lay
     or a modulus."""
-    return _stiffness(conductor)
+    return _stiffness(_construction(conductor))
 
 
 @lru_cache(maxsize=4096)
@@ -103,7 +111,7 @@ def _stiffness(conductor: Conductor) -> tuple[Force, ...]:
     return tuple(found)
 
 
-def strength(conductor: Conductor, *, core: type[Steel] | None = None) -> Force:
+def strength(conductor: Conductor | WireSpec, *, core: type[Steel] | None = None) -> Force:
     r"""Rated breaking strength: each strand's area :math:`A_s`, times the stress
     :math:`\sigma_s` its standard rates its wires at for their nominal diameter :math:`d_s`
     (``Conductor.stress``), times its rating factor :math:`f_s`, summed,
@@ -120,6 +128,7 @@ def strength(conductor: Conductor, *, core: type[Steel] | None = None) -> Force:
     strand its standard rates whole takes the tabulated strength (``Conductor.strengths``;
     ASTM A475, table 1). Raises ``Missing`` without the rating factors, stresses or tabulated
     strengths."""
+    conductor = _construction(conductor)
     if core is not None and core not in conductor.grades:
         raise ValueError(f"{conductor.standard} names no core of {core}")
     if conductor.strengths:

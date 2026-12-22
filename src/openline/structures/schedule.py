@@ -9,6 +9,7 @@ from enum import Enum, auto
 from itertools import pairwise
 from typing import ClassVar, Literal
 
+from openline import hardware
 from openline.materials import Material, Steel
 from openline.records import Record
 from openline.structures.geometry import Point
@@ -242,6 +243,8 @@ class Component(Record):
     """Phase label on the drawing, where given. This says nothing about voltage."""
     material: type[Material] | None = None
     """Material where specified, including its grade where known."""
+    fitting: "hardware.Fitting | None" = None
+    """Engineering definition for a fitting of known purpose and size."""
 
     def __post_init__(self) -> None:
         if not all(v.strip() for v in (self.mark, self.name, self.group)) or not self.shapes:
@@ -250,6 +253,10 @@ class Component(Record):
             raise ValueError("invalid solid in component geometry")
         if not isinstance(self.owner, Owner):
             raise ValueError("unknown component owner")
+        if self.fitting is not None and not isinstance(
+            self.fitting, hardware.WireFitting | hardware.Ring
+        ):
+            raise ValueError("invalid fitting definition")
         if self.support is not None and (type(self.support) is not int or self.support < 0):
             raise ValueError("a support index must be a nonnegative integer")
         if self.owner not in (Owner.TOWER, Owner.FOUNDATION) and self.support is None:

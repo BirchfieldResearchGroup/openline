@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from openline.geometry import Assembly, Item
+from openline.hardware import Fitting
 from openline.lines import Line
 from openline.records import Missing
 from openline.structures import Tower
@@ -87,6 +88,7 @@ class Index:
         phase: str | None,
         station: Length | None,
         connection: str | None,
+        fitting: type[Fitting] | None,
     ) -> Iterator[set[Key]]:
         if mark is not None:
             yield self.by_mark.get(mark, set())
@@ -98,3 +100,7 @@ class Index:
             yield self.by_station.get(station, set())
         if connection is not None:
             yield self.by_connection.get(connection, set())
+        if fitting is not None:
+            yield {
+                key for key, items in self.parts.items() if isinstance(items[0].fitting, fitting)
+            }

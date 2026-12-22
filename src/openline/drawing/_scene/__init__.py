@@ -7,6 +7,7 @@ from os import PathLike
 from pathlib import Path
 
 from openline.geometry import Assembly
+from openline.hardware import Fitting
 from openline.records import Missing
 from openline.units import Length
 
@@ -39,13 +40,15 @@ class Scene:
         phase: str | None = None,
         station: Length | None = None,
         connection: str | None = None,
+        fitting: type[Fitting] | None = None,
     ) -> "Scene":
         """Keep occurrences matching every supplied filter within this view.
 
+        Pass a fitting type such as ``Ring`` to select all components of that kind.
         A connection includes its participating members, plates and fasteners. Without
         a station both ends of a span are included. An empty selection raises Missing.
         """
-        filters = self._index.select(mark, group, phase, station, connection)
+        filters = self._index.select(mark, group, phase, station, connection, fitting)
         selected = set(self._keys).intersection(*filters)
         if not selected:
             raise Missing("no spatial parts match this selection")

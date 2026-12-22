@@ -8,12 +8,13 @@ from ezdxf.entities.dxfgfx import DXFGraphic
 from ezdxf.filemanagement import new
 
 from openline.geometry import Item, Segment
+from openline.geometry._span import wire_path
 from openline.records import Missing
+from openline.structures._spatial import xyz
 from openline.structures.geometry import Point
 from openline.structures.schedule import Owner, Tube
 from openline.units import Length
 
-from ._curves import wire_path, xyz
 from ._selection import Index, Key
 
 

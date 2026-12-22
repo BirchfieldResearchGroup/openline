@@ -1,0 +1,110 @@
+"""Physical inventory, shared solid geometry and still-air distances."""
+
+from collections import Counter
+from dataclasses import replace
+
+import pytest
+from OCP.BRepGProp import BRepGProp
+from OCP.GProp import GProp_GProps
+
+from openline import drawing, geometry, mechanical
+from openline import units as u
+from openline.catalog.structures.tower import PATAGOTITAN
+from openline.geometry._brep import place
+from openline.hardware import Armour, Clamp, Ring
+from openline.materials import Concrete, Steel
+from openline.records import Missing
+
+
+def test_marked_fittings_keep_engineering_properties(tower_scene: drawing.Scene) -> None:
+    fittings = [
+        part.fitting for part in PATAGOTITAN.components.values() if part.fitting is not None
+    ]
+    assert Counter(type(f) for f in fittings) == {Clamp: 20, Ring: 12, Armour: 216}
+    rings = [f for f in fittings if isinstance(f, Ring)]
+    assert {r.tube_diameter for r in rings} == {u.mm(60), u.mm(56)}
+    assert {r.purpose for r in rings} == {"grading", "shielding"}
+    armour = next(a for a in fittings if isinstance(a, Armour))
+    assert armour.fits(u.mm(27))
+    assert not armour.fits(u.mm(11.5))
+    assert armour.rod_diameter == u.mm(8.6)
+    assert tower_scene.isolate(fitting=Clamp, phase="B").glb()
+    with pytest.raises(Missing):
+        tower_scene.isolate(fitting=Ring, mark="bolt-1")
+    with pytest.raises(ValueError, match="rod diameter"):
+        replace(armour, rod_diameter=u.mm(-1))
+
+
+@pytest.fixture(scope="module")
+def bill() -> mechanical.Takeoff:
+    return mechanical.takeoff(PATAGOTITAN)
+
+
+def test_takeoff_does_not_treat_unknowns_as_zero(bill: mechanical.Takeoff) -> None:
+    t = PATAGOTITAN
+    assert len(bill.items) == len({i.mark for i in bill.items}) == len(t.pieces) + len(t.components)
+    assert len(bill.unresolved) == 294
+    assert "clamp-1" in bill.unresolved
+    with pytest.raises(Missing, match="294"):
+        _ = bill.mass
+    steel = bill.select(material=Steel)
+    assert len(steel.items) == 6145
+    assert steel.mass.si == pytest.approx(steel.volume.si * 7850)
+    assert sum(
+        i.mass.si for i in steel.items if i.mark in t.pieces and i.mass is not None
+    ) == pytest.approx(30128.21784293783)
+    assert len(steel.select(group="Bolts").items) == 4600
+    assert bill.select(material=Concrete).known_mass == u.kg(0)
+    with pytest.raises(Missing):
+        _ = bill.select(material=Concrete).mass
+    supplied = mechanical.takeoff(t, densities={Concrete: u.kg_per_m3(2420)})
+    piers = supplied.select(material=Concrete)
+    assert len(piers.items) == 4
+    assert piers.mass.si == pytest.approx(piers.volume.si * 2420)
+    assert supplied.known_mass.si == pytest.approx(bill.known_mass.si + piers.mass.si)
+    with pytest.raises(ValueError, match="densities"):
+        mechanical.takeoff(t, densities={Concrete: u.kg_per_m3(-1)})
+
+
+def test_quantities_match_the_cad_solids(bill: mechanical.Takeoff) -> None:
+    selected = {
+        "LE001",
+        "BO001",
+        "grading-ring-1",
+        "armour-rod-1",
+        "step-bolt-1",
+        "clamp-1",
+        "bolt-1",
+    }
+    volumes = dict.fromkeys(selected, 0.0)
+    for item in geometry.assemble(PATAGOTITAN).items:
+        if item.mark in selected:
+            props = GProp_GProps()
+            body = place(item).build()
+            BRepGProp.VolumePropertiesGK_s(body, props, 1e-9, IsUseSpan=True)
+            volumes[item.mark] += props.Mass() * 1e-9
+    for row in bill.items:
+        if row.mark in volumes:
+            assert row.volume.si == pytest.approx(volumes.pop(row.mark), rel=1e-8)
+    assert not volumes
+
+
+@pytest.mark.parametrize(
+    ("phase", "gap", "live", "steel"),
+    [
+        ("A", 5.18331, "grading-ring-2", "FO077"),
+        ("B", 5.26422, "grading-ring-3", "BR072"),
+        ("C", 5.18331, "grading-ring-5", "FO141"),
+    ],
+)
+def test_strike_witnesses(phase: str, gap: float, live: str, steel: str) -> None:
+    found = geometry.strike(PATAGOTITAN, phase)
+    assert found.live == live
+    assert found.steel == steel
+    assert found.gap.si == pytest.approx(gap, abs=1e-5)
+    assert found.live_point.distance(found.steel_point) == pytest.approx(found.gap.si)
+
+
+def test_strike_requires_identified_live_solids() -> None:
+    with pytest.raises(Missing, match="live solids"):
+        geometry.strike(PATAGOTITAN, "unused")

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from importlib.resources import files
 from typing import Any
 
+from openline.hardware import Armour, Clamp, Fitting, Ring
 from openline.materials import Aluminum, Concrete, Copper, Glass, Steel
 from openline.structures.connections import BoltGroup, Connection, Incidence, Inventory
 from openline.structures.geometry import Point
@@ -83,6 +84,26 @@ def _solid(row: list[Any]) -> Solid:
             raise ValueError(f"unknown component geometry {kind!r}")
 
 
+def _fittings(rows: list[list[Any]]) -> dict[str, Fitting]:
+    result: dict[str, Fitting] = {}
+    for row in rows:
+        fitting: Fitting
+        match row:
+            case ["clamp", diameter, marks]:
+                fitting = Clamp(diameter=m(diameter))
+            case ["armour", wire, rod, marks]:
+                fitting = Armour(diameter=m(wire), rod_diameter=m(rod))
+            case ["ring", purpose, diameter, marks]:
+                fitting = Ring(purpose=purpose, tube_diameter=m(diameter))
+            case _:
+                raise ValueError("invalid fitting record")
+        for mark in marks:
+            if mark in result:
+                raise ValueError(f"duplicate fitting for {mark}")
+            result[mark] = fitting
+    return result
+
+
 @dataclass(frozen=True, slots=True)
 class InventoryFile:
     """Defer loading the complete drawing until a tower's details are requested."""
@@ -91,6 +112,9 @@ class InventoryFile:
 
     def __call__(self) -> Inventory:
         data = json.loads((_DATA / self.name / "details.json").read_text(encoding="utf8"))
+        fittings = _fittings(data["fittings"])
+        if unknown := fittings.keys() - {row[0] for row in data["components"]}:
+            raise ValueError(f"unknown fitting marks {sorted(unknown)}")
         materials = {c.__name__: c for c in (Aluminum, Concrete, Copper, Glass, Steel)}
         return Inventory(
             components=tuple(
@@ -102,6 +126,7 @@ class InventoryFile:
                     support=support,
                     phase=phase,
                     material=materials[material] if material else None,
+                    fitting=fittings.get(mark),
                     shapes=tuple(map(_solid, shapes)),
                 )
                 for mark, group, name, owner, support, phase, material, shapes in data["components"]

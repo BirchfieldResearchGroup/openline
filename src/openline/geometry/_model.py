@@ -4,7 +4,8 @@ import math
 from typing import Any
 
 from openline import mechanical
-from openline.conductors import Conductor
+from openline.conductors import Conductor, WireSpec
+from openline.hardware import Fitting
 from openline.lines import Line
 from openline.materials import Material
 from openline.records import Record
@@ -42,6 +43,8 @@ class Item(Record):
     """Specified material of the physical part, when known."""
     owner: Owner | None = None
     """Which part of the installation supplies this shape."""
+    fitting: Fitting | None = None
+    """Fitting definition retained through placement and selection."""
 
 
 class SpanWire(Record):
@@ -49,7 +52,7 @@ class SpanWire(Record):
 
     mark: str
     """Key of the corresponding swept wire in the assembly."""
-    conductor: Conductor
+    conductor: Conductor | WireSpec
     """The selected wire construction."""
     phase: str | None
     """The circuit and phase label, or None for a shield wire."""

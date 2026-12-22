@@ -24,6 +24,7 @@ __all__ = [
     "Conductance",
     "ConductancePerLength",
     "Conversion",
+    "CubicMeter",
     "Current",
     "Density",
     "Duration",
@@ -82,6 +83,7 @@ __all__ = [
     "Unit",
     "Volt",
     "Voltage",
+    "Volume",
     "WattPerMeter",
     "WattPerSquareMeter",
     "amperes",
@@ -119,6 +121,7 @@ __all__ = [
     "lbf",
     "m",
     "m2",
+    "m3",
     "m_per_f",
     "m_per_s",
     "mi",
@@ -178,6 +181,12 @@ class SquareMeter(Unit):
     """The square meter."""
 
     symbol = "m²"
+
+
+class CubicMeter(Unit):
+    """The cubic meter."""
+
+    symbol = "m³"
 
 
 class Kilogram(Unit):
@@ -513,6 +522,16 @@ def equivalent(area: Area, count: int) -> Length:
     """The diameter of a round wire of one of ``count`` wires' share of ``area``: a formed wire's
     equivalent diameter (IEC 62219, 3.5)."""
     return Length(math.sqrt(4 * area.si / (math.pi * count)))
+
+
+class Volume(Quantity[CubicMeter]):
+    """Volume in m³."""
+
+    def _shown(self) -> Conversion[Quantity[CubicMeter]]:
+        return m3
+
+
+m3 = Conversion(Volume, "m³", "Cubic meters")
 
 
 class Mass(Quantity[Kilogram]):
