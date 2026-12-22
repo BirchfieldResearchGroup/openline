@@ -38,9 +38,11 @@ __all__ = [
     "JoulePerKilogramKelvin",
     "JoulePerMeterKelvin",
     "Kelvin",
+    "Kilogram",
     "KilogramPerCubicMeter",
     "KilogramPerMeter",
     "Length",
+    "Mass",
     "MassPerLength",
     "Meter",
     "MeterPerFarad",
@@ -102,6 +104,7 @@ __all__ = [
     "j_per_kg_k",
     "j_per_m_k",
     "kcmil",
+    "kg",
     "kg_per_km",
     "kg_per_m",
     "kg_per_m3",
@@ -175,6 +178,12 @@ class SquareMeter(Unit):
     """The square meter."""
 
     symbol = "m²"
+
+
+class Kilogram(Unit):
+    """The kilogram."""
+
+    symbol = "kg"
 
 
 class KilogramPerMeter(Unit):
@@ -504,6 +513,16 @@ def equivalent(area: Area, count: int) -> Length:
     """The diameter of a round wire of one of ``count`` wires' share of ``area``: a formed wire's
     equivalent diameter (IEC 62219, 3.5)."""
     return Length(math.sqrt(4 * area.si / (math.pi * count)))
+
+
+class Mass(Quantity[Kilogram]):
+    """Mass in kilograms."""
+
+    def _shown(self) -> Conversion[Quantity[Kilogram]]:
+        return kg
+
+
+kg = Conversion(Mass, "kg", "Kilograms")
 
 
 class MassPerLength(Quantity[KilogramPerMeter]):

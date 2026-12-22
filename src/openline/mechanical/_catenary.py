@@ -7,11 +7,11 @@ from openline.conductors import Conductor
 from openline.limits.rules import TensionLimit
 from openline.lines import Strung
 from openline.materials import Steel
-from openline.units import Force, Length, Temperature, celsius, m, n
+from openline.units import Force, ForcePerLength, Length, Temperature, celsius, m, n
 
 from ._properties import stiffness, strength, weight
 
-__all__ = ["sag", "strung", "tension"]
+__all__ = ["catenary", "sag", "strung", "tension"]
 
 # The ratio wS/2H at which a catenary's tension at its supports, H cosh(wS/2H), is least: the
 # root of u tanh u = 1.
@@ -53,10 +53,24 @@ def sag(
     .. math::  y(u) = c\left[\cosh\frac{S}{2c} - \cosh\frac{(u - \tfrac12)S}{c}\right]
 
     with :math:`c = H/w` from :func:`tension` and :func:`weight`."""
-    c = _tension(conductor, span, strung, temperature) / weight(conductor).si
-    offset = (at - 0.5) * span.si
-    drop = c * (math.cosh(span.si / (2 * c)) - math.cosh(offset / c))
-    return m(drop)
+    horizontal = tension(conductor, strung, span, temperature)
+    return catenary(weight(conductor), horizontal, span, at=at)
+
+
+def catenary(weight: ForcePerLength, tension: Force, span: Length, *, at: float = 0.5) -> Length:
+    """Drop below level supports for a known unit weight and horizontal tension.
+
+    ``at`` is the fraction of the span from the first structure. Use :func:`sag`
+    when the conductor and its stringing condition determine the tension.
+    """
+    if not all(0 < v.si < math.inf for v in (weight, tension, span)):
+        raise ValueError("weight, horizontal tension and span must be positive and finite")
+    if not 0 <= at <= 1:
+        raise ValueError("expected a span fraction between zero and one")
+    c = tension.si / weight.si
+    # The product avoids subtracting nearly equal hyperbolic cosines near a support.
+    a = span.si / (2 * c)
+    return m(2 * c * math.sinh(a * at) * math.sinh(a * (1 - at)))
 
 
 def strung(

@@ -11,13 +11,14 @@ Model overhead transmission lines in Python.
 :::
 
 Calculate line impedance and admittance, conductor ampacity, sag, and tension.
-The included catalog has conductor, structure and hardware data from standards and manufacturers.
+The catalog includes conductors, structures and line hardware. See the
+{doc}`Patagotitan example <examples/lines/patagotitan>` to build a 765 kV line.
 
 ```{figure} images/banner.webp
 :figclass: home-banner
 :alt: Bluebird conductor with four aluminum layers cut back to expose its steel core
 
-{ref}`ACSR Bluebird <openline-conductors.astm.b232.bluebird>` · 2156 kcmil · 84/19 · ASTM B232
+{ref}`ACSR Bluebird <openline-conductors.astm.b232.bluebird>`, 2156 kcmil, 84/19, ASTM B232
 ```
 
 (install)=
@@ -70,8 +71,9 @@ manufacturers and standards report.
 ## Author
 
 [Luke Lowery](https://lukelowry.github.io/), PhD student in the
-[Birchfield Research Group](https://birchfield.engr.tamu.edu/) at Texas A&M University ·
-[Google Scholar](https://scholar.google.com/citations?user=CTynuRMAAAAJ&hl=en) ·
+[Birchfield Research Group](https://birchfield.engr.tamu.edu/) at Texas A&M University.
+
+[Google Scholar](https://scholar.google.com/citations?user=CTynuRMAAAAJ&hl=en) and
 [ORCID](https://orcid.org/0009-0000-0029-3403)
 
 Also by the author: [pyvectorfit](https://github.com/BirchfieldResearchGroup/pyvectorfit), vector

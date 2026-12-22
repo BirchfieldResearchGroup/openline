@@ -1,0 +1,72 @@
+title = "Patagotitan, 765 kV suspension tower, structure 214"
+publisher = "OpenLine"
+sha256 = "53b15a4f0f3a23155ae71e3a3e659e0c84a17b123563f83c5859e66b2350ae55"
+retrieved = 2026-12-22
+cited_by = [
+    "openline.catalog.structures.tower",
+    "openline.catalog.hardware.disc_string",
+    "openline.catalog.hardware.yoke",
+]
+pending = [
+    "Verified member incidences, load cases, connection and foundation capacities",
+    "Shield construction, stringing temperature and earth model",
+    "Independent insulation coordination and electrical verification",
+]
+
+# Run transcribe.py with the directory containing the original design files.
+[conditions.source]
+archive = "pylon765_code.zip"
+members = "pylon_765kV_members.csv"
+members_sha256 = "8821ce936737dab1abb1df07924a8f24ff148b010218737379c3538de6ec3ac2"
+spec = "pylon_765kV_spec.json"
+spec_sha256 = "3c213d1701372dad048032561b94f5d6f485df6115c47ce814c34096ce384ad8"
+
+[conditions.geometry]
+axes = ["across", "along", "up"]
+unit = "m"
+datum = "nominal grade"
+density_kg_per_m3 = 7850
+working_points = "tower.py Lattice._angle, before end cuts"
+cut_faces = "tower.py Model.solids, equal angles with square corners"
+details = "Auxiliary solids, bolt grips and unmerged tube sweeps in the tower assembly"
+
+[conditions.span]
+nominal_kV = 765
+maximum_kV = 800
+frequency_Hz = 60
+span_m = 426.72
+spacers_m = [36.576, 85.344, 158.496, 207.264, 280.416, 329.184, 402.336]
+shield_dampers_m = [0.95, 1.75, 424.97, 425.77]
+phase = "795 kcmil 45/7 ACSR Tern"
+phase_diameter_mm = 27
+phase_gmr_ft = 0.0352
+phase_weight_N_per_m = 13.07
+phase_tension_kN = 17.7
+shield_diameter_mm = 11.5
+shield_gmr_factor = 0.78
+shield_weight_N_per_m = 3.9
+shield_tension_kN = 9.5
+
+# Values on the design sheet, recorded separately from calculated results.
+[conditions.reported]
+members = 580
+bolts = 4600
+steel_mass_t = 36.3
+height_m = 47.41
+crossarm_width_m = 36.53
+base_m = 11.2
+phase_spacing_m = 13.716
+shield_angle_deg = 12.1
+v_included_angle_deg = 72
+sag_m = 16.84
+midspan_ground_clearance_m = 15.46
+min_live_to_steel_ABC_m = [5.184, 5.264, 5.184]
+switching_U50_kV = 1580
+switching_U10_kV = 1459
+switching_conditions = "Still air, 6 percent deviation"
+L1_mH_per_km = 0.8022
+C1_nF_per_km = 14.148
+X1_ohm_per_km = 0.3024
+Zc_ohm = 238.1
+SIL_MW = 2458
+max_surface_gradient_ABC_kVrms_per_cm = [15.85, 16.92, 15.85]

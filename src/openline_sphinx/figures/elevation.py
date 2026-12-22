@@ -15,6 +15,7 @@ from openline.structures import Frame, Ground, Pole, PoleTop, Structure, Tower
 from openline.structures.geometry import Face, Point, TransversePoint, apart
 from openline.structures.members import Beam, Davit, Truss
 from openline.structures.panels import Bracing, Edge, Panel, PanelRun
+from openline.structures.schedule import Schedule
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import ft, m, mm
 
@@ -248,7 +249,7 @@ def davit(arm: Davit, face: float, tip: XY) -> tuple[Segment, ...]:
     return (*closed((*upper, *reversed(lower))), (upper[-1], tip))
 
 
-def construction(given: PanelRun | Truss[Any], face: Face) -> tuple[Segment, ...]:
+def construction(given: PanelRun | Truss[Any] | Schedule, face: Face) -> tuple[Segment, ...]:
     """A part's lines: its outline's panels in their plane, or its bars."""
     if given.face is not None and given.face is not face:
         return ()
@@ -259,7 +260,8 @@ def construction(given: PanelRun | Truss[Any], face: Face) -> tuple[Segment, ...
             lines.extend(panel(edge, bay, face))
             edge = bay.edge
         return tuple(lines)
-    return tuple((point(bar.start, face), point(bar.end, face)) for bar in given.bars)
+    members = given.pieces if isinstance(given, Schedule) else given.bars
+    return tuple((point(bar.start, face), point(bar.end, face)) for bar in members)
 
 
 def hanging(support: Support, string: InsulatorString | None, face: Face) -> Linework:
@@ -269,7 +271,10 @@ def hanging(support: Support, string: InsulatorString | None, face: Face) -> Lin
     end = support.end(string)
     starts = support.mounts or ((support.point,) if end != support.point else ())
     drawn = Linework([], [])
-    for start in starts:
+    ends = support.pins if support.mounts else (end,) * len(starts)
+    if support.seat is not None and all(seen(e, face) for e in ends):
+        drawn.lines.append((point(ends[0], face), point(ends[1], face)))
+    for start, end in zip(starts, ends, strict=True):
         if not (seen(start, face) and seen(end, face)):
             continue
         a, b = point(start, face), point(end, face)
@@ -294,17 +299,19 @@ def discs(string: DiscString, span: float, start: XY, end: XY) -> list[Disc]:
     across the string, foreshortened as the string leans out of the drawing's plane, and
     ``DISC_DEPTH`` of its pitch deep. ``span`` is the distance from its mount to the wire, in
     meters."""
-    if string.diameter is None or string.length is None or not span:
+    spacing = string.pitch
+    if string.diameter is None or spacing is None or not span:
         return []
     distance = math.dist(start, end)
     ratio = min(1, distance / span)
     dx, dy = ((end.x - start.x) / distance, (end.y - start.y) / distance) if distance else (1, 0)
-    pitch = string.length.si / string.discs
+    offset = string.fittings.line_end.si if string.fittings else 0.0
+    pitch = spacing.si
     radius = string.diameter.si / 2
     depth = math.hypot(radius * math.sqrt(max(0, 1 - ratio**2)), pitch * DISC_DEPTH * ratio)
     turn = math.degrees(math.atan2(dx, -dy))
     return [
-        Disc(between(end, start, (i + 0.5) * pitch / span), radius, depth, turn)
+        Disc(between(end, start, (offset + (i + 0.5) * pitch) / span), radius, depth, turn)
         for i in range(string.discs)
     ]
 
@@ -364,10 +371,11 @@ def hung(string: InsulatorString) -> Elevations:
             ),
         )
     if isinstance(string, DiscString) and string.length is not None and string.length.si < span:
+        bottom = span - (string.fittings.line_end.si if string.fittings else 0.0)
         dimensions.append(
             Dimension(
-                XY(-radius, span - string.length.si),
-                XY(-radius, span),
+                XY(-radius, bottom - string.length.si),
+                XY(-radius, bottom),
                 f"{string.length.si:.4g}\u202f{m.symbol}",
                 -35,
             )
@@ -393,7 +401,8 @@ def yoked(yoke: Yoke) -> Elevations:
         support = Support(Wire.PHASE, origin, Hold.STRAIN)
     elif yoke.serves is Hold.V_STRING:
         legs = (TransversePoint(m(-reach), m(reach)), TransversePoint(m(reach), m(reach)))
-        support = Support(Wire.PHASE, origin, Hold.V_STRING, mounts=legs)
+        at = origin.raised(-yoke.seat.rise) if yoke.seat else origin
+        support = Support(Wire.PHASE, at, Hold.V_STRING, mounts=legs, seat=yoke.seat)
     else:
         support = Support(Wire.PHASE, origin, Hold.SUSPENSION, mounts=(origin.raised(m(reach)),))
     held = [point(p, Face.TRANSVERSE) for p in support.held(None, yoke)]
@@ -435,6 +444,8 @@ def located(structure: Structure[Any]) -> list[Point]:
         if isinstance(p, Point)
     ]
     for part in structure.parts:
+        if isinstance(part.construction, Schedule):
+            found.extend(q for p in part.construction.pieces for q in (p.start, p.end))
         if isinstance(part.construction, Truss) and part.construction.face is None:
             found.extend(part.construction.joints)
     for arm in crossarms(structure):
@@ -591,7 +602,8 @@ def bundle_options(
             if yoke is None or (support.hangs and string is None):
                 continue
             held = [point(p, Face.TRANSVERSE) for p in support.held(string, yoke)]
-            end = point(support.end(string), Face.TRANSVERSE)
+            at = support.end(string)
+            end = point(at.raised(support.seat.rise) if support.seat else at, Face.TRANSVERSE)
             conductors.extend(held)
             lines.extend(plate(end, held, support.hold in (Hold.SUSPENSION, Hold.V_STRING)))
         found.append(
@@ -733,6 +745,11 @@ def plan(structure: Structure[Any]) -> Elevations:
         xs = [p.x for line in lines for p in line] + [a.point.x for a in anchors]
         if ground_level is not None:
             ys.append(ground_level)
+        if isinstance(structure, Tower) and structure.envelope is not None:
+            env = structure.envelope
+            ys.append(-env.top.si)
+            if face is Face.TRANSVERSE:
+                xs.extend((env.left.si, env.right.si))
         bounds = Bounds(min(xs), min(ys), max(xs), max(ys))
         schematic = bool(upswept) and face is Face.TRANSVERSE
         if not schematic and bounds.width > 1e-9:

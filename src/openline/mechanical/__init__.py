@@ -1,9 +1,10 @@
 """Conductor mechanical properties and level-span sag and horizontal tension."""
 
-from ._catenary import sag, strung, tension
+from ._catenary import catenary, sag, strung, tension
 from ._properties import expansion, mass, masses, modulus, stiffness, strength, weight
 
 __all__ = [
+    "catenary",
     "expansion",
     "mass",
     "masses",

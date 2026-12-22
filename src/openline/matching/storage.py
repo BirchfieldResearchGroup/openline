@@ -36,7 +36,8 @@ def fingerprint() -> str:
     """Identify the exact catalog, numerical model and defaults used to build the tables."""
     package = Path(__file__).resolve().parents[1]
     digest = hashlib.sha256()
-    for path in sorted(package.rglob("*.py"), key=lambda p: p.relative_to(package).as_posix()):
+    sources = [*package.rglob("*.py"), *package.joinpath("catalog").rglob("*.json")]
+    for path in sorted(sources, key=lambda p: p.relative_to(package).as_posix()):
         digest.update(path.relative_to(package).as_posix().encode())
         digest.update(b"\0")
         digest.update(path.read_text(encoding="utf-8").encode())

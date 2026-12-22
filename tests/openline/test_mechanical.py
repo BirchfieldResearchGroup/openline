@@ -41,6 +41,7 @@ from openline.materials import (
     SteelS3A,
 )
 from openline.mechanical import (
+    catenary,
     expansion,
     mass,
     modulus,
@@ -125,6 +126,24 @@ def test_a_metal_without_its_modulus_has_no_stiffness(monkeypatch: pytest.Monkey
 def test_at_its_stringing_temperature_a_span_holds_its_strung_tension() -> None:
     held = tension(DRAKE, STRUNG, span=SPAN, temperature=celsius(15))
     assert held.si == pytest.approx(STRUNG.tension.si, rel=1e-9)
+
+
+def test_fixed_weight_and_tension_give_the_same_catenary_as_a_strung_conductor() -> None:
+    temperature = celsius(15)
+    horizontal = tension(DRAKE, STRUNG, SPAN, temperature)
+    for at in (0, 0.25, 0.5, 0.75, 1):
+        assert catenary(weight(DRAKE), horizontal, SPAN, at=at) == sag(
+            DRAKE, STRUNG, SPAN, temperature, at=at
+        )
+
+
+def test_catenary_requires_positive_inputs_and_a_position_on_the_span() -> None:
+    with pytest.raises(ValueError, match="positive"):
+        catenary(weight(DRAKE), kn(0), SPAN)
+    with pytest.raises(ValueError, match="positive"):
+        catenary(weight(DRAKE), kn(28), m(float("inf")))
+    with pytest.raises(ValueError, match="fraction"):
+        catenary(weight(DRAKE), kn(28), SPAN, at=1.001)
 
 
 def test_a_taut_span_sags_as_a_parabola() -> None:  # w S² / 8H

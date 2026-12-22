@@ -7,6 +7,7 @@ from typing import Any
 from openline.records import Record
 from openline.structures.geometry import Face, Point
 from openline.structures.members import Truss
+from openline.structures.schedule import Schedule
 from openline.units import Length
 
 __all__ = [
@@ -82,8 +83,11 @@ class PanelRun(Record):
 class Part(Record, ABC):
     """A part of a tower, as its drawing gives it."""
 
-    construction: PanelRun | Truss[Any]
-    """Its outline of panels, or its bars."""
+    construction: PanelRun | Truss[Any] | Schedule
+    """Its panel outline, connected bars or schedule of marked angles."""
+
+    def __str__(self) -> str:
+        return f"{type(self).__name__}({self.construction})"
 
 
 class Body(Part):

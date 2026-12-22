@@ -11,8 +11,8 @@ import pytest
 
 from openline import catalog
 from openline.catalog.hardware.composite_string import STRAIN_380_6500
-from openline.catalog.hardware.disc_string import TM_1A_69
-from openline.catalog.hardware.yoke import Y2DT060S1800, Y2TT050S1800
+from openline.catalog.hardware.disc_string import SUSPENSION_765_35, TM_1A_69
+from openline.catalog.hardware.yoke import SIX_381_V, Y2DT060S1800, Y2TT050S1800
 from openline.catalog.structures.frame import CENTROSAURUS, TRICERATOPS
 from openline.catalog.structures.pole import (
     AGILISAURUS,
@@ -26,6 +26,7 @@ from openline.catalog.structures.tower import (
     BRACHIOSAURUS,
     CAMARASAURUS,
     DEINONYCHUS,
+    PATAGOTITAN,
     RAPETOSAURUS,
 )
 from openline.catalog.structures.tower import TYRANNOSAURUS as LCRA
@@ -67,6 +68,52 @@ def test_bars_are_drawn_in_both_planes() -> None:
     assert drawing.views[1].path == "M0,0L1,-10"
     for interactive in (False, True):
         ET.fromstring(elevation.draw(drawing, interactive=interactive, occurrence=""))
+
+
+def test_scheduled_tower_draws_the_envelope_and_both_pins_of_every_leg() -> None:
+    tower = PATAGOTITAN
+    front, side = elevation.plan(tower).views
+    assert front.bounds.width == pytest.approx(36.53045930182)
+    assert front.bounds.height == side.bounds.height == pytest.approx(47.414)
+    assert front.ground == side.ground == 0
+    for face in Face:
+        lines = [edge for s in tower.schedules for edge in elevation.construction(s, face)]
+        assert len(lines) == 580
+
+    strings = pages.string_choices(tower)
+    bundles = pages.bundle_choices(tower)
+    assert len(strings) == len(bundles) == 1
+    front_option, side_option = elevation.options(tower, strings, bundles)
+    assert len(front_option.discs) == len(side_option.discs) == 210
+    (bundle,) = front_option.within
+    assert len(bundle.conductors) == 18
+    assert bundle.conductors == tuple(
+        elevation.point(p, Face.TRANSVERSE)
+        for support in tower.phases
+        for p in support.held(SUSPENSION_765_35, SIX_381_V)
+    )
+
+    for support in tower.phases:
+        for mount, pin in zip(support.mounts, support.pins, strict=True):
+            a, b = (elevation.point(p, Face.TRANSVERSE) for p in (mount, pin))
+            assert (a, b) in front_option.lines
+    (view,) = elevation.hung(SUSPENSION_765_35).views
+    assert view.discs[0].center.y == pytest.approx(6.94 - 0.27 - 0.085)
+    assert view.discs[-1].center.y == pytest.approx(0.72 + 0.085)
+
+
+def test_schedule_totals_group_the_four_legs_and_two_peaks_once() -> None:
+    sheet = pages.sheet(PATAGOTITAN)
+    blocks = {b.title: b for b in sheet.blocks}
+    assert blocks["Angle schedule"].rows == [
+        ["Legs", "8", "92.566", "6022.58"],
+        ["BodyBracing", "164", "595.769", "7862.54"],
+        ["Fork", "144", "488.466", "8622.58"],
+        ["Bridge", "176", "513.479", "6499.53"],
+        ["Peaks", "88", "145.754", "1124.95"],
+    ]
+    assert len(blocks["V-string pins"].rows) == 6
+    assert len(blocks["Bundle centers"].rows) == 3
 
 
 def test_independently_documented_truss_faces_keep_their_own_members() -> None:

@@ -38,7 +38,7 @@ def test_each_catalog_module_has_a_table_and_each_design_a_specification(collect
         assert page.startswith("---\norphan: true\nmyst:\n  html_meta:\n    description: ")
         title, details = pages.named(catalog.resolve(argument(page, "openline:spec")))
         assert f"\n# {title}\n" in page
-        assert " · ".join(details) in page
+        assert ", ".join(details) in page
         assert ":catalog:\n" in page
 
 

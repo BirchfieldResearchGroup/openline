@@ -154,14 +154,14 @@ def choices(strings: Sequence[InsulatorString]) -> list[tuple[Choice, InsulatorS
             continue
         discs = f"{string.discs} discs"
         labels[key] = (
-            f"{string.name} · {discs}"
+            f"{string.name}, {discs}"
             if string.name and names[string.name] > 1
             else string.name or discs
         )
     repeated = Counter(labels.values())
     for key, string in listed.items():
         if repeated[labels[key]] > 1:
-            labels[key] = f"{string.title} · {number(string.design_length)} m"
+            labels[key] = f"{string.title}, {number(string.design_length)} m"
     repeated = Counter(labels.values())
     options = [
         (
@@ -196,6 +196,9 @@ def sheet(design: Hardware) -> Sheet:
         facts.append(("Spacing", f"{number(design.bundle.spacing, mm)}\u202f{mm.symbol}"))
         facts.append(("Hold", str(design.serves)))
         facts.append(("Strings", str(design.strings)))
+        if seat := design.seat:
+            facts.append(("Pin spacing", f"{number(seat.spacing, mm)}\u202f{mm.symbol}"))
+            facts.append(("Pins above bundle center", f"{number(seat.rise, mm)}\u202f{mm.symbol}"))
         if design.drop is not None:
             facts.append(("Drop", f"{number(design.drop, mm)}\u202f{mm.symbol}"))
         if design.strength is not None:
@@ -206,6 +209,17 @@ def sheet(design: Hardware) -> Sheet:
     facts.append(("Hold", str(design.hold)))
     if isinstance(design, DiscString):
         facts.append(("Discs", str(design.discs)))
+        if design.material:
+            facts.append(("Disc material", design.material.name))
+        if design.fittings:
+            facts.extend(
+                [
+                    ("Disc pitch", f"{number(design.pitch, mm)}\u202f{mm.symbol}"),
+                    ("Tower end", f"{number(design.fittings.tower_end, mm)}\u202f{mm.symbol}"),
+                    ("Line end", f"{number(design.fittings.line_end, mm)}\u202f{mm.symbol}"),
+                    ("Pin to pin", f"{number(design.span)}\u202f{m.symbol}"),
+                ]
+            )
         if design.diameter is not None:
             facts.append(("Disc diameter", f"{number(design.diameter, mm)}\u202f{mm.symbol}"))
         if design.length is not None:

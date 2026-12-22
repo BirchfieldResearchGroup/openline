@@ -125,6 +125,18 @@ def test_a_specification_gives_a_string_s_family_then_each_field_it_has() -> Non
     ]
 
 
+def test_the_seated_v_lists_the_discs_end_fittings_and_lower_pins() -> None:
+    string = dict(hardware.sheet(disc_string.SUSPENSION_765_35).facts)
+    assert string["Disc material"] == "Glass"
+    assert string["Disc pitch"] == "170\u202fmm"
+    assert string["Tower end"] == "720\u202fmm"
+    assert string["Line end"] == "270\u202fmm"
+    assert string["Pin to pin"] == "6.94\u202fm"
+    plate = dict(hardware.sheet(yoke.SIX_381_V).facts)
+    assert plate["Pin spacing"] == "600\u202fmm"
+    assert plate["Pins above bundle center"] == "900\u202fmm"
+
+
 def test_a_string_is_drawn_alone_as_it_is_on_a_structure() -> None:
     string = disc_string.TM_1A_230_12
     support = Support(Wire.PHASE, Point(m(0), m(0), m(0)), Hold.SUSPENSION)
@@ -240,7 +252,7 @@ def test_string_choices_keep_catalog_and_local_keys_and_distinguish_matching_nam
         "string-5",
     ]
     labels = [choice.label for choice, _ in choices]
-    assert labels[:2] == ["TM-1A · 12 discs", "TM-1A · 14 discs"]
+    assert labels[:2] == ["TM-1A, 12 discs", "TM-1A, 14 discs"]
     assert len(set(labels)) == len(labels)
 
 

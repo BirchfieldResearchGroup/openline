@@ -32,7 +32,8 @@ class CatalogDirective(SphinxDirective):
     def design(self, reference: str) -> tuple[str, Design]:
         group, _, _ = reference.rpartition(".")
         try:
-            depends.note(self.env, catalog.group(group).source)
+            family = catalog.group(group)
+            depends.note(self.env, family.source, *family.resources)
             return group, catalog.resolve(reference)
         except ValueError as error:
             raise self.error(str(error)) from error
@@ -46,7 +47,7 @@ class Catalog(CatalogDirective):
     def run(self) -> list[nodes.Node]:
         reference = self.arguments[0]
         family = catalog.group(reference)
-        depends.note(self.env, family.source)
+        depends.note(self.env, family.source, *family.resources)
         listed = list(family.entries.items())
         if not listed:
             raise self.error(f"No designs in catalog module {reference!r}")
@@ -154,7 +155,7 @@ class Example(SphinxDirective):
                     artifact = directory / f"{Path(path).stem}-{index}.{extension}"
                     artifact.write_bytes(content)
                     if downloads.children:
-                        downloads += nodes.Text(" · ")
+                        downloads += nodes.Text(" or ")
                     downloads += addnodes.download_reference(
                         "",
                         extension.upper(),

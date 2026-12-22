@@ -1,10 +1,11 @@
 """A lattice tower, by its parts."""
 
+from dataclasses import replace
 from typing import Any
 
 from openline.catalog._group import Group
 from openline.materials import Steel
-from openline.structures import Ground, LineAngle, LowestCrossarm, Tower
+from openline.structures import Envelope, Ground, LineAngle, LowestCrossarm, Tower
 from openline.structures.geometry import Face, Point, TransversePoint
 from openline.structures.members import Bar, Chord, Role, Truss
 from openline.structures.panels import (
@@ -19,8 +20,11 @@ from openline.structures.panels import (
     PanelRun,
     Peak,
 )
-from openline.structures.supports import Hold, Support, Wire
-from openline.units import degrees, ft_in, kv, m, mm
+from openline.structures.schedule import Piece, Schedule
+from openline.structures.supports import Hold, Support, VSeat, Wire
+from openline.units import degrees, ft_in, kg_per_m3, kv, m, mm
+
+from . import _drawing
 
 _entries: dict[str, Tower[Any]] = {}
 
@@ -10686,4 +10690,55 @@ TYRANNOSAURUS = _entries["TYRANNOSAURUS"] = Tower(
 )
 
 
-group = Group("structures.tower", Tower, __file__, _entries)
+def _patagotitan() -> Tower[Ground]:
+    """Single-circuit 765 kV suspension tower with a six-conductor V-string assembly."""
+    drawing, steel = _drawing.steel("patagotitan", density=kg_per_m3(7850))
+
+    def split(schedule: Schedule, *, quadrants: bool = False) -> tuple[Schedule, ...]:
+        # Each leg occupies one quadrant. Each peak stays on one side.
+        def side(p: Point) -> tuple[bool, bool]:
+            return p.across.si > 0, quadrants and p.along.si > 0
+
+        buckets: dict[tuple[bool, bool], list[Piece]] = {}
+        for piece in schedule.pieces:
+            if side(piece.start) != side(piece.end):
+                raise ValueError(f"{piece.mark} crosses between parts")
+            buckets.setdefault(side(piece.start), []).append(piece)
+        return tuple(replace(schedule, pieces=tuple(b)) for b in buckets.values())
+
+    pins = drawing["pins"]
+    seat = VSeat(m(2 * pins["ear"]), m(pins["drop"]))
+
+    def phase(center: Point) -> Support:
+        mounts = tuple(
+            Point(center.across + m(dx), center.along, m(pins["z_hang"]))
+            for dx in (-pins["hx"], pins["hx"])
+        )
+        return Support(Wire.PHASE, center, Hold.V_STRING, mounts=mounts, seat=seat)
+
+    half = m(drawing["width"] / 2)
+    return Tower(
+        name="Patagotitan",
+        datum=Ground((m(0),)),
+        voltages=(kv(765),),
+        line_angles=(),
+        envelope=Envelope(-half, half, m(drawing["top"])),
+        bases=(Base(m(0), m(drawing["base"])),),
+        legs=tuple(Leg(construction=s) for s in split(steel["Legs"], quadrants=True)),
+        body=(Body(construction=steel["BodyBracing"]),),
+        head=(Head(construction=steel["Fork"]),),
+        crossarms=(Crossarm(construction=steel["Bridge"]),),
+        peaks=tuple(Peak(construction=s) for s in split(steel["Peaks"])),
+        supports=(
+            *(Support(Wire.SHIELD, _drawing.point(p), Hold.CLAMP) for p in drawing["shields"]),
+            *(phase(_drawing.point(p)) for p in drawing["phases"]),
+        ),
+        details=_drawing.Details("patagotitan"),
+    )
+
+
+PATAGOTITAN = _entries["PATAGOTITAN"] = _patagotitan()
+
+group = Group(
+    "structures.tower", Tower, __file__, _entries, resources=_drawing.resources("patagotitan")
+)

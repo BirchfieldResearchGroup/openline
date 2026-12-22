@@ -16,8 +16,9 @@ from openline.structures import Datum, Frame, Pole, Structure, Tower
 from openline.structures.geometry import Point, TransversePoint, apart
 from openline.structures.members import Bar, Beam, Davit, Rectangle, Role, Truss
 from openline.structures.panels import Part
+from openline.structures.schedule import Schedule
 from openline.structures.supports import Support
-from openline.units import Length, degrees, ft, inch, kv, m, mm
+from openline.units import Length, degrees, ft, inch, kg, kv, m, mm
 
 from ..figures import elevation
 from ..figures.elevation import Strings, Yokes
@@ -108,7 +109,7 @@ def string_choices(structure: Structure[Any]) -> list[tuple[Choice, Strings]]:
 
 def bundle_choices(structure: Structure[Any]) -> list[tuple[Choice, Yokes]]:
     """Each way the catalog's yokes hold its phases' bundles, as ``matching.matches`` tries
-    them (``bundled``): one conductor, then each bundle a yoke fits at every phase support."""
+    them (``bundled``). A fixed two-pin seat requires a matching yoke."""
     found = []
     for i, yokes in enumerate(bundled(structure.phases, catalog.of(Yoke)), start=1):
         first = next((yoke for yoke in yokes if yoke is not None), None)
@@ -271,7 +272,7 @@ def conductor_positions(structure: Structure[Any]) -> Block | None:
         return None
     first = len(headers) - 3
     return Block(
-        "Conductor positions",
+        "Bundle centers" if all(s.seat for s in structure.phases) else "Conductor positions",
         headers,
         rows,
         frozenset(range(first, len(headers))),
@@ -330,6 +331,55 @@ def spacings(structure: Structure[Any]) -> Block | None:
         frozenset(range(len(headers) - 2 - spatial, len(headers))),
         (),
         choices=tuple(choices),
+    )
+
+
+def angles(schedules: tuple[Schedule, ...]) -> Block:
+    """Totals per drawing group, including every physical leg and peak once."""
+    groups: dict[str, list[Schedule]] = {}
+    for schedule in schedules:
+        groups.setdefault(schedule.group, []).append(schedule)
+    return Block(
+        "Angle schedule",
+        [("Group", ""), ("Pieces", ""), ("Cut length", m.symbol), ("Mass", kg.symbol)],
+        [
+            [
+                name,
+                str(sum(len(s.pieces) for s in parts)),
+                f"{sum(s.cut_length.to(m) for s in parts):.3f}",
+                f"{sum(s.mass.to(kg) for s in parts):.2f}",
+            ]
+            for name, parts in groups.items()
+        ],
+        frozenset({1, 2, 3}),
+        (),
+    )
+
+
+def pins(structure: Structure[Any]) -> Block | None:
+    """Upper and lower attachment points of each seated V, in the tower's coordinates."""
+    rows = [
+        [str(index), *point(mount), *point(pin), meters(length)]
+        for index, support in enumerate(structure.phases, 1)
+        if support.seat is not None
+        for mount, pin, length in zip(support.mounts, support.pins, support.legs, strict=True)
+    ]
+    if not rows:
+        return None
+    return Block(
+        "V-string pins",
+        [
+            ("Support", ""),
+            *(
+                (f"{end} {axis}", m.symbol)
+                for end in ("Upper", "Lower")
+                for axis in ("across", "along", "height")
+            ),
+            ("Length", m.symbol),
+        ],
+        rows,
+        frozenset(range(1, 8)),
+        (),
     )
 
 
@@ -426,6 +476,8 @@ def sheet(structure: Structure[Any]) -> Sheet:
         )
     if block := supports(structure):
         blocks.append(block)
+    if block := pins(structure):
+        blocks.append(block)
     if strings := offered(structure):
         blocks.append(hardware.listed(strings))
     if positions := conductor_positions(structure):
@@ -454,6 +506,8 @@ def sheet(structure: Structure[Any]) -> Sheet:
             blocks.append(beams("Braces", structure.braces))
         if arms := [arm for arm in structure.crossarms if isinstance(arm, Davit)]:
             blocks.append(davits(arms))
+    if isinstance(structure, Tower) and structure.schedules:
+        blocks.append(angles(structure.schedules))
     if block := bars(structure.parts):
         blocks.append(block)
     return Sheet(facts, blocks)

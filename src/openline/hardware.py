@@ -4,14 +4,16 @@ yokes that hold a bundle's conductors."""
 import math
 from collections.abc import Iterable, Sequence
 
+from openline.materials import Glass, Porcelain
 from openline.records import Design, Record
-from openline.structures.supports import Hold, Support
+from openline.structures.supports import Hold, Support, VSeat
 from openline.units import Angle, Force, Length, Voltage, degrees, m, mm
 
 __all__ = [
     "Bundle",
     "CompositeString",
     "DiscString",
+    "Fittings",
     "Hardware",
     "InsulatorString",
     "Yoke",
@@ -113,7 +115,11 @@ class InsulatorString(Hardware):
     def fits(self, support: Support) -> bool:
         """Whether it can hold the wire at ``support``: it suits it, and gives its design length
         where the wire hangs from it."""
-        return self.suits(support) and (self.design_length is not None or not support.hangs)
+        return (
+            self.suits(support)
+            and support.seat is None
+            and (self.design_length is not None or not support.hangs)
+        )
 
 
 class CompositeString(InsulatorString):
@@ -125,6 +131,19 @@ class CompositeString(InsulatorString):
         super().__post_init__()
 
 
+class Fittings(Record, kw_only=False):
+    """Lengths along a V-string leg outside the disc stack."""
+
+    tower_end: Length
+    """From the tower pin to the first disc."""
+    line_end: Length
+    """From the last disc to the yoke pin."""
+
+    def __post_init__(self) -> None:
+        if not all(0 <= v.si < math.inf for v in (self.tower_end, self.line_end)):
+            raise ValueError("invalid fitting length")
+
+
 class DiscString(InsulatorString):
     """A string of suspension discs with its hardware."""
 
@@ -134,9 +153,19 @@ class DiscString(InsulatorString):
     """Disc diameter, when specified."""
     length: Length | None = None
     """Length of the stacked discs, when specified."""
+    fittings: Fittings | None = None
+    """End fittings when the two pins and the stack define a V-string leg."""
+    material: type[Glass | Porcelain] | None = None
+    """The insulating material of the discs, where given."""
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        if self.fittings is not None and (
+            self.hold is not Hold.SUSPENSION
+            or self.length is None
+            or self.design_length is not None
+        ):
+            raise ValueError("a fitted V-string needs a suspension stack without a design length")
         sizes = (v.si for v in (self.diameter, self.length) if v is not None)
         if self.discs < 1 or any(not math.isfinite(v) or v <= 0 for v in sizes):
             raise ValueError("a disc string needs discs and positive finite dimensions")
@@ -156,18 +185,32 @@ class DiscString(InsulatorString):
         return ", ".join(filter(None, (self.name, f"{self.discs} discs", voltage)))
 
     @property
+    def pitch(self) -> Length | None:
+        """Axial length per disc when the stack length is known."""
+        return self.length / self.discs if self.length is not None else None
+
+    @property
     def span(self) -> Length:
-        """Overall length, or the disc stack length where only the stack is drawn."""
+        """Overall length including known fittings, or just the stack when given alone."""
         if self.design_length is not None:
             return self.design_length
         assert self.length is not None
+        if self.fittings is not None:
+            return self.fittings.tower_end + self.length + self.fittings.line_end
         return self.length
 
     def fits(self, support: Support) -> bool:
         """Whether it can hold the wire at ``support``, its discs fitting each string the
         structure fixes there."""
-        stack = self.length
-        return super().fits(support) and (stack is None or all(stack <= g for g in support.legs))
+        if self.fittings is not None:
+            return (
+                self.suits(support)
+                and support.seat is not None
+                and all(math.isclose(self.span.si, g.si, abs_tol=1e-6) for g in support.legs)
+            )
+        return super().fits(support) and (
+            self.length is None or all(self.length <= g for g in support.legs)
+        )
 
 
 class Yoke(Hardware):
@@ -186,10 +229,16 @@ class Yoke(Hardware):
     drop: Length | None = None
     """How much lower it hangs its bundle's top row than one conductor held at the same
     support; none at a strain support, where the bundle lies about the string's end."""
+    pin_spacing: Length | None = None
+    """Spacing of distinct V-string pins above the top row, where specified."""
     strength: Force | None = None
     """Its rated ultimate load, where given."""
 
     def __post_init__(self) -> None:
+        if self.pin_spacing is not None and (
+            self.serves is not Hold.V_STRING or not 0 < self.pin_spacing.si < math.inf
+        ):
+            raise ValueError("invalid yoke pin spacing")
         if self.bundle.count < 2:
             raise ValueError("a yoke holds two conductors or more")
         if self.hold not in (Hold.SUSPENSION, Hold.STRAIN) or self.strings < 1:
@@ -231,19 +280,36 @@ class Yoke(Hardware):
         """Whether it holds a bundle as ``support`` does (``serves``)."""
         return support.hold is self.serves
 
+    @property
+    def seat(self) -> VSeat | None:
+        """Lower pin positions relative to the bundle center for a two-pin V."""
+        if self.pin_spacing is None:
+            return None
+        assert self.drop is not None
+        return VSeat(self.pin_spacing, self.drop + max(z for _, z in self.bundle.offsets()))
+
     def fits(self, support: Support) -> bool:
-        """Whether it can hold its bundle at ``support``: it suits it."""
-        return self.suits(support)
+        """Match the support type and both dimensions of its seat, where specified."""
+        if not self.suits(support):
+            return False
+        a, b = self.seat, support.seat
+        if a is None or b is None:
+            return a is b
+        return math.isclose(a.spacing.si, b.spacing.si, abs_tol=1e-9) and math.isclose(
+            a.rise.si, b.rise.si, abs_tol=1e-9
+        )
 
 
 def bundled(
     supports: Sequence[Support], yokes: Iterable[Yoke]
 ) -> tuple[tuple[Yoke | None, ...], ...]:
     """Each way to hold the phases at ``supports``, a yoke for each or none: one conductor at
-    each, then each bundle that one of ``yokes`` fitting each support holds, the first that
-    does at each."""
+    each when no seat requires a yoke, then each bundle that fits every support, using
+    the first compatible yoke at each."""
     yokes = tuple(yokes)
-    found: list[tuple[Yoke | None, ...]] = [tuple(None for _ in supports)]
+    found: list[tuple[Yoke | None, ...]] = []
+    if all(s.seat is None for s in supports):
+        found.append(tuple(None for _ in supports))
     for bundle in dict.fromkeys(yoke.bundle for yoke in yokes):
         each = tuple(
             next((y for y in yokes if y.bundle == bundle and y.fits(at)), None) for at in supports

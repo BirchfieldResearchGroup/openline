@@ -14,6 +14,7 @@ class Group[T: Design]:
     source: str
     entries: Mapping[str, T]
     aliases: Mapping[str, str] = field(default_factory=dict)
+    resources: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if any(type(value) is not self.cls for value in self.entries.values()):

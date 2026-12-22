@@ -1,6 +1,7 @@
 """Line geometry, stringing conditions, and circuits. Lines are user-defined."""
 
 from collections.abc import Iterable
+from itertools import pairwise
 from typing import Any
 
 from openline.conductors import Conductor
@@ -72,16 +73,22 @@ class Phase(Record):
     catenary it hangs in."""
     insulator: InsulatorString | None = None
     """Its string at each support; none where a string does not set where the wire is held: in
-    a clamp, on a post or pin, or on a string the structure fixes."""
+    a clamp, on a post or pin, or at a common pin. A seated V requires both legs."""
     yoke: Yoke | None = None
-    """What holds its conductors as a bundle at each support; none for one conductor."""
+    """What holds its conductors as a bundle at each support, if bundled."""
+    spacers: tuple[Length, ...] = ()
+    """Bundle spacer distances along the span from the first structure."""
 
     def __post_init__(self) -> None:
         if not self.supports:
             raise ValueError("a phase needs a support")
+        if self.spacers and self.yoke is None:
+            raise ValueError("spacers require a bundle")
         for support in self.supports:
             if support.wire is not Wire.PHASE:
                 raise ValueError(f"a phase is held at a phase support, not a {support.wire}'s")
+            if support.seat is not None and (self.yoke is None or self.insulator is None):
+                raise ValueError("a fixed seat needs the strings and yoke")
             if self.insulator is None and support.hangs:
                 raise ValueError("a phase hung from a suspension support needs its string")
             for hardware in (self.insulator, self.yoke):
@@ -145,6 +152,7 @@ class Circuit(Record):
         *,
         insulator: InsulatorString | None = None,
         yoke: Yoke | None = None,
+        spacers: tuple[Length, ...] = (),
         voltage: Voltage | None = None,
         voltage_class: Voltage | None = None,
         labels: tuple[str, ...] = (),
@@ -161,6 +169,7 @@ class Circuit(Record):
                 strung=strung,
                 insulator=insulator,
                 yoke=yoke,
+                spacers=spacers,
             )
             for given in at
         )
@@ -179,13 +188,22 @@ class Shield(Record):
     strung: Strung
     """How it is strung, which with its weight and the temperature sets the catenary it hangs
     in."""
+    dampers: tuple[Length, ...] = ()
+    """Damper distances along the span from the first structure."""
 
     @classmethod
     def each(
-        cls, conductor: Conductor, at: Iterable[Support], strung: Strung
+        cls,
+        conductor: Conductor,
+        at: Iterable[Support],
+        strung: Strung,
+        *,
+        dampers: tuple[Length, ...] = (),
     ) -> tuple["Shield", ...]:
         """Place the same grounded shield wire at each supplied support."""
-        return tuple(cls(conductor=conductor, support=s, strung=strung) for s in at)
+        return tuple(
+            cls(conductor=conductor, support=s, strung=strung, dampers=dampers) for s in at
+        )
 
 
 class Line(Record):
@@ -229,11 +247,20 @@ class Line(Record):
         name, datum = self.structure.name, self.structure.datum
         if datum.heights and self.height not in datum.heights:
             raise ValueError(f"{name} is not built at {self.height}; its {datum}")
+
+        def check_stations(stations: tuple[Length, ...]) -> None:
+            if any(not 0 < x.si < self.span.si for x in stations) or any(
+                a >= b for a, b in pairwise(stations)
+            ):
+                raise ValueError("accessory positions must increase within the span")
+
         held = self.structure.supports  # searched in order: a structure's own supports match first
         for circuit in self.circuits:
             for phase in circuit.phases:
+                check_stations(phase.spacers)
                 if any(support not in held for support in phase.supports):
                     raise ValueError(f"{name} holds no phase there")
         for shield in self.shields:
+            check_stations(shield.dampers)
             if shield.support not in held or shield.support.wire is not Wire.SHIELD:
                 raise ValueError(f"{name} holds no shield wire there")

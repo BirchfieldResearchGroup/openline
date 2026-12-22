@@ -76,7 +76,7 @@ def specification(reference: str, name: str, design: Design) -> str:
     its summary as its description."""
     title, details = named(design)
     beneath = (
-        f":::{{container}} openline-subtitle\n{' · '.join(details)}\n:::\n\n" if details else ""
+        f":::{{container}} openline-subtitle\n{', '.join(details)}\n:::\n\n" if details else ""
     )
     return (
         described(f"{', '.join([title, *details])}. {summary(design)}.", orphan=True)

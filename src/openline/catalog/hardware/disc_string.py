@@ -1,9 +1,10 @@
 """Disc strings for overhead transmission lines."""
 
 from openline.catalog._group import Group
-from openline.hardware import DiscString
+from openline.hardware import DiscString, Fittings
+from openline.materials import Glass
 from openline.structures.supports import Hold
-from openline.units import Length, ft_in, inch, kv, m
+from openline.units import Length, ft_in, inch, kv, m, mm
 
 _entries: dict[str, DiscString] = {}
 
@@ -113,5 +114,14 @@ SUSPENSION_765_34 = _entries["SUSPENSION_765_34"] = DiscString(
     voltage=kv(765), hold=Hold.SUSPENSION, discs=34, diameter=inch(8), length=ft_in(15, 4)
 )
 
+SUSPENSION_765_35 = _entries["SUSPENSION_765_35"] = DiscString(
+    voltage=kv(765),
+    hold=Hold.SUSPENSION,
+    discs=35,
+    diameter=mm(280),
+    length=35 * mm(170),
+    fittings=Fittings(mm(720), mm(270)),
+    material=Glass,
+)
 
 group = Group("hardware.disc_string", DiscString, __file__, _entries)

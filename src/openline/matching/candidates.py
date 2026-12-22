@@ -313,7 +313,7 @@ def _laid(supports: Iterable[Support], *, mirrored: bool) -> frozenset[tuple[obj
         return replace(point, across=-point.across) if mirrored else point
 
     return frozenset(
-        (s.wire, s.hold, side(s.point), frozenset(map(side, s.mounts))) for s in supports
+        (s.wire, s.hold, s.seat, side(s.point), frozenset(map(side, s.mounts))) for s in supports
     )
 
 
@@ -331,7 +331,7 @@ def held_with(
     every = structure.circuits
     chosen = [every[i] for i in (range(len(every)) if circuits is None else circuits)]
     phases = [support for supports in chosen for support in supports]
-    hanging = [support for support in phases if support.hangs]
+    hanging = [support for support in phases if support.hangs or support.seat is not None]
     options: list[InsulatorString | None] = [None]
     if hanging:
         options = [s for s in strings if all(s.fits(at) for at in hanging)]
@@ -349,6 +349,8 @@ def held_with(
                 for supports in chosen
             )
         )
+    if not ways:
+        raise Missing("no compatible yokes")
     return tuple(ways)
 
 

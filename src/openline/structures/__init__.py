@@ -7,6 +7,7 @@ Coordinates run across the line, along it, and up from the structure datum.
 import math
 import re
 from abc import ABC
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import Self
 
@@ -15,11 +16,13 @@ from openline.records import Design, Missing, Record
 from openline.structures.geometry import Point
 from openline.structures.members import Bar, Beam, Davit, PoleProfile
 from openline.structures.panels import Base, Body, Crossarm, Head, Leg, Part, Peak
+from openline.structures.schedule import Component, Schedule
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import Angle, Length, Voltage
 
 __all__ = [
     "Datum",
+    "Envelope",
     "Frame",
     "Ground",
     "LineAngle",
@@ -133,7 +136,7 @@ class Structure[D: Datum](Design):
 
     @property
     def parts(self) -> tuple[Part, ...]:
-        """Its parts drawn as panels or bars, from its legs up; a tower's alone."""
+        """Tower parts in order from the legs up."""
         return ()
 
     @property
@@ -180,9 +183,33 @@ class Structure[D: Datum](Design):
         return tuple(support.raised(height) for support in self.supports)
 
 
+class Envelope(Record, kw_only=False):
+    """Physical limits of a tower's front elevation, including the outer steel."""
+
+    left: Length
+    """Leftmost offset from the centerline."""
+    right: Length
+    """Rightmost offset from the centerline."""
+    top: Length
+    """Height of the top above the datum."""
+
+    def __post_init__(self) -> None:
+        if not self.left < self.right or not all(
+            math.isfinite(v.si) for v in (self.left, self.right, self.top)
+        ):
+            raise ValueError("invalid tower envelope")
+
+    @property
+    def width(self) -> Length:
+        """Overall width across the line."""
+        return self.right - self.left
+
+
 class Tower[D: Datum](Structure[D]):
     """A lattice tower, by its parts."""
 
+    envelope: Envelope | None = None
+    """Overall extent where the drawing specifies it separately from working points."""
     bases: tuple[Base, ...]
     """How wide it stands on the ground, at each height it gives."""
     body: tuple[Body, ...]
@@ -195,6 +222,19 @@ class Tower[D: Datum](Structure[D]):
     """Its crossarms."""
     peaks: tuple[Peak, ...]
     """Its peaks, holding its shield wires."""
+    details: Sequence[Component] = ()
+    """Additional component geometry in drawing order, where available."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        marks = [piece.mark for s in self.schedules for piece in s.pieces]
+        if len(marks) != len(set(marks)):
+            raise ValueError("piece marks must be unique across tower parts")
+
+    @property
+    def schedules(self) -> tuple[Schedule, ...]:
+        """Schedules in part order, omitting parts drawn as panels or trusses."""
+        return tuple(p.construction for p in self.parts if isinstance(p.construction, Schedule))
 
     @property
     def parts(self) -> tuple[Part, ...]:

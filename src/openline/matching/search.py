@@ -69,6 +69,8 @@ def matches(
     of equal length, each must fit N times the branch series impedance and 1/N of its total
     shunt admittance. Equal errors are ordered by count, then catalog order.
 
+    A support with two distinct lower V-string pins requires matching strings and a yoke.
+
     Candidates hang on ``structures``, by default those of the lowest voltage the catalog lists
     at or above ``voltage``, a given structure at the lowest it lists at or above ``voltage``, a
     davit pole on its reference pole; strung with ``conductors``, by default every phase

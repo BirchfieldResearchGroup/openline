@@ -74,5 +74,13 @@ SIX_406_V = _entries["SIX_406_V"] = Yoke(
     bundle=Bundle(6, inch(16)), hold=Hold.SUSPENSION, strings=2, drop=inch(8.8)
 )
 
+_SIX = Bundle(6, mm(381))
+SIX_381_V = _entries["SIX_381_V"] = Yoke(
+    hold=Hold.SUSPENSION,
+    strings=2,
+    bundle=_SIX,
+    pin_spacing=mm(600),
+    drop=mm(900) - max(z for _, z in _SIX.offsets()),
+)
 
 group = Group("hardware.yoke", Yoke, __file__, _entries)

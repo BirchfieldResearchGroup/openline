@@ -1,5 +1,6 @@
 """Where a structure holds its wires, and how."""
 
+import math
 from dataclasses import replace
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Self
@@ -11,7 +12,7 @@ from openline.units import Length, m
 if TYPE_CHECKING:
     from openline.hardware import InsulatorString, Yoke
 
-__all__ = ["Hold", "Support", "Wire"]
+__all__ = ["Hold", "Support", "VSeat", "Wire"]
 
 
 class Wire(Enum):
@@ -36,7 +37,7 @@ class Hold(Enum):
     SUSPENSION = auto()
     """Hanging from an insulator string below the point."""
     V_STRING = auto()
-    """Hanging where two insulator strings meet."""
+    """Hanging from a pair of inclined insulator strings."""
     STRAIN = auto()
     """In line with the wire: an insulator string takes its pull."""
     POST = auto()
@@ -48,6 +49,19 @@ class Hold(Enum):
         return self.name.lower().replace("_", "-")
 
 
+class VSeat(Record, kw_only=False):
+    """The two lower pins of a V, centered over the bundle."""
+
+    spacing: Length
+    """Transverse distance between the pins."""
+    rise: Length
+    """Height of the pin centers above the bundle center."""
+
+    def __post_init__(self) -> None:
+        if not all(0 < v.si < math.inf for v in (self.spacing, self.rise)):
+            raise ValueError("invalid V pin spacing or rise")
+
+
 class Support(Record, kw_only=False):
     """Where a structure holds a wire, and how:
     ``Support(Wire.PHASE, Point(ft_in(3, 6), ft(0), -ft_in(3, 6)), Hold.SUSPENSION)``."""
@@ -57,7 +71,7 @@ class Support(Record, kw_only=False):
     point: Point | TransversePoint
     """Where it holds the wire's hardware: the mount a string hangs from or pulls on, or the
     clamp, post or pin; with ``mounts``, the wire itself. Across and up alone where its drawing
-    gives no offset along the line."""
+    gives no offset along the line. With a seat this point is the bundle center."""
     hold: Hold
     """How it holds the wire."""
     circuit: int | None = 1
@@ -66,8 +80,17 @@ class Support(Record, kw_only=False):
     mounts: tuple[Point | TransversePoint, ...] = ()
     """Where the structure fixes the strings that hold the wire at ``point``: a V's two, or a
     jumper's one; none where the line's string sets where the wire hangs."""
+    seat: VSeat | None = None
+    """Where a V's lower pins lie when the drawing locates them separately."""
 
     def __post_init__(self) -> None:
+        if self.seat is not None and (
+            self.hold is not Hold.V_STRING
+            or len(self.mounts) != 2
+            or self.mounts[0].across >= self.mounts[1].across
+            or any(a.height <= b.height for a, b in zip(self.mounts, self.pins, strict=True))
+        ):
+            raise ValueError("invalid V seat")
         if self.circuit is not None and self.circuit < 1:
             raise ValueError("circuits are numbered from 1")
         if self.hold is Hold.V_STRING and len(self.mounts) != 2:
@@ -88,10 +111,17 @@ class Support(Record, kw_only=False):
         return self.hold is Hold.SUSPENSION and not self.mounts
 
     @property
+    def pins(self) -> tuple[Point | TransversePoint, ...]:
+        """Lower ends of the fixed strings in mount order, coincident for a common pin."""
+        if self.seat is None:
+            return (self.point,) * len(self.mounts)
+        half = self.seat.spacing / 2
+        return tuple(self.point.moved(x, self.seat.rise) for x in (-half, half))
+
+    @property
     def legs(self) -> tuple[Length, ...]:
-        """How long each string the structure fixes is, mount to wire: in space, or across and
-        up where either end is known in the front elevation alone."""
-        return tuple(m(apart(mount, self.point)) for mount in self.mounts)
+        """Pin-to-pin lengths in space or, for a front view alone, in projection."""
+        return tuple(m(apart(a, b)) for a, b in zip(self.mounts, self.pins, strict=True))
 
     def raised(self, by: Length) -> Self:
         """The support, ``by`` higher."""
@@ -104,10 +134,13 @@ class Support(Record, kw_only=False):
     def spread(self, by: float) -> Self:
         """The support, ``by`` times as far across from the centerline."""
         point, *mounts = (replace(p, across=p.across * by) for p in (self.point, *self.mounts))
+        if self.seat is not None and by < 0:
+            mounts.reverse()
         return replace(self, point=point, mounts=tuple(mounts))
 
     def end(self, insulator: "InsulatorString | None" = None) -> Point | TransversePoint:
-        """Where it holds one conductor with ``insulator``: at ``point`` where the structure
+        """The bundle center for a seated V. Otherwise where a single conductor sits
+        with ``insulator``, at ``point`` where the structure
         fixes the wire or holds it in a clamp, on a post or pin; a suspension string's design
         length below its mount; a strain string's design length ahead of its pin, along the
         line, where the pin's place along the line is known."""
@@ -126,15 +159,20 @@ class Support(Record, kw_only=False):
         self, insulator: "InsulatorString | None" = None, yoke: "Yoke | None" = None
     ) -> tuple[Point | TransversePoint, ...]:
         """Where it holds each conductor, with ``insulator`` and ``yoke``: one at its ``end``;
-        a bundle hung from a suspension or V-string support with its top row the yoke's drop
-        below that end, and a bundle held at a strain support, clamp, post or pin about it."""
+        a bundle centered at its seat or hanging below its string end by the yoke's drop.
+        A strain support, clamp, post or pin holds the bundle about its end."""
         end = self.end(insulator)
         if yoke is None:
+            if self.seat is not None:
+                raise ValueError("a fixed seat needs its yoke")
             return (end,)
+        if not yoke.fits(self):
+            raise ValueError("the yoke does not fit this support")
+        if self.seat is not None and insulator is not None and not insulator.fits(self):
+            raise ValueError("the string does not reach the seat pins")
         offsets = yoke.bundle.offsets()
         lift = m(0)
-        if self.hold in (Hold.SUSPENSION, Hold.V_STRING):
-            if yoke.drop is None:
-                raise ValueError(f"a {self.hold} support needs a yoke that hangs its bundle")
+        if self.seat is None and self.hold in (Hold.SUSPENSION, Hold.V_STRING):
+            assert yoke.drop is not None
             lift = -max(up for _, up in offsets) - yoke.drop
         return tuple(end.moved(out, up + lift) for out, up in offsets)
