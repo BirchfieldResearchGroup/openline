@@ -6,11 +6,12 @@ from typing import Any
 from openline import mechanical
 from openline.conductors import Conductor
 from openline.lines import Line
+from openline.materials import Material
 from openline.records import Record
 from openline.structures import Structure
 from openline.structures.geometry import Face, Point
 from openline.structures.members import Member
-from openline.structures.schedule import Solid
+from openline.structures.schedule import Owner, Solid
 from openline.units import Force, Length
 
 
@@ -29,12 +30,18 @@ class Item(Record):
     """What the shape represents."""
     shape: Solid | Segment | Point
     """Solid, schematic line or point location, in assembly coordinates."""
+    axis: Segment | None = None
+    """Structural working line, independent of a solid's cut faces when specified."""
     phase: str | None = None
     """Phase on a drawing, or a line's qualified phase label."""
     station: Length | None = None
     """Structure or accessory distance from the span origin. None on a continuous wire."""
     face: Face | None = None
     """Restrict to this view when one coordinate is unknown and stored as zero."""
+    material: type[Material] | None = None
+    """Specified material of the physical part, when known."""
+    owner: Owner | None = None
+    """Which part of the installation supplies this shape."""
 
 
 class SpanWire(Record):

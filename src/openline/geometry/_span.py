@@ -6,7 +6,7 @@ from itertools import chain
 from openline import mechanical
 from openline.lines import Line, Phase, Shield
 from openline.structures.geometry import Point
-from openline.structures.schedule import Tube
+from openline.structures.schedule import Owner, Tube
 from openline.units import Length, Temperature, m
 
 from ._model import Item, SpanWire
@@ -68,6 +68,7 @@ def _curve(wire: SpanWire, stations: tuple[Length, ...]) -> Item:
         mark=wire.mark,
         name="shield wire" if shield else "conductor",
         group="ShieldWires" if shield else "Conductors",
+        owner=Owner.CONDUCTOR,
         phase=wire.phase,
         shape=Tube(path, (wire.radius,) * len(path), False, "conductor"),
     )

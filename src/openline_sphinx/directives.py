@@ -15,7 +15,7 @@ from sphinx.util.docutils import SphinxDirective
 from sphinx.util.typing import OptionSpec
 
 from openline import catalog
-from openline.drawing import Drawing
+from openline.drawing import Drawing, Scene
 from openline.records import Design
 
 from . import depends, figures, plots, provenance, tables, validation
@@ -138,7 +138,7 @@ class Example(SphinxDirective):
                 ),
             )
         )
-        views = {key: value for key, value in values.items() if isinstance(value, Drawing)}
+        views = {key: value for key, value in values.items() if isinstance(value, Drawing | Scene)}
         if drawn or views:
             key = hashlib.sha256(f"{self.env.docname}:{path}".encode()).hexdigest()[:12]
             directory = Path(self.env.doctreedir) / "plots" / key
@@ -147,17 +147,23 @@ class Example(SphinxDirective):
             # documentation's root, so an absolute path on POSIX would not be found.
             page = Path(self.env.srcdir, self.env.docname).parent
             for name, view in views.items():
-                # Large inventories can contribute thousands of elements. Keep each sheet
-                # in its own SVG so the example page stays small and the view is reusable.
-                artifact = directory / f"{Path(path).stem}-{name}.svg"
+                extension = "glb" if isinstance(view, Scene) else "svg"
+                artifact = directory / f"{Path(path).stem}-{name}.{extension}"
                 view.save(artifact)
                 uri = Path(os.path.relpath(artifact, page)).as_posix()
-                shown.append(nodes.image(uri=uri, alt=view.title))
+                if isinstance(view, Drawing):
+                    # Keep large diagrams outside the example page.
+                    shown.append(nodes.image(uri=uri, alt=view.title))
+                    title = view.title
+                else:
+                    title = name.replace("_", " ").capitalize()
                 shown.append(
                     nodes.paragraph(
                         "",
                         "",
-                        addnodes.download_reference("", f"{view.title} (SVG)", reftarget=uri),
+                        addnodes.download_reference(
+                            "", f"{title} ({extension.upper()})", reftarget=uri
+                        ),
                     )
                 )
             for index, figure in enumerate(drawn, start=1):

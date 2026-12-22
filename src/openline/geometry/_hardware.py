@@ -85,6 +85,8 @@ def _item(detail: Detail) -> Item:
         name=detail.name,
         shape=detail.shape,
         phase=detail.phase,
+        material=detail.component.material,
+        owner=detail.owner,
     )
 
 
@@ -108,6 +110,7 @@ def _strings(index: int, unit: Mounting, phase: str | None) -> Iterator[Item]:
             mark=mark,
             group="Insulators",
             name="string",
+            owner=Owner.STRING,
             phase=phase,
             shape=Segment(start, end),
             face=face,
@@ -124,6 +127,8 @@ def _strings(index: int, unit: Mounting, phase: str | None) -> Iterator[Item]:
                 mark=f"{mark}/{i + 1}",
                 group="Insulators",
                 name="disc envelope",
+                owner=Owner.STRING,
+                material=string.material,
                 phase=phase,
                 face=face,
                 shape=Cylinder(
@@ -144,6 +149,7 @@ def _yoke(index: int, unit: Mounting, phase: str | None) -> Iterator[Item]:
                 mark=f"yoke/{index + 1}",
                 group="Hardware",
                 name="yoke",
+                owner=Owner.YOKE,
                 phase=phase,
                 face=Face.TRANSVERSE if isinstance(p, TransversePoint) else None,
                 shape=Segment(point(center), point(p)),

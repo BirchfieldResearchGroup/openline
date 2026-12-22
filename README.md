@@ -35,7 +35,7 @@ mass = mechanical.mass(DRAKE)  # 1.63 kg/m
 | `conductors`, `structures`, `hardware` | Construction rules, geometry and fittings |
 | `lines` | Line assembly, circuits, shield wires and stringing conditions |
 | `geometry` | Locate structural parts, installed hardware and sagging wires along a span |
-| `drawing` | Elevations, plans, isometric views and span profiles in SVG or PNG |
+| `drawing` | SVG and PNG diagrams, GLB scenes, STEP assemblies and DXF working lines |
 | `matching` | Fit catalog lines to a branch equivalent |
 | `electrical` | Line impedance and admittance, sequence values, wave propagation, and conductor resistance |
 | `ratings` | Ampacity and conductor temperature, steady or transient, by IEEE Std 738-2023 |
@@ -47,7 +47,10 @@ mass = mechanical.mass(DRAKE)  # 1.63 kg/m
 | `units` | Typed quantities and scalar, complex, or matrix unit conversion |
 
 See the [765 kV example](examples/lines/patagotitan.py) to inspect a tower's connections
-and draw its installed span. SVG is built in. Install `openline[drawing]` for PNG output.
+and draw its installed span. SVG and GLB work with the base install. Install
+`openline[drawing]` for PNG or `openline[step,dxf]` for both CAD formats.
+The [geometry and drawing guide](docs/api/common/geometry.md) shows how to export
+a structure, installed span or individual connection.
 
 Calculations take a conductor's construction, its materials and its standard alone; the catalog
 holds no reported values. The

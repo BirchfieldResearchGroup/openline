@@ -1,7 +1,7 @@
-"""Standalone diagrams of structures and their installed spans.
+"""Standalone diagrams and spatial scenes of structures and their installed spans.
 
-All views return a :class:`Drawing`. SVG output needs only OpenLine.
-Install ``openline[drawing]`` to save PNG images.
+SVG and GLB output need only OpenLine.
+Install ``openline[drawing]`` for PNG, ``openline[step]`` for STEP or ``openline[dxf]`` for DXF.
 """
 
 from typing import Any
@@ -9,13 +9,16 @@ from typing import Any
 from openline.geometry import Assembly, assemble
 from openline.lines import Line
 from openline.structures import Structure
-from openline.units import Temperature
+from openline.units import Length, Temperature, mm
 
 from . import _elevation
 from ._projection import View, render
+from ._scene import Scene
 from ._sheet import Drawing, sheet
 
-__all__ = ["Drawing", "elevation", "isometric", "plan", "profile"]
+__all__ = ["Drawing", "Scene", "elevation", "isometric", "plan", "profile", "scene"]
+
+_TOLERANCE = mm(0.5)
 
 
 def elevation(design: Structure[Any] | Line) -> Drawing:
@@ -43,6 +46,20 @@ def _resolve(design: Structure[Any] | Line | Assembly, temperature: Temperature 
             raise ValueError("an assembly already has its wires resolved")
         return design
     return assemble(design, temperature=temperature)
+
+
+def scene(
+    design: Structure[Any] | Line | Assembly,
+    *,
+    temperature: Temperature | None = None,
+    tolerance: Length = _TOLERANCE,
+) -> Scene:
+    """Prepare a structure or installed span for selection and GLB, STEP or DXF export.
+
+    The default chord tolerance is 0.5 mm. Only shapes located in space are included.
+    Pass a line to select a temperature or an assembly to reuse its resolved geometry.
+    """
+    return Scene._build(_resolve(design, temperature), tolerance)
 
 
 def plan(

@@ -9,7 +9,7 @@ from openline.structures import Frame, Pole, PoleTop, Structure
 from openline.structures.geometry import Face, Point, TransversePoint
 from openline.structures.members import Beam, Davit, Truss
 from openline.structures.panels import Bracing, Edge, Panel, PanelRun
-from openline.structures.schedule import Prism, Schedule
+from openline.structures.schedule import Owner, Prism, Schedule
 from openline.units import Length, m
 
 from ._model import Item, Segment
@@ -113,7 +113,15 @@ def _poles(structure: Frame[Any, Any] | Pole[Any, Any], height: Length | None) -
     for i, member in enumerate((*structure.crossarms, *structure.braces), 1):
         if isinstance(member, Beam):
             for j, solid in enumerate(_beams(member), 1):
-                yield Item(mark=f"beam/{i}/{j}", name="beam", group="Framing", shape=solid)
+                yield Item(
+                    mark=f"beam/{i}/{j}",
+                    name="beam",
+                    group="Framing",
+                    shape=solid,
+                    axis=Segment(member.start, member.end),
+                    material=member.material,
+                    owner=Owner.TOWER,
+                )
             continue
         if isinstance(member, Davit):
             if not isinstance(structure, Pole) or member not in structure.davit_radii:
@@ -136,7 +144,15 @@ def framing(structure: Structure[Any], height: Length | None = None) -> Iterator
         built = part.construction
         if isinstance(built, Schedule):
             for piece in built.pieces:
-                yield Item(mark=piece.mark, name=piece.role, group=built.group, shape=piece.solid)
+                yield Item(
+                    mark=piece.mark,
+                    name=piece.role,
+                    group=built.group,
+                    shape=piece.solid,
+                    axis=Segment(piece.start, piece.end),
+                    material=built.material,
+                    owner=Owner.TOWER,
+                )
             continue
         group = type(part).__name__
         if isinstance(built, Truss):
@@ -147,6 +163,8 @@ def framing(structure: Structure[Any], height: Length | None = None) -> Iterator
                     group=group,
                     shape=Segment(bar.start, bar.end),
                     face=built.face,
+                    material=built.material,
+                    owner=Owner.TOWER,
                 )
         else:
             for j, segment in enumerate(outline(built), 1):

@@ -22,6 +22,9 @@ class Placement:
     def point(self, p: Point) -> Point:
         return Point(p.across + self.across, p.along + self.along, p.height + self.up)
 
+    def segment(self, axis: Segment) -> Segment:
+        return Segment(self.point(axis.start), self.point(axis.end))
+
     def shape(self, shape: Solid | Segment | Point) -> Solid | Segment | Point:
         if not (self.across.si or self.along.si or self.up.si):
             return shape
@@ -36,4 +39,12 @@ class Placement:
 
 def installed(items: tuple[Item, ...], station: Length, height: Length) -> tuple[Item, ...]:
     place = Placement(m(0), station, height)
-    return tuple(replace(item, shape=place.shape(item.shape), station=station) for item in items)
+    return tuple(
+        replace(
+            item,
+            shape=place.shape(item.shape),
+            axis=place.segment(item.axis) if item.axis is not None else None,
+            station=station,
+        )
+        for item in items
+    )

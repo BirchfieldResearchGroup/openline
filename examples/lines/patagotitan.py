@@ -88,4 +88,9 @@ installed_shield_sag = assembly.wires[-1].sag
 # %% Plot
 structure_view = drawing.isometric(tower)
 span_view = drawing.profile(assembly)
-# To save a view locally, call span_view.save("span.svg").
+tower_scene = drawing.scene(tower)
+span_scene = drawing.scene(assembly)
+# Save a viewer file, working lines or the solid assembly at the far splice.
+# tower_scene.save("tower.glb")
+# span_scene.save("span.dxf")
+# span_scene.isolate(connection=splice.mark, station=span).save("splice.step")
