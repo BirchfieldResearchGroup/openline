@@ -58,6 +58,29 @@ class Block(Record):
         positive(u.Area, self.shear, self.tension)
 
 
+class TransferLimit(Record):
+    """Project resistance for the complete attachment at the joint datum.
+
+    Supply the pure resultant force and pure resultant moment intercepts
+    for a linear interaction envelope. The envelope must cover every
+    direction and the entire load path, including any eccentricity.
+    This is a specified resistance, independent of the bolt design rules.
+    """
+
+    joint: str
+    member: str
+    force: u.Force
+    moment: u.Moment
+
+    def __post_init__(self) -> None:
+        if not self.joint.strip() or not self.member.strip():
+            raise ValueError("specify joint and member marks")
+        if self.force is None or self.moment is None:
+            raise ValueError("a transfer limit needs both resistance intercepts")
+        positive(u.Force, self.force)
+        positive(u.Moment, self.moment)
+
+
 class Connection(Record):
     """Design data for one member at a joint. Give minimum available distances."""
 
@@ -167,7 +190,7 @@ def assess(
     joint: Joint,
     t: Transfer,
     grade: type[Material],
-    detail: Connection | None,
+    detail: Connection | TransferLimit | None,
     redundant: bool,
 ) -> list[Check]:
     def row(
@@ -194,6 +217,26 @@ def assess(
             applicable=applicable,
         )
 
+    if isinstance(detail, TransferLimit):
+        action = t.load
+        force = u.n(math.hypot(action.across.si, action.along.si, action.up.si))
+        moment = u.n_m(
+            math.hypot(action.moment_across.si, action.moment_along.si, action.moment_up.si)
+        )
+        return [
+            row(
+                "Force and moment",
+                "Specified attachment envelope",
+                force.si / detail.force.si + moment.si / detail.moment.si,
+                1.0,
+                inputs=(
+                    ("Resultant force", force),
+                    ("Force limit", detail.force),
+                    ("Resultant moment", moment),
+                    ("Moment limit", detail.moment),
+                ),
+            )
+        ]
     if detail is None:
         return [row("Attachment", "4", reason=f"Specify {t.member} connection design data")]
     rows: list[Check] = []

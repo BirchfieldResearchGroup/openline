@@ -15,6 +15,7 @@ from openline.structures.geometry import Point, TransversePoint
 from openline.structures.supports import Hold, Support
 
 from .._errors import Unresolved
+from .._mass import Seat
 from ..loads import Load, SpanLoad
 from ..results import Issue, SupportResult
 from .suspension import State, Suspension
@@ -41,6 +42,7 @@ class _Support:
     strings: Suspension
     wires: list[Span]
     equipment: Array
+    upper: Array
 
     def force(self, position: Array) -> Array:
         result = self.equipment.copy()
@@ -67,14 +69,16 @@ class _Support:
             else (),
             reactions=tuple(
                 Load(joint=joint, across=u.n(f[0]), along=u.n(f[1]), up=u.n(f[2]))
-                for joint, f in zip(self.at.joints, state.forces, strict=True)
+                for joint, f in zip(self.at.joints, state.forces + self.upper, strict=True)
             ),
             pins=tuple(_position(pin) for pin in state.pins),
             pulls=tuple(wire.pull(state.center - self.center) for wire in self.wires),
         )
 
 
-def _installed(tower: Tower[Any], at: Support, wires: list[Span], equipment: Array) -> _Support:
+def _installed(
+    tower: Tower[Any], at: Support, wires: list[Span], equipment: Array, upper: Array
+) -> _Support:
     if not at.joints:
         raise Missing("explicit mounting joints")
     joints = {j.mark: j for j in tower.connections}
@@ -84,7 +88,7 @@ def _installed(tower: Tower[Any], at: Support, wires: list[Span], equipment: Arr
             raise Missing(f"{mark} needs a coincident mounting joint")
 
     if at.hold in (Hold.CLAMP, Hold.PIN, Hold.POST):
-        return _Support(at, mounts, mounts[0], Suspension(), wires, equipment)
+        return _Support(at, mounts, mounts[0], Suspension(), wires, equipment, upper)
 
     phases = [s.phase for s in wires if s.phase is not None]
     hardware = phases[0] if phases else next((m for m in tower.mountings if m.at == at), None)
@@ -101,7 +105,9 @@ def _installed(tower: Tower[Any], at: Support, wires: list[Span], equipment: Arr
         length = string.design_length.si
         az = wire.action.bearing.si
         center = mounts[0] + wire.sign * length * np.array([math.sin(az), math.cos(az), 0.0])
-        return _Support(at, mounts, center, Suspension((length,), strain=True), wires, equipment)
+        return _Support(
+            at, mounts, center, Suspension((length,), strain=True), wires, equipment, upper
+        )
     if not at.mounts:
         if string is None or string.design_length is None:
             raise Missing("suspension string length")
@@ -121,7 +127,7 @@ def _installed(tower: Tower[Any], at: Support, wires: list[Span], equipment: Arr
                 raise Missing("distance from yoke pin to bundle")
             drop = yoke.drop.si + max(up.si for _, up in yoke.bundle.offsets())
             center[2] -= drop
-    return _Support(at, mounts, center, Suspension(legs, half, drop), wires, equipment)
+    return _Support(at, mounts, center, Suspension(legs, half, drop), wires, equipment, upper)
 
 
 @dataclass
@@ -147,7 +153,7 @@ class Spans:
                 issues.append(Issue(support=support.at, reason=str(exc)))
                 continue
             for i, row in enumerate(where):
-                forces[row] += state.forces[i]
+                forces[row] += state.forces[i] + support.upper[i]
                 if jac is not None:
                     for j, column in enumerate(where):
                         blocks[row, column] += jac[i * 3 : i * 3 + 3, j * 3 : j * 3 + 3]
@@ -158,7 +164,10 @@ class Spans:
 
 
 def assemble(
-    tower: Tower[Any], actions: list[tuple[float, SpanLoad]], equipment: dict[Support, Array]
+    tower: Tower[Any],
+    actions: list[tuple[float, SpanLoad]],
+    equipment: dict[Seat, Array],
+    joint: dict[str, Array],
 ) -> Spans | None:
     """Resolve each assembly once, after all case factors have been applied."""
     grouped: dict[Support, list[Span]] = defaultdict(list)
@@ -167,11 +176,19 @@ def assemble(
             grouped[wire.support].append(wire)
     assemblies = []
     issues = []
-    for support in dict.fromkeys((*grouped, *equipment)):
+    for support in dict.fromkeys((*grouped, *(s for s, _ in equipment))):
         try:
-            assemblies.append(
-                _installed(tower, support, grouped[support], equipment.get(support, np.zeros(3)))
+            load = equipment.get((support, None), np.zeros(3))
+            upper = np.array(
+                [equipment.get((support, i), np.zeros(3)) for i in range(len(support.joints))]
             )
+            # A fitting entirely on a mount needs no suspended equilibrium
+            # when neither a wire nor equipment pulls on the lower pins.
+            if support not in grouped and (support, None) not in equipment:
+                for mark, force in zip(support.joints, upper, strict=True):
+                    joint[mark][:3] += force
+                continue
+            assemblies.append(_installed(tower, support, grouped[support], load, upper))
         except Missing as error:
             issues.append(Issue(support=support, reason=str(error)))
     if issues:

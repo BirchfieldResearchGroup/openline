@@ -107,12 +107,12 @@ without selecting a design standard.
 The generated lattice example has an elastic factor below one under steel
 weight with the stated joints. Use it to study stability.
 
-Patagotitan's 580 installed angles match their schedules. The drawing
-leaves 76 member ends open and six hangers without a path to the steel.
-An equilibrium model still needs member and joint behavior, eccentric
-load paths, foundation restraints, elastic properties and the remaining
-equipment weights and attachments. `review.issues` identifies the affected
-marks and supports. `print(review)` groups repeated findings.
+The [Patagotitan example](../../examples/lines/patagotitan.md) solves two
+adjacent spans on a proposed 765 kV suspension tower. Its 580 angles meet
+at 704 joints, including 24 added for the analysis. Read
+`PATAGOTITAN.assumptions` before using the results. The proposed frame
+fails checks even in the installed case. Readiness means the solver has
+the inputs it needs. Capacity depends on the loads and resistance checks.
 
 `response.iterations` records the corrections at each load step.
 `response.force_error` and `response.moment_error` measure the largest
@@ -183,7 +183,9 @@ report.save("portal.html")
 ```
 
 With checks, use `reporting.structural(study, strength, service, soil)` for
-results from the same study. The report keeps each
+results from the same study. Set `summary=True` for a short report with
+the model assumptions, case outcomes, governing ratios and checks without
+results. The full report keeps each
 combination, its convergence history, simultaneous cuts, reactions and
 check inputs. CSV identifies every value by table, row and field. For PDF,
 install `openline[reports]`. See `examples/lines/benchmark.py` for a

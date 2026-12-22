@@ -70,8 +70,11 @@ The checks cover selected rules of
 [ASCE/SEI 10-15](https://sp360.asce.org/personifyebusiness/Merchandise/Product-Details/productId/233128914).
 A pass applies to the checks performed. It does not certify a structure.
 
-- Treat each marked member as one design panel. Establish the governing slenderness,
-  flat width to the fillet and critical net section, including any short-leg adjustment.
+- Give intermediate lateral supports as distances in `Member.bracing`.
+  They must be through joints. Both sides enter the end moment check.
+  Use governing slenderness and effective lengths for the full mark.
+  Establish flat width to the fillet and the critical net section,
+  including any short-leg adjustment.
   The column curve uses the local stress from Section 3.7 for plain angles.
   Establish full effectiveness separately for other shapes.
 - Bending uses installed principal axes. In Section 3.13 the governing cut
@@ -84,6 +87,11 @@ A pass applies to the checks performed. It does not certify a structure.
   bore lengths for thickness. Opening tension requires a stated prying force.
   Establish the mating part, welds, anchorages, splices, redundant bracing
   system and any out-of-plane load sharing separately.
+- Where a project specifies resistance for a complete attachment, give
+  `asce10.TransferLimit(joint="J4", member="L2", force=F, moment=M)`.
+  This checks the sum of the force and moment resultant ratios at that
+  joint. The intercepts must cover all directions. The report identifies
+  this project envelope separately from detailed bolt checks.
 
 ```{openline:api} openline.limits.asce10
 ```
@@ -92,6 +100,10 @@ A pass applies to the checks performed. It does not certify a structure.
 
 Give limits for the selected service cases. For drift, give a reference
 joint at another elevation. Hardware checks use the solved string state.
+`Hardware.tension` limits the tension at each lower pin. `Hardware.reaction`
+limits the largest upper pin or clamp resultant including direct equipment
+loads. A suspended mass is shared equally among the upper mounts for free
+vibration of the tower.
 
 ```python
 from openline.limits import serviceability

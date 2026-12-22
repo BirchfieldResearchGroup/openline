@@ -10,9 +10,9 @@ cited_by = [
     "openline.catalog.hardware.yoke",
 ]
 pending = [
-    "Verification of load paths and restraints, load cases, connection and foundation capacities",
-    "Attachment of waist side struts BO025 through BO028 and individual hole patterns",
-    "Shield construction, stringing temperature and earth model",
+    "Verify proposed sections, bracing, rigid fixity, load paths, installed hardware and masses",
+    "Detail holes, fasteners, plates, welds, diaphragms and foundations for the site",
+    "Confirm shield, stringing, earth, weather and project design combinations",
     "Independent insulation coordination and electrical verification",
 ]
 
@@ -23,6 +23,15 @@ members = "pylon_765kV_members.csv"
 members_sha256 = "8821ce936737dab1abb1df07924a8f24ff148b010218737379c3538de6ec3ac2"
 spec = "pylon_765kV_spec.json"
 spec_sha256 = "3c213d1701372dad048032561b94f5d6f485df6115c47ce814c34096ce384ad8"
+
+[conditions.analysis]
+status = "Proposed design for analysis. The original generator sized members by proportion and provided no connection or load-case design."
+source = "pylon765/README.md lines 46-48"
+framing = "J0001 through J0680 retain all original participants. Extend 48 clips and six waist plates. Connect all 76 free ends and six hanger diaphragms. Add eight elbows, four upper splices, two tips, eight peak feet and two shield supports."
+datums = "Move hanger datums to the upper pins and footing datums to the pier axes at grade. Keep all cut faces, bolt groups, marked solids and working points."
+materials = "Proposed flexural angle steel Fy 350 MPa, Fu 450 MPa. Structural steel for gross fittings and guard wires. Concrete 2400 kg/m3."
+equipment = "Assume 8.5 kg per disc, 5 kg per phase clamp and 2 kg per damper weight. Project the first solid center onto each leg. Include the pier once and let adjacent spans carry wire."
+basis = "examples/lines/patagotitan.py records the proposed site actions, drilling deduction, member, attachment and foundation limits. The design fails checks."
 
 [conditions.geometry]
 axes = ["across", "along", "up"]

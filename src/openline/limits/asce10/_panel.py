@@ -59,6 +59,7 @@ class Panel(Record):
     case: str
     result: MemberResult
     angle: float
+    bracing: tuple[u.Length, ...] = ()
 
     def row(
         self,
@@ -98,7 +99,17 @@ class Panel(Record):
     def peaks(self, *, ends: bool = False) -> tuple[Cut, Cut]:
         if ends:
             cuts = end_cuts(self.result)
-            cuts = (cuts[0], cuts[-1])
+            # Both sides of a physical restraint may transmit distinct
+            # couples. Mesh subdivisions and equipment points are not braces.
+            cuts = (
+                cuts[0],
+                *(
+                    p
+                    for p in cuts[1:-1]
+                    if any(abs(p.station.si - s.si) <= 1e-9 for s in self.bracing)
+                ),
+                cuts[-1],
+            )
         else:
             c, s = math.cos(self.angle), math.sin(self.angle)
             cuts = tuple(

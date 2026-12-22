@@ -38,8 +38,8 @@ def test_working_lines_are_independent_of_cut_steel(
     tower_scene: drawing.Scene, tmp_path: Path
 ) -> None:
     space = modelspace(tower_scene, tmp_path / "tower.DXF")
-    assert Counter(e.dxftype() for e in space) == {"LINE": 580, "POLYLINE": 20, "POINT": 685}
-    assert Counter(e.dxf.layer for e in space.query("POINT")) == {"Connections": 680, "Supports": 5}
+    assert Counter(e.dxftype() for e in space) == {"LINE": 580, "POLYLINE": 20, "POINT": 709}
+    assert Counter(e.dxf.layer for e in space.query("POINT")) == {"Connections": 704, "Supports": 5}
     assert Counter(e.dxf.layer for e in space.query("POLYLINE")) == {
         "Conductors": 18,
         "ShieldWires": 2,

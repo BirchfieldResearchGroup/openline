@@ -20,7 +20,17 @@ from openline.structures.connections import Attachment, Connection, Incidence, I
 from openline.structures.geometry import Point
 from openline.structures.members import Behavior
 from openline.structures.panels import Body
-from openline.structures.schedule import AtJoint, Component, OnMember, Piece, Schedule
+from openline.structures.schedule import (
+    AtJoint,
+    Between,
+    Component,
+    OnMember,
+    OnSpan,
+    OnSupport,
+    Owner,
+    Piece,
+    Schedule,
+)
 from openline.structures.sections import EqualAngle, Pipe
 from openline.structures.supports import Hold, Support, VSeat, Wire
 
@@ -335,3 +345,66 @@ def test_ice_on_a_square_corner_angle() -> None:
         m.Exposure(0.5, above=u.m(8), below=u.m(2))
     with pytest.raises(ValueError, match="unknown"):
         m.analyze(tower, replace(case, loads=(replace(ICE, volumes=(("Unknown", u.m3(0)),)),)))
+
+
+def test_direct_and_suspended_string_loads_balance_at_the_two_upper_pins() -> None:
+    from openline.limits import serviceability
+
+    frame = steel(V)
+    item = Component(
+        mark="D",
+        name="Disc",
+        group="String",
+        shapes=(frame.pieces["P"].solid,),
+        support=0,
+        owner=Owner.STRING,
+        attachment=OnSupport(leg=0, fraction=0.25),
+        mass=u.kg(100),
+    )
+    cable = replace(item, mark="C", owner=Owner.CONDUCTOR, attachment=OnSpan())
+    link = replace(
+        item,
+        mark="L",
+        owner=Owner.TOWER,
+        support=None,
+        attachment=Between(AtJoint("A"), AtJoint("B")),
+    )
+    model = replace(
+        frame, inventory=Inventory(components=(item, cable, link), connections=frame.connections)
+    )
+    ice = replace(ICE, volumes=(("D", u.m3(1 / 9)), ("L", u.m3(0))))
+    case = m.LoadCase(name="Mass", loads=(m.SelfWeight(), ice))
+    result = m.analyze(model, case)
+    state = result.support(V)
+    weight = 200 * u.GRAVITY
+    left, right = state.reactions
+    assert left.up.si == pytest.approx(-weight * 0.875)
+    assert right.up.si == pytest.approx(-weight * 0.125)
+    assert state.tensions[0].si == pytest.approx(weight * 0.125 * 5 / 4)
+    assert abs(result.reaction("A").up.si - result.reaction("B").up.si) == pytest.approx(
+        0.75 * weight
+    )
+    scores = serviceability.check(
+        result, hardware=(serviceability.Hardware(support=V, reaction=u.kn(1)),)
+    )
+    assert len(scores.failed) == 1
+    assert scores.failed[0].load == left
+    direct = replace(item, attachment=OnSupport(leg=0, fraction=0.0))
+    fixed = replace(frame, inventory=Inventory(components=(direct,), connections=frame.connections))
+    only = m.analyze(fixed, m.LoadCase(name="Direct", loads=(m.SelfWeight(),)))
+    assert not only.supports
+    assert (only.reaction("A").up - only.reaction("B").up).si == pytest.approx(100 * u.GRAVITY)
+    with pytest.raises(ValueError, match="weather load from the span"):
+        m.analyze(model, replace(case, loads=(replace(ice, volumes=(("C", u.m3(1)),)),)))
+    with pytest.raises(ValueError, match="valid supporting mount"):
+        replace(
+            frame,
+            inventory=Inventory(
+                components=(replace(item, attachment=OnSupport(leg=2)),),
+                connections=frame.connections,
+            ),
+        )
+    with pytest.raises(ValueError, match="partial"):
+        OnSupport(fraction=0.8)
+    with pytest.raises(ValueError, match="distinct"):
+        Between(AtJoint("A"), AtJoint("A"))

@@ -30,6 +30,9 @@
 * - Patagotitan, 20 wires at 15 °C and 60 Hz
   - Direct earth integrals and a constrained current solve with the same internal impedances
   - `tests/openline/test_bundles.py`
+* - Patagotitan, proposed frame
+  - Weight balance, connected ends, plate and bolt ownership, shared face equilibrium and reactions at both V-string pins
+  - [Patagotitan](../examples/lines/patagotitan.md) and `tests/openline/mechanical`
 * - IEEE 738 rating
   - The standard's three benchmark results
   - [IEEE 738 example](../examples/ratings/ieee738.md)

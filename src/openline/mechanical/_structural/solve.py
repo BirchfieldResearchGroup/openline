@@ -16,6 +16,7 @@ from openline.structures.members import Behavior
 from .._errors import Instability, Nonconvergence
 from .._loading import Loading
 from ..results import Step, SupportResult
+from . import shared
 from .elements import AXIAL, equivalent
 from .ground import ground
 from .model import Model, locate
@@ -115,6 +116,8 @@ def validate(model: Model, loading: Loading, order: int) -> None:
         raise ValueError("use first or second order")
     for mark, load in loading.joint.items():
         if not np.any(load[3:]):
+            continue
+        if any(t.child == mark for t in model.ties):
             continue
         j = model.joints[mark] + 3
         # Free columns are orthonormal in the unfixed rotation subspace.
@@ -227,7 +230,12 @@ def solve(model: Model, loading: Loading, order: int, steps: int) -> Solution:
     while targets:
         factor = targets.pop()
         initial = displacement.copy()
-        displacement[model.fixed] = factor * prescribed[model.fixed]
+        fixed_delta = np.zeros_like(displacement)
+        fixed_delta[model.fixed] = factor * prescribed[model.fixed] - displacement[model.fixed]
+        for tie in model.ties:
+            i, j = model.joints[tie.parent], model.joints[tie.child]
+            fixed_delta[j : j + 6] = tie.shift @ fixed_delta[i : i + 6]
+        displacement += fixed_delta
         previous_error = math.inf
         previous = displacement.copy()
         trials = 0
@@ -264,8 +272,9 @@ def solve(model: Model, loading: Loading, order: int, steps: int) -> Solution:
                     continue
                 raise
             residual = factor * applied - internal - resistance
-            force_error = float(np.max(np.abs(residual[translation]), initial=0))
-            moment_error = float(np.max(np.abs(residual[rotation]), initial=0))
+            balance = shared.collect(model, residual)
+            force_error = float(np.max(np.abs(balance[translation]), initial=0))
+            moment_error = float(np.max(np.abs(balance[rotation]), initial=0))
             # Scale like quantities together. The floors are 1 N and 1 N m.
             current = np.maximum(np.abs(factor * applied), np.abs(internal))
             ends = np.abs(actions.reshape(-1, 6))

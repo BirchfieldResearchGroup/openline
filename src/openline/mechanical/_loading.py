@@ -9,10 +9,9 @@ import numpy as np
 from openline import units as u
 from openline.structures import Tower
 from openline.structures._spatial import Array
-from openline.structures.supports import Support
 
 from ._errors import Unresolved
-from ._mass import masses
+from ._mass import Seat, masses
 from ._span import Spans, assemble
 from ._weather import apply
 from .loads import (
@@ -49,7 +48,7 @@ def resolve(tower: Tower[Any], case: LoadCase | Combination) -> Loading:
     strain: dict[str, float] = defaultdict(float)
     concentrated: dict[str, dict[float, Array]] = {}
     actions: list[tuple[float, SpanLoad]] = []
-    equipment: dict[Support, Array] = defaultdict(lambda: np.zeros(3))
+    equipment: dict[Seat, Array] = defaultdict(lambda: np.zeros(3))
     issues: list[Issue] = []
     materials = {p.mark: s.material for s in tower.schedules for p in s.pieces}
     joints = {j.mark: j for j in tower.connections}
@@ -62,7 +61,9 @@ def resolve(tower: Tower[Any], case: LoadCase | Combination) -> Loading:
         for load in group.loads:
             if isinstance(load, SelfWeight):
                 try:
-                    members, items, carried = masses(tower)
+                    members, items, carried, suspended = masses(tower)
+                    for seat, total in suspended.items():
+                        equipment[seat][2] -= factor * u.GRAVITY * total
                     for mark, rows in carried.items():
                         for station, mass in rows.items():
                             stations = concentrated.setdefault(mark, {})
@@ -85,11 +86,11 @@ def resolve(tower: Tower[Any], case: LoadCase | Combination) -> Loading:
             elif isinstance(load, Equipment):
                 if load.support not in tower.supports:
                     raise ValueError("equipment belongs to a different structure")
-                equipment[load.support] += factor * np.array(
+                equipment[load.support, None] += factor * np.array(
                     [load.across.si, load.along.si, load.up.si]
                 )
             elif isinstance(load, Wind | Ice):
-                issues.extend(apply(tower, loading, load, factor, ice))
+                issues.extend(apply(tower, loading, load, factor, ice, equipment))
             elif isinstance(load, Movement | Load):
                 if load.joint not in joints:
                     raise ValueError(f"unknown joint {load.joint}")
@@ -133,7 +134,7 @@ def resolve(tower: Tower[Any], case: LoadCase | Combination) -> Loading:
                     factor * materials[load.member].expansion.si * (load.final.si - load.initial.si)
                 )
     try:
-        loading.spans = assemble(tower, actions, equipment)
+        loading.spans = assemble(tower, actions, equipment, forces)
     except Unresolved as error:
         issues.extend(error.issues)
 

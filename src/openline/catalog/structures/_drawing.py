@@ -6,7 +6,6 @@ module only decodes the larger drawing tables kept alongside those declarations.
 
 import json
 from collections.abc import Iterator
-from dataclasses import dataclass
 from importlib.resources import files
 from typing import Any
 
@@ -18,6 +17,7 @@ from openline.hardware import Armour, Clamp, Fitting, Ring
 from openline.materials import Aluminum, Concrete, Copper, Steel
 from openline.structures.connections import BoltGroup, Connection, Incidence, Inventory
 from openline.structures.geometry import Point
+from openline.structures.members import Behavior
 from openline.structures.schedule import (
     Bolt,
     Component,
@@ -31,7 +31,7 @@ from openline.structures.schedule import (
     Tube,
 )
 from openline.structures.sections import EqualAngle
-from openline.units import Density, m
+from openline.units import m
 
 _DATA = files("openline.catalog.structures") / "_data"
 
@@ -56,21 +56,24 @@ def _prism(first: list[list[float]], last: list[list[float]]) -> Prism:
     return Prism(tuple(map(point, first)), tuple(map(point, last)))
 
 
-def steel(name: str, *, density: Density) -> tuple[dict[str, Any], dict[str, Schedule]]:
+def steel(
+    name: str, *, material: type[Steel], behavior: Behavior
+) -> tuple[dict[str, Any], dict[str, Schedule]]:
     """Drawing dimensions and steel grouped by the marks on the drawing."""
     drawing = json.loads((_DATA / name / "steel.json").read_text(encoding="utf8"))
     groups = {}
     for group, rows in drawing.pop("groups").items():
         groups[group] = Schedule(
             group=group,
-            material=Steel,
-            density=density,
+            material=material,
+            density=material.density,
             pieces=tuple(
                 Piece(
                     point(start),
                     point(end),
                     mark=mark,
                     role=role,
+                    behavior=behavior,
                     section=EqualAngle(m(leg), m(thickness)),
                     solid=_prism(first, last),
                 )
@@ -160,56 +163,48 @@ def _fittings(rows: list[list[Any]]) -> dict[str, Fitting]:
     return result
 
 
-@dataclass(frozen=True, slots=True)
-class InventoryFile:
-    """Defer loading the complete drawing until a tower's details are requested."""
-
-    name: str
-
-    def __call__(self) -> Inventory:
-        data = json.loads((_DATA / self.name / "details.json").read_text(encoding="utf8"))
-        fittings = _fittings(data["fittings"])
-        components = {row[0] for row in data["components"]}
-        attachments = {}
-        for mark, member, station in data["attachments"]:
-            if mark not in components or mark in attachments:
-                raise ValueError(f"invalid attachment for {mark}")
-            attachments[mark] = OnMember(member, m(station))
-        if unknown := fittings.keys() - components:
-            raise ValueError(f"unknown fitting marks {sorted(unknown)}")
-        ends = _bolt_ends(data["components"], data["bolt"])
-        materials = {c.__name__: c for c in (Aluminum, Concrete, Copper, Steel)}
-        return Inventory(
-            components=tuple(
-                Component(
-                    mark=mark,
-                    name=name,
-                    group=group,
-                    owner=Owner[owner],
-                    support=support,
-                    phase=phase,
-                    material=materials[material] if material else None,
-                    fitting=fittings.get(mark),
-                    attachment=attachments.get(mark),
-                    shapes=(*_solids(shapes), *ends.get(mark, ())),
-                )
-                for mark, group, name, owner, support, phase, material, shapes in data["components"]
-            ),
-            connections=tuple(
-                Connection(
-                    mark=mark,
-                    name=name,
-                    point=point(at),
-                    members=tuple(Incidence(member, end) for member, end in members),
-                    parts=tuple(parts),
-                    bolt_groups=tuple(
-                        BoltGroup(bolts=tuple(marks), members=tuple(pieces), parts=tuple(items))
-                        for marks, pieces, items in assignments
-                    ),
-                )
-                for mark, name, at, members, parts, assignments in data["connections"]
-            ),
-        )
-
-    def __str__(self) -> str:
-        return "Component and connection drawing"
+def inventory(name: str) -> Inventory:
+    """Decode only the physical marks, dimensions and recorded incidences."""
+    data = json.loads((_DATA / name / "details.json").read_text(encoding="utf8"))
+    fittings = _fittings(data["fittings"])
+    components = {row[0] for row in data["components"]}
+    attachments = {}
+    for mark, member, station in data["attachments"]:
+        if mark not in components or mark in attachments:
+            raise ValueError(f"invalid attachment for {mark}")
+        attachments[mark] = OnMember(member, m(station))
+    if unknown := fittings.keys() - components:
+        raise ValueError(f"unknown fitting marks {sorted(unknown)}")
+    ends = _bolt_ends(data["components"], data["bolt"])
+    materials = {c.__name__: c for c in (Aluminum, Concrete, Copper, Steel)}
+    return Inventory(
+        components=tuple(
+            Component(
+                mark=mark,
+                name=name,
+                group=group,
+                owner=Owner[owner],
+                support=support,
+                phase=phase,
+                material=materials[material] if material else None,
+                fitting=fittings.get(mark),
+                attachment=attachments.get(mark),
+                shapes=(*_solids(shapes), *ends.get(mark, ())),
+            )
+            for mark, group, name, owner, support, phase, material, shapes in data["components"]
+        ),
+        connections=tuple(
+            Connection(
+                mark=mark,
+                name=name,
+                point=point(at),
+                members=tuple(Incidence(member, end) for member, end in members),
+                parts=tuple(parts),
+                bolt_groups=tuple(
+                    BoltGroup(bolts=tuple(marks), members=tuple(pieces), parts=tuple(items))
+                    for marks, pieces, items in assignments
+                ),
+            )
+            for mark, name, at, members, parts, assignments in data["connections"]
+        ),
+    )

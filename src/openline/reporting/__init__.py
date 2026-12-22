@@ -46,13 +46,15 @@ def structural(
     basis: str = "",
     assumptions: tuple[str, ...] = (),
     drawings: tuple[Drawing, ...] = (),
+    summary: bool = False,
     buckling: Buckling | None = None,
     modes: tuple[Mode, ...] = (),
 ) -> Report:
     """Keep every case, including unsuccessful cases, with its inputs and checks.
 
     Supply checks on the same study or response. A pass applies only to the
-    specified rules. Optional drawings are placed in the order provided.
+    specified rules. Set summary=True for governing checks, missing inputs
+    and analysis outcomes without the detailed schedules and cut tables.
     """
     if any(group.source != source for group in checks):
         raise ValueError("report checks must use the same response or study")
@@ -73,7 +75,9 @@ def structural(
         drawings,
         tuple(
             t
-            for t in tables(source, checks, name, revision, basis, assumptions, buckling, modes)
+            for t in tables(
+                source, checks, name, revision, basis, assumptions, buckling, modes, summary
+            )
             if t.rows
         ),
     )

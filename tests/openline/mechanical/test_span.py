@@ -100,10 +100,14 @@ def test_line_turn_and_hot_span(line: Line) -> None:
         replace(load, bearing=u.degrees(math.nan))
 
 
-def test_span_preflight_keeps_each_missing_mount_and_mass(line: Line) -> None:
+def test_span_loads_reach_both_pins_of_each_proposed_hanger(line: Line) -> None:
     load = m.SpanLoad(line, "start", STRINGING.temperature)
     case = m.LoadCase(name="Installed", loads=(m.SelfWeight(), load, replace(load, end="end")))
-    report = m.readiness(PATAGOTITAN, case)
-    assert {i.support for i in report.issues if i.support} == set(PATAGOTITAN.phases)
-    assert any(i.reason == "a mass" for i in report.issues)
-    assert any(i.reason == "a unique mass attachment" for i in report.issues)
+    result = m.analyze(PATAGOTITAN, case, order=2, divisions=2)
+    assert result.history[-1].residual <= 1e-8
+    for phase in PATAGOTITAN.phases:
+        state = result.support(phase)
+        assert len(state.tensions) == 2
+        assert all(f.si > 0 for f in state.tensions)
+        assert tuple(r.joint for r in state.reactions) == phase.joints
+        assert all(r.up.si < 0 for r in state.reactions)

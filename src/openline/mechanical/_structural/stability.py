@@ -87,7 +87,12 @@ def _eigen(
 
 
 def vibration(model: Model, count: int, preload: Response | None) -> tuple[Mode, ...]:
-    members, joints, points = masses(model.tower)
+    members, joints, points, suspended = masses(model.tower)
+    # Tower modes use the equipment masses lumped at the supporting pins.
+    for (support, leg), amount in suspended.items():
+        pins = support.joints if leg is None else (support.joints[leg],)
+        for pin in pins:
+            joints[pin] += amount / len(pins)
     blocks = np.array(
         [
             mass(

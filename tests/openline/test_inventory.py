@@ -44,7 +44,9 @@ def test_a_purchased_mass_covers_all_solids_of_one_mark() -> None:
     bolt = PATAGOTITAN.components["bolt-1"]
     assert len(bolt.shapes) > 1
     purchased = replace(bolt, mass=u.kg(0.53))
-    tower = replace(PATAGOTITAN, inventory=Inventory(components=(purchased,)))
+    tower = replace(
+        PATAGOTITAN, supports=(), mountings=(), inventory=Inventory(components=(purchased,))
+    )
     bill = mechanical.takeoff(tower, densities={Steel: u.kg_per_m3(7800)})
     assert bill.select(group=bolt.group).mass == purchased.mass
     with pytest.raises(ValueError, match="mass"):
@@ -54,13 +56,26 @@ def test_a_purchased_mass_covers_all_solids_of_one_mark() -> None:
 def test_takeoff_does_not_treat_unknowns_as_zero(bill: mechanical.Takeoff) -> None:
     t = PATAGOTITAN
     assert len(bill.items) == len({i.mark for i in bill.items}) == len(t.pieces) + len(t.components)
-    assert len(bill.unresolved) == 288
-    assert "clamp-1" in bill.unresolved
-    assert "disc-1" in bill.unresolved
-    with pytest.raises(Missing, match="288"):
-        _ = bill.mass
+    assert not bill.unresolved
+    assert t.components["clamp-1"].mass == u.kg(5)
+    assert t.components["disc-1"].mass == u.kg(8.5)
+    unknown = replace(t.components["disc-1"], mass=None)
+    without_mass = mechanical.takeoff(
+        replace(
+            t,
+            inventory=Inventory(
+                components=tuple(
+                    unknown if i.mark == unknown.mark else i for i in t.components.values()
+                ),
+                connections=t.connections,
+            ),
+        )
+    )
+    assert without_mass.unresolved == ("disc-1",)
+    with pytest.raises(Missing, match="1"):
+        _ = without_mass.mass
     steel = bill.select(material=Steel)
-    assert len(steel.items) == 6145
+    assert len(steel.items) == 6165
     assert steel.mass.si == pytest.approx(steel.volume.si * 7850)
     members = {i.mark: i for i in steel.items if i.mark in t.pieces}
     assert members.keys() == t.pieces.keys()
@@ -73,14 +88,15 @@ def test_takeoff_does_not_treat_unknowns_as_zero(bill: mechanical.Takeoff) -> No
         sum(schedule.mass.si for schedule in t.schedules), rel=1e-10
     )
     assert len(steel.select(group="Bolts").items) == 4600
-    assert bill.select(material=Concrete).known_mass == u.kg(0)
-    with pytest.raises(Missing):
-        _ = bill.select(material=Concrete).mass
-    supplied = mechanical.takeoff(t, densities={Concrete: u.kg_per_m3(2420)})
+    concrete = bill.select(material=Concrete)
+    assert concrete.mass.si == pytest.approx(concrete.volume.si * 2400)
+    material = t.components["drilled-pier-1"].material
+    assert material is not None
+    supplied = mechanical.takeoff(t, densities={material: u.kg_per_m3(2420)})
     piers = supplied.select(material=Concrete)
     assert len(piers.items) == 4
     assert piers.mass.si == pytest.approx(piers.volume.si * 2420)
-    assert supplied.known_mass.si == pytest.approx(bill.known_mass.si + piers.mass.si)
+    assert supplied.known_mass.si == pytest.approx(bill.mass.si - concrete.mass.si + piers.mass.si)
     with pytest.raises(ValueError, match="densities"):
         mechanical.takeoff(t, densities={Concrete: u.kg_per_m3(-1)})
 

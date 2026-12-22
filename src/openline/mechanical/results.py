@@ -190,7 +190,9 @@ class SupportResult(Record):
     position: Point
     swing: u.Angle
     tensions: tuple[u.Force, ...]
+    """Tensions at the lower pins in string order."""
     reactions: tuple[Load, ...]
+    """Total load at each upper mount, including its share of the string load."""
     mounts: tuple[Point, ...]
     installed: Point
     pins: tuple[Point, ...]

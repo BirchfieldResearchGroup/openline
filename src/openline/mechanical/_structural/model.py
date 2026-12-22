@@ -20,7 +20,7 @@ from openline.structures.members import Behavior
 from openline.structures.schedule import OnMember, Piece
 
 from ..results import Issue
-from . import elements
+from . import elements, shared
 
 
 @dataclass
@@ -78,6 +78,7 @@ class Model:
     divisions: int
     bearings: list[tuple[int, Array, Bearing]]
     translations: Array
+    ties: tuple[shared.Tie, ...]
 
 
 def inspect_model(tower: Tower[Any]) -> tuple[list[Issue], dict[str, list[Station]]]:
@@ -184,16 +185,34 @@ def _station(piece: Piece, joint: Connection, i: Incidence) -> Station | Issue:
     return Station(joint, i, distance, offset)
 
 
-def _arm(r: Array) -> Array:
-    """Map joint rotation to translation at an eccentric station."""
-    a, b, c = r
-    return np.array([[0, c, -b], [-c, 0, a], [b, -a, 0]])
+def _sections(
+    tower: Tower[Any], ends: dict[str, list[Station]]
+) -> tuple[dict[str, list[Station]], tuple[shared.Tie, ...]]:
+    """Only explicitly rigid through attachments may share a flexural section."""
+    pairs = []
+    groups: dict[str, list[Station]] = defaultdict(list)
+    for mark, places in ends.items():
+        group = groups[mark]
+        for item in sorted(places, key=lambda s: s.distance):
+            if group and item.distance - group[-1].distance <= 1e-9:
+                first = group[-1]
+                if tower.pieces[mark].behavior is not Behavior.FLEXURAL or any(
+                    s.incidence.attachment is not Attachment.RIGID or s.incidence.at != "through"
+                    for s in (first, item)
+                ):
+                    raise Missing(f"duplicate station on {mark} requires rigid through attachments")
+                pairs.append((first.joint, item.joint, mark))
+            else:
+                group.append(item)
+    return groups, shared.ties(pairs)
 
 
 def compile_model(tower: Tower[Any], ends: dict[str, list[Station]], divisions: int) -> Model:
     """Use one station per incidence, shared by both segments of a through member."""
     if type(divisions) is not int or divisions < 1:
         raise ValueError("divisions must be a positive integer")
+    stations_by_piece, links = _sections(tower, ends)
+    children = {link.child for link in links}
     joints = {j.mark: 6 * n for n, j in enumerate(tower.connections)}
     rotations = [False, False, False, True, True, True] * len(joints)
     fixed: list[bool] = []
@@ -224,13 +243,14 @@ def compile_model(tower: Tower[Any], ends: dict[str, list[Station]], divisions: 
     translations = {index: np.eye(3) for index in joints.values()}
     pickups: dict[str, set[float]] = defaultdict(set)
     for component in tower.components.values():
-        if isinstance(attachment := component.attachment, OnMember):
-            pickups[attachment.member].add(attachment.station.si)
+        for at in component.anchors:
+            if isinstance(at, OnMember):
+                pickups[at.member].add(at.station.si)
     for schedule in tower.schedules:
         material = schedule.material
         for p in schedule.pieces:
             axes = p._placement[0]
-            stations = sorted(ends[p.mark], key=lambda s: s.distance)
+            stations = stations_by_piece[p.mark]
             flex = p.behavior is Behavior.FLEXURAL
             # A member released in torsion everywhere has no twist demand.
             spin = all(s.releases[0] is True for s in stations)
@@ -238,7 +258,7 @@ def compile_model(tower: Tower[Any], ends: dict[str, list[Station]], divisions: 
             for station in stations:
                 mark = station.joint.mark
                 j0 = joints[mark]
-                arm = _arm(station.offset)
+                arm = shared.arm(station.offset)
                 directions[mark].extend(arm)
                 block = np.zeros((6, 6))
                 block[:3, :3] = axes
@@ -263,10 +283,6 @@ def compile_model(tower: Tower[Any], ends: dict[str, list[Station]], divisions: 
                 maps.append(entries + [(a, b, 1.0) for a, b in extra])
             for n, (s, t) in enumerate(pairwise(stations)):
                 length = t.distance - s.distance
-                if length <= 1e-9:
-                    raise ValueError(
-                        f"duplicate station on {p.mark} at {s.joint.mark} and {t.joint.mark}"
-                    )
                 count = divisions if flex else 1
                 # A flexural member is continuous through each equipment load.
                 # A bar transfers loads to the adjoining panel points instead.
@@ -318,7 +334,11 @@ def compile_model(tower: Tower[Any], ends: dict[str, list[Station]], divisions: 
     # Retain all three translations even if one has no stiffness (a mechanism).
     rows, cols, values = [], [], []
     nfree = 0
+    for link in links:
+        directions[link.parent].extend(np.eye(3))
     for mark, j0 in joints.items():
+        if mark in children:
+            continue
         for j in range(j0, j0 + 3):
             if not fixed[j]:
                 rows.append(j)
@@ -350,13 +370,14 @@ def compile_model(tower: Tower[Any], ends: dict[str, list[Station]], divisions: 
         joints,
         members,
         transform,
-        free,
+        shared.expand(links, joints, free),
         np.array(springs),
         fixed,
         rotations,
         divisions,
         bearings,
         influence,
+        links,
     )
 
 

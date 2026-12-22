@@ -23,10 +23,11 @@ from openline.structures.schedule import (
     Bolt,
     Component,
     OnMember,
+    OnSupport,
     Owner,
     Piece,
 )
-from openline.structures.supports import Support, Wire
+from openline.structures.supports import Hold, Support, Wire
 from openline.units import Length, RotationalStiffness, m
 
 __all__ = [
@@ -331,9 +332,9 @@ class Inventory(Record):
             used.update(joint.bolts)
         joints = {joint.mark for joint in self.connections}
         for item in self.components:
-            attachment = item.attachment
-            if isinstance(attachment, AtJoint) and attachment.joint not in joints:
-                raise ValueError(f"{item.mark} refers to an unknown joint {attachment.joint}")
+            for location in item.anchors:
+                if isinstance(location, AtJoint) and location.joint not in joints:
+                    raise ValueError(f"{item.mark} refers to an unknown joint {location.joint}")
 
     @cached_property
     def _index(self) -> dict[str, Component]:
@@ -357,17 +358,30 @@ class Inventory(Record):
                 if end.member not in pieces:
                     raise ValueError(f"{joint.mark} refers to an unknown piece {end.member}")
         for item in self.components:
-            attachment = item.attachment
-            if isinstance(attachment, OnMember):
-                piece = pieces.get(attachment.member)
-                if piece is None:
-                    raise ValueError(f"{item.mark} refers to an unknown piece {attachment.member}")
-                if attachment.station > piece.working_length:
-                    raise ValueError(f"{item.mark} has a station outside {attachment.member}")
+            for location in item.anchors:
+                if isinstance(location, OnMember):
+                    piece = pieces.get(location.member)
+                    if piece is None:
+                        raise ValueError(
+                            f"{item.mark} refers to an unknown piece {location.member}"
+                        )
+                    if location.station > piece.working_length:
+                        raise ValueError(f"{item.mark} has a station outside {location.member}")
             if item.support is None:
                 continue
             if item.support >= len(supports):
                 raise ValueError(f"{item.mark} refers to an unknown support")
+            attachment = item.attachment
+            if isinstance(attachment, OnSupport):
+                support = supports[item.support]
+                if not support.joints or (
+                    attachment.leg is not None
+                    and (
+                        attachment.leg >= len(support.joints)
+                        or support.hold not in (Hold.SUSPENSION, Hold.V_STRING, Hold.STRAIN)
+                    )
+                ):
+                    raise ValueError(f"{item.mark} needs a valid supporting mount")
             wire = supports[item.support].wire
             if wire is not Wire.PHASE and (
                 item.phase is not None or item.owner in (Owner.STRING, Owner.YOKE, Owner.SPACER)

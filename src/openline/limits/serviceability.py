@@ -44,11 +44,14 @@ class Hardware(Record):
     support: Support
     swing: u.Angle | None = None
     tension: u.Force | None = None
+    """Maximum tension per string at the lower pin."""
+    reaction: u.Force | None = None
+    """Resultant force limit per upper pin or fixed wire clamp."""
 
     def __post_init__(self) -> None:
         positive(u.Angle, self.swing)
-        positive(u.Force, self.tension)
-        if self.swing is None and self.tension is None:
+        positive(u.Force, self.tension, self.reaction)
+        if self.swing is None and self.tension is None and self.reaction is None:
             raise ValueError("specify a hardware limit")
 
 
@@ -124,6 +127,35 @@ def check(
         mark = f"Support {supports.index(h.support) + 1}"
         for response in responses(source):
             state = next((s for s in response.supports if s.support == h.support), None)
+            if h.reaction is not None:
+                critical = (
+                    max(
+                        state.reactions,
+                        key=lambda f: math.hypot(f.across.si, f.along.si, f.up.si),
+                        default=None,
+                    )
+                    if state
+                    else None
+                )
+                checks.append(
+                    Check(
+                        kind="support",
+                        mark=mark,
+                        support=h.support,
+                        case=response.case.name,
+                        rule="Mount reaction",
+                        clause="Specified mount limit",
+                        load=critical,
+                        demand=u.n(
+                            math.hypot(critical.across.si, critical.along.si, critical.up.si)
+                        )
+                        if critical
+                        else None,
+                        resistance=h.reaction,
+                        reason=None if critical else "No mount forces in this case",
+                        inputs=(("Joint", critical.joint),) if critical else (),
+                    )
+                )
             if h.swing is not None:
                 checks.append(
                     Check(

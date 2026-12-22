@@ -66,6 +66,9 @@ class Member(Record):
     """Use brace for ordinary non-leg members and draw for tension-only draw detailing."""
     slenderness: float | None = None
     """Governing L/r for legs and drawn ties, KL/r for other compression members."""
+    bracing: tuple[u.Length, ...] = ()
+    """Intermediate brace stations included in the panel end moment check.
+    Use governing slenderness and effective lengths for the whole mark."""
     flat_width: u.Length | None = None
     """Largest flat width to the fillet or bend of a single angle."""
     bending: Bending | None = None
@@ -79,6 +82,10 @@ class Member(Record):
             raise ValueError("specify a member and a valid compression category")
         if self.one_leg is not None and type(self.one_leg) is not bool:
             raise ValueError("specify whether connected by one leg")
+        if any(not isinstance(x, u.Length) or not 0 < x.si < math.inf for x in self.bracing):
+            raise ValueError("specify positive finite bracing stations")
+        if tuple(sorted(set(self.bracing))) != self.bracing:
+            raise ValueError("bracing stations must be distinct and increasing")
         positive(u.Area, self.net)
         positive(u.Length, self.flat_width)
         if not isinstance(self.shear, AngleShear):
@@ -90,6 +97,8 @@ class Member(Record):
     def validate(self, piece: Piece) -> None:
         """Reject design data inconsistent with the installed section."""
         section = piece.section
+        if self.bracing and self.bracing[-1] >= piece.working_length:
+            raise ValueError("bracing stations must be interior")
         if self.role == "draw" and piece.behavior is not Behavior.TENSION_ONLY:
             raise ValueError("draw detailing requires tension-only behavior")
         if self.net is not None and self.net > section.area:
@@ -116,7 +125,7 @@ def assess(
         angle = section.principal.angle.si
         if piece.inertia.yz != section.inertia.yz:
             angle = -angle
-    panel = Panel(case=response.case.name, result=result, angle=angle)
+    panel = Panel(case=response.case.name, result=result, angle=angle, bracing=basis.bracing)
     row = panel.row
     if not issubclass(grade, Steel):
         return [

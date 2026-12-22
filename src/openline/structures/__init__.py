@@ -228,11 +228,17 @@ class Tower[D: Datum](Structure[D]):
     """Its peaks, holding its shield wires."""
     mountings: tuple["hardware.Mounting", ...] = ()
     """Equipment in the detail drawing, in support order where supplied."""
+    assumptions: tuple[str, ...] = ()
+    """Engineering assumptions that accompany the catalog model and calculation reports."""
     inventory: Inventory | Callable[[], Inventory] | None = None
     """Additional components and connections, optionally loaded on demand."""
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        if not isinstance(self.assumptions, tuple) or not all(
+            isinstance(a, str) and a.strip() for a in self.assumptions
+        ):
+            raise ValueError("describe each design assumption")
         if len(self.pieces) != sum(len(s.pieces) for s in self.schedules):
             raise ValueError("piece marks must be unique across tower parts")
         if self.mountings and (

@@ -37,11 +37,14 @@ type _Role = Literal["chord", "brace", "strut"]
 __all__ = [
     "AtJoint",
     "AxialCapacity",
+    "Between",
     "Bolt",
     "Component",
     "Cylinder",
     "Meridian",
     "OnMember",
+    "OnSpan",
+    "OnSupport",
     "Owner",
     "Piece",
     "Prism",
@@ -456,6 +459,48 @@ class OnMember(Record, kw_only=False):
             raise ValueError("specify a nonnegative station on the member")
 
 
+class Between(Record, kw_only=False):
+    """An item spanning two attachment points, carrying half its load to each."""
+
+    start: AtJoint | OnMember
+    end: AtJoint | OnMember
+
+    def __post_init__(self) -> None:
+        if self.start == self.end or not all(
+            isinstance(a, AtJoint | OnMember) for a in (self.start, self.end)
+        ):
+            raise ValueError("give two distinct attachment points")
+
+
+class OnSupport(Record):
+    """Load at the supported wire, or part way down one suspension leg.
+
+    The fraction runs from the upper mount to the lower string pin. A string
+    component transfers the remainder to its own upper mount.
+    """
+
+    leg: int | None = None
+    fraction: float = 1.0
+
+    def __post_init__(self) -> None:
+        if (
+            isinstance(self.fraction, bool)
+            or not isinstance(self.fraction, int | float)
+            or not 0 <= self.fraction <= 1
+            or (self.leg is None and self.fraction != 1)
+        ):
+            raise ValueError("a partial load needs a leg and a fraction in [0,1]")
+        if self.leg is not None and (type(self.leg) is not int or self.leg < 0):
+            raise ValueError("use a zero-based leg number")
+
+
+class OnSpan(Record):
+    """The shown wire length is already included in the span's catenary."""
+
+
+type AttachmentPoint = OnMember | AtJoint | Between | OnSupport | OnSpan
+
+
 class Component(Record):
     """A part with one mark and one or more solids."""
 
@@ -476,9 +521,9 @@ class Component(Record):
     material: type[Material] | None = None
     """Material where specified, including its grade where known."""
     mass: Mass | None = None
-    """Published mass of the whole marked item, including all its solids."""
-    attachment: OnMember | AtJoint | None = None
-    """Where the structure carries this item's weight, independent of wire support."""
+    """Specified mass of the whole marked item, including all its solids."""
+    attachment: AttachmentPoint | None = None
+    """Where the structure carries this item's weight and environmental loads."""
     fitting: "hardware.Fitting | None" = None
     """Engineering definition for a fitting of known purpose and size."""
 
@@ -495,8 +540,14 @@ class Component(Record):
             not isinstance(self.mass, Mass) or not 0 < self.mass.si < math.inf
         ):
             raise ValueError("component mass must be positive and finite")
-        if self.attachment is not None and not isinstance(self.attachment, OnMember | AtJoint):
-            raise ValueError("specify a member station or joint for the component")
+        if self.attachment is not None and not isinstance(
+            self.attachment, AttachmentPoint.__value__
+        ):
+            raise ValueError("specify a component attachment")
+        if isinstance(self.attachment, OnSpan) and self.owner is not Owner.CONDUCTOR:
+            raise ValueError("only conductor geometry can be included in span weight")
+        if isinstance(self.attachment, OnSupport) and self.support is None:
+            raise ValueError("an assembly load needs a wire support")
         if self.fitting is not None and not isinstance(
             self.fitting, hardware.WireFitting | hardware.Ring
         ):
@@ -507,3 +558,12 @@ class Component(Record):
             raise ValueError("installed hardware needs a support")
         if self.phase is not None and (not self.phase.strip() or self.support is None):
             raise ValueError("a phase label needs a support")
+
+    @property
+    def anchors(self) -> tuple[AtJoint | OnMember, ...]:
+        """Explicit locations on the frame in attachment order, before joint inference."""
+        if isinstance(self.attachment, Between):
+            return self.attachment.start, self.attachment.end
+        if isinstance(self.attachment, AtJoint | OnMember):
+            return (self.attachment,)
+        return ()

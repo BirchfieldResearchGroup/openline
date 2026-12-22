@@ -6,7 +6,7 @@ from openline.records import Record
 from .._validation import index
 from ..results import Check, Checks, collect, responses
 from . import _connections, _members
-from ._connections import Block, Connection, Fastener
+from ._connections import Block, Connection, Fastener, TransferLimit
 from ._equations import (
     angle_slenderness,
     angle_stress,
@@ -29,6 +29,7 @@ __all__ = [
     "Connection",
     "Fastener",
     "Member",
+    "TransferLimit",
     "angle_slenderness",
     "angle_stress",
     "bearing",
@@ -46,20 +47,29 @@ class Basis(Record):
     """Decisions that depend on design intent, keyed by piece and joint marks."""
 
     members: tuple[Member, ...] = ()
-    connections: tuple[Connection, ...] = ()
+    connections: tuple[Connection | TransferLimit, ...] = ()
 
 
 def check(source: Response | Study, *, basis: Basis) -> Checks:
     """Evaluate supported member and attachment rules for every requested case.
 
-    Use one marked member per design panel. Check the service case separately if
-    coefficients, restraints or design limits change. Missing inputs and unsupported
-    load paths remain visible alongside evaluated checks.
+    Use governing panel properties for each mark. A TransferLimit specifies a
+    project check in place of the detailed bolt rules for that attachment.
+    Missing inputs and unsupported load paths remain visible.
     """
     tower = source.structure
     members = index(basis.members, lambda b: b.mark, tower.pieces)
+    stations: dict[str, list[float]] = {}
+    for joint in tower.connections:
+        for end in joint.members:
+            if end.at == "through":
+                stations.setdefault(end.member, []).append(
+                    joint.station(tower.pieces[end.member]).si
+                )
     for mark, b in members.items():
         b.validate(tower.pieces[mark])
+        if any(not any(abs(x.si - s) <= 1e-9 for s in stations.get(mark, ())) for x in b.bracing):
+            raise ValueError(f"{mark} needs a through connection at each bracing station")
     connections = index(
         basis.connections,
         lambda d: (d.joint, d.member),

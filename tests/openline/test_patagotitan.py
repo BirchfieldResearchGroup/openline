@@ -23,7 +23,6 @@ from openline.matching import candidates
 from openline.materials import Concrete, Glass, Steel
 from openline.records import Missing
 from openline.structures import Tower
-from openline.structures.connections import Incidence
 from openline.structures.geometry import Point
 from openline.structures.schedule import (
     Bolt,
@@ -64,7 +63,7 @@ def test_catalog_identity_and_geometry() -> None:
 def test_the_angle_schedule_uses_unrounded_sections_and_cut_faces() -> None:
     schedules = PATAGOTITAN.schedules
     assert [len(s.pieces) for s in schedules] == [2, 2, 2, 2, 164, 144, 176, 44, 44]
-    assert all(s.material is Steel and s.density == u.kg_per_m3(7850) for s in schedules)
+    assert all(issubclass(s.material, Steel) and s.density == u.kg_per_m3(7850) for s in schedules)
     pieces = {p.mark: p for s in schedules for p in s.pieces}
     assert len(pieces) == 580
     assert len({p.section for p in pieces.values()}) == 16
@@ -121,7 +120,7 @@ def test_climbing_runs_follow_the_supported_leg_and_fork_stations() -> None:
     counts: Counter[str] = Counter()
     for part in tower.components.values():
         if part.name not in ("step bolt", "guard arm", "guard plate"):
-            assert part.attachment is None
+            assert not isinstance(part.attachment, OnMember)
             continue
         mount = part.attachment
         assert isinstance(mount, OnMember)
@@ -280,11 +279,13 @@ def test_catalog_damper_reproduces_every_drawn_stub_assembly() -> None:
 def test_joint_inventory_retains_documented_incidences_and_unique_bolt_groups() -> None:
     tower = PATAGOTITAN
     joints = tower.connections
-    assert len(joints) == 680
+    assert len(joints) == 704
+    assert sum(j.mark.startswith("J") for j in joints) == 680
     pieces = {p.mark: p for s in tower.schedules for p in s.pieces}
     participants = {i.member for j in joints for i in j.members}
-    # The four side struts at the waist have no documented connections.
-    assert set(pieces) - participants == {"BO025", "BO026", "BO027", "BO028"}
+    assert set(pieces) == participants
+    assert all(i.rigid_offset for j in joints for i in j.members)
+    assert all((i.station is not None) == (i.at == "through") for j in joints for i in j.members)
     for i, (x, z) in enumerate(
         ((-1.655, 22.48), (-1.655, 22.08), (1.655, 22.48), (1.655, 22.08)), start=25
     ):
@@ -305,7 +306,7 @@ def test_joint_inventory_retains_documented_incidences_and_unique_bolt_groups() 
     assert [len(g.bolts) for g in first.bolt_groups] == [3, 3, 14]
     assert all(g.parts == ("gusset-1",) for g in first.bolt_groups)
     splice = next(j for j in joints if j.name == "leg splice")
-    assert splice.members == (Incidence("LE001", "end"), Incidence("LE002", "start"))
+    assert [(i.member, i.at) for i in splice.members] == [("LE001", "end"), ("LE002", "start")]
     assert len(splice.bolts) == 24
     assert [tower.components[p].name for p in splice.parts] == ["splice plate"] * 4
     for member in splice.members:
@@ -332,11 +333,14 @@ def test_each_footing_and_its_ground_bond_are_attached_to_one_leg() -> None:
     for leg, footing, bond in zip(tower.legs, footings, bonds, strict=True):
         assert isinstance(leg.construction, Schedule)
         start = leg.construction.pieces[0].mark
-        assert footing.members == (Incidence(start, "start"),)
-        assert bond.members == (Incidence(start, "through"),)
+        assert [(i.member, i.at) for i in footing.members] == [(start, "start")]
+        assert footing.restraint is not None
+        assert all(footing.restraint.directions)
+        assert [(i.member, i.at) for i in bond.members] == [(start, "through")]
         pier = tower.components[footing.parts[0]]
         assert pier.owner is Owner.FOUNDATION
-        assert pier.material is Concrete
+        assert pier.material is not None
+        assert issubclass(pier.material, Concrete)
         assert len(bond.bolts) == 2
         assert all(
             tower.components[mark].owner is Owner.FOUNDATION for mark in (*bond.parts, *bond.bolts)
@@ -509,3 +513,30 @@ def test_reject_inconsistent_drawings_and_hardware() -> None:
         replace(SUSPENSION_765_35, design_length=u.m(7))
     with pytest.raises(ValueError, match="pin spacing"):
         replace(SIX_381_V, strings=1)
+
+
+def test_proposed_framing_preserves_all_drawing_participants() -> None:
+    from openline.catalog.structures import _drawing
+
+    tower = PATAGOTITAN
+    original = _drawing.inventory("patagotitan")
+    installed = {j.mark: j for j in tower.connections}
+    assert len(original.connections) == 680
+    assert sum(len(j.members) for j in original.connections) == 1736
+    assert sum(len(j.members) for j in installed.values()) == 1876
+    for joint in original.connections:
+        actual = installed[joint.mark]
+        assert actual.parts == joint.parts
+        assert actual.bolt_groups == joint.bolt_groups
+        assert {(i.member, i.at) for i in joint.members} <= {
+            (i.member, i.at) for i in actual.members
+        }
+        if joint.name not in ("hanger", "footing"):
+            assert actual.point == joint.point
+    for support in tower.supports:
+        assert tuple(installed[j].point for j in support.joints) == (
+            support.mounts or (support.point,)
+        )
+    for schedule in tower.schedules:
+        assert schedule.material.yield_strength == u.mpa(350)
+        assert schedule.material.ultimate_strength == u.mpa(450)

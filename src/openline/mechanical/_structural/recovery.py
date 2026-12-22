@@ -21,7 +21,7 @@ from ..results import (
     Segment,
     Transfer,
 )
-from . import ground
+from . import ground, shared
 from .model import Element, Interior, Model
 from .solve import Solution
 
@@ -158,6 +158,8 @@ def recover(
             total[:3] += force
             total[3:6] += e.axes.T @ f[3:] + np.cross(station.offset, force)
             total[6] += f[0] if e.flexural else (-n if station is e.start else n)
+    shared.distribute(model, solution.reaction, totals)
+    support_forces = shared.collect(model, solution.reaction)
     connections = []
     reactions = []
     for joint in model.tower.connections:
@@ -175,7 +177,7 @@ def recover(
         connections.append(ConnectionResult(mark=mark, transfers=tuple(transfers)))
         if joint.restraint or joint.springs:
             j = model.joints[mark]
-            reactions.append(_load(mark, solution.reaction[j : j + 6]))
+            reactions.append(_load(mark, support_forces[j : j + 6]))
     return Response(
         structure=model.tower,
         case=case,

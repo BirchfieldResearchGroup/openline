@@ -330,7 +330,7 @@ def gaps(tower: Tower[Any]) -> Drawing:
     joints = {j.mark: xyz(j.point) for j in tower.connections}
     points = np.vstack([*lines.values(), *joints.values()])
     paths = [
-        _text(40, 24, "Working lines and documented attachments", size=20, bold=True),
+        _text(40, 24, "Working lines and connections", size=20, bold=True),
         _text(1160, 24, "Geometry only", align="end", color=_MUTED),
         _rule(40, 52, 1120),
         _rule(835, 75, 0, 601),

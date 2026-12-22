@@ -270,10 +270,15 @@ def utilization(checks: Checks) -> Drawing:
     """Governing member status over the requested checks and cases."""
     if not checks.responses:
         raise ValueError("need a solved case to draw utilization")
+    failed = sum(c.kind == "member" for c in checks.failed)
+    missing = sum(c.kind == "member" for c in checks.missing)
     return _view(
         checks.responses[0],
         "Member utilization",
         "Teal within limit, orange over, gray unassessed",
         palette=colors(checks),
-        description=f"{len(checks.failed)} failed checks, {len(checks.missing)} missing",
+        description=(
+            f"{failed} failed member checks, {missing} missing"
+            f", {len(checks.responses)} solved cases"
+        ),
     )

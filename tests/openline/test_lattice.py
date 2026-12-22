@@ -117,25 +117,37 @@ def test_pinned_and_rigid_suspension_towers(layout: Suspension) -> None:
     )
 
 
-def test_catalog_readiness_distinguishes_geometry_and_engineering() -> None:
+def test_proposed_frame_balances_weight_without_counting_wire_stubs_twice() -> None:
+    from openline.structures.schedule import Owner
+
+    tower = PATAGOTITAN
     case = mechanical.LoadCase(name="Gravity", loads=(mechanical.SelfWeight(),))
-    report = mechanical.readiness(PATAGOTITAN, case)
-    assert not report.ready
-    assert {i.joint for i in report.issues if i.reason == "a path to scheduled members"} == {
-        f"J{n:04}" for n in range(123, 129)
-    }
-    assert sum(i.reason == "an end connection" for i in report.issues) == 76
-    assert sum(i.reason == "a section matching the installed profile" for i in report.issues) == 0
-    assert sum(i.reason == "attachment behavior" for i in report.issues) == 1736
-    assert sum(i.reason == "member behavior" for i in report.issues) == 580
-    assert sum(i.offset is not None for i in report.issues) == 1736
-    assert {i.mark for i in report.issues if i.reason == "a mass"} == set(
-        mechanical.takeoff(PATAGOTITAN).unresolved
+    assert mechanical.readiness(tower, case).ready
+    assert "Proposed" in tower.assumptions[0]
+    graph = mechanical.connectivity(tower)
+    assert len(graph.groups) == 1
+    assert not graph.open_ends
+    assert not graph.unattached
+    bill = mechanical.takeoff(tower)
+    expected = (bill.mass - bill.select(owner=Owner.CONDUCTOR).mass).si * u.GRAVITY
+    r = mechanical.analyze(tower, case)
+    assert len(r.reactions) == 4
+    assert len(r.supports) == 5
+    assert sum(q.up.si for q in r.reactions) == pytest.approx(expected, abs=0.01)
+    for axis in ("across", "along"):
+        assert sum(getattr(q, axis).si for q in r.reactions) == pytest.approx(0, abs=0.01)
+    assert sum(len(j.transfers) for j in r.connections) == sum(
+        len(j.members) for j in tower.connections
     )
-    assert "foundation" in str(report)
-    assert "modulus" in str(report)
-    with pytest.raises(Missing):
-        mechanical.analyze(PATAGOTITAN, case)
+    # Verify the six simultaneous actions at every joint, including separate
+    # faces at a shared station, after transferring loads back from the solve.
+    for axis in ("across", "along", "up", "moment_across", "moment_along", "moment_up"):
+        applied: dict[str, float] = {}
+        for force in (*r.loads, *r.reactions):
+            applied[force.joint] = applied.get(force.joint, 0.0) + getattr(force, axis).si
+        for joint in r.connections:
+            total = sum(getattr(tr.load, axis).si for tr in joint.transfers)
+            assert total == pytest.approx(applied.get(joint.mark, 0.0), abs=0.001), joint.mark
 
 
 def test_variants_regenerate_steel_and_attachments(layout: Suspension) -> None:

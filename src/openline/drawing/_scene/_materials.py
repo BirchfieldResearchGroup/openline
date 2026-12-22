@@ -38,7 +38,7 @@ _UNKNOWN = Finish("Unspecified", 0x587487, 0.0, 0.6)
 def finish(item: Item) -> Finish:
     if isinstance(item.shape, Bolt):
         return _BOLT
-    if item.group in _GROUPS and (item.material is None or item.material is mat.Steel):
+    if item.group in _GROUPS and (item.material is None or issubclass(item.material, mat.Steel)):
         return _GROUPS[item.group]
     if item.material is not None:
         for base, style in _BASE:

@@ -1,0 +1,96 @@
+"""Proposed material, purchased weights and supports for the marked parts."""
+
+from dataclasses import replace
+from itertools import pairwise
+
+import numpy as np
+
+from openline import units as u
+from openline.catalog.conductors.astm import a475_hs
+from openline.catalog.conductors.astm.b232 import TERN
+from openline.materials import Concrete, Steel, StructuralSteel
+from openline.structures._spatial import xyz
+from openline.structures.connections import Inventory
+from openline.structures.geometry import Point
+from openline.structures.schedule import (
+    AtJoint,
+    Between,
+    Component,
+    OnMember,
+    OnSpan,
+    OnSupport,
+    Owner,
+    Prism,
+    Tube,
+)
+from openline.structures.supports import Support, Wire
+
+
+class FrameSteel(StructuralSteel):
+    """Minimum strengths specified for the proposed angles."""
+
+    name = "Proposed 350 MPa steel"
+    yield_strength = u.mpa(350)
+    ultimate_strength = u.mpa(450)
+
+
+class PierConcrete(Concrete):
+    name = "Proposed pier concrete"
+    density = u.kg_per_m3(2400)
+
+
+def _string(item: Component, support: Support) -> OnSupport:
+    """Resolve a fitting's center along the installed pin-to-pin line."""
+    shape = item.shapes[0]
+    if isinstance(shape, Prism):
+        points = (*shape.first, *shape.last)
+    elif isinstance(shape, Tube):
+        points = shape.path
+    else:
+        points = (shape.start, shape.end)
+    center = np.mean([xyz(p) for p in points], axis=0)
+    leg = int(center[0] > support.point.across.si)
+    upper, lower = support.mounts[leg], support.pins[leg]
+    assert isinstance(upper, Point)
+    assert isinstance(lower, Point)
+    delta = xyz(lower) - xyz(upper)
+    fraction = float((center - xyz(upper)) @ delta / (delta @ delta))
+    return OnSupport(leg=leg, fraction=min(1.0, max(0.0, fraction)))
+
+
+def components(raw: Inventory, supports: tuple[Support, ...]) -> tuple[Component, ...]:
+    """Use the drawing's unique joint assignments for plates, bolts and piers."""
+    from openline.mechanical import mass
+
+    items = raw.by_mark
+    purchased = {"disc": u.kg(8.5), "clamp": u.kg(5), "damper weight": u.kg(2)}
+
+    def assign(item: Component) -> Component:
+        if item.material is Steel:
+            item = replace(item, material=StructuralSteel)
+        if item.material is Concrete:
+            return replace(item, material=PierConcrete)
+        if item.name in purchased:
+            item = replace(item, mass=purchased[item.name])
+        if item.name == "guard wire":
+            first = 1 + 2 * ((int(item.mark.split("-")[-1]) - 1) // 5)
+            a, b = (items[f"guard-arm-{i}"].attachment for i in (first, first + 1))
+            assert isinstance(a, OnMember)
+            assert isinstance(b, OnMember)
+            return replace(item, material=StructuralSteel, attachment=Between(a, b))
+        if item.support is None:
+            return item
+        support = supports[item.support]
+        if item.owner is Owner.CONDUCTOR:
+            wire = a475_hs.IN_1_2 if support.wire is Wire.SHIELD else TERN
+            (tube,) = item.shapes
+            assert isinstance(tube, Tube)
+            length = sum(p.distance(q) for p, q in pairwise(tube.path))
+            return replace(item, attachment=OnSpan(), mass=u.kg(length * mass(wire).si))
+        if support.wire is Wire.SHIELD and item.owner is Owner.TOWER:
+            return replace(item, attachment=AtJoint(support.joints[0]))
+        if item.owner is Owner.STRING:
+            return replace(item, attachment=_string(item, support))
+        return replace(item, attachment=OnSupport())
+
+    return tuple(map(assign, raw.components))

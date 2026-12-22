@@ -54,7 +54,7 @@ def test_span_reuses_shapes_but_separates_stations(installed_span: geometry.Asse
     data = unpack(view.glb())
     nodes = data["nodes"]
     parts = occurrences(data)
-    assert len(connections(data)) == 1360
+    assert len(connections(data)) == 2 * len(PATAGOTITAN.connections)
     first: dict[str, list[int]] = {}
     for i, p in parts.items():
         if "station" not in p or p["group"] == "Accessories":
@@ -123,14 +123,15 @@ def test_all_fasteners_and_connections_retain_identity(tower_scene: drawing.Scen
     bolts = {k for k, p in parts.items() if p["name"] == "bolt"}
     assert len(bolts) == 4600
     assert len({nodes[n]["mesh"] for k in bolts for n in nodes[k]["children"]}) <= 20
-    assert {parts[k]["material"] for k in bolts} == {"Steel"}
+    assert {parts[k]["material"] for k in bolts} == {"StructuralSteel"}
     for k in bolts:
         grip, _head, _nut, _tip = nodes[k]["children"]
         matrix = np.array(nodes[grip]["matrix"]).reshape(4, 4).T
         assert np.linalg.norm(matrix[:3, 2]) == pytest.approx(parts[k]["grip"])
         assert np.linalg.norm(matrix[:3, 0]) * 2 == pytest.approx(parts[k]["diameter"])
     joints = connections(data)
-    assert len(joints) == 680
+    assert len(joints) == 704
+    assert {j["mark"] for j in joints} == {j.mark for j in PATAGOTITAN.connections}
     assert not any(j.get("partial") for j in joints)
     assert Counter(b for j in joints for g in j["boltGroups"] for b in g["bolts"]) == Counter(bolts)
     for joint in joints:
@@ -164,7 +165,13 @@ def test_selection_intersects_without_mutating_or_dangling_links(
         tower_scene.select(mark="BR001").glb()
         == drawing.scene(PATAGOTITAN).select(mark="BR001").glb()
     )
-    assert len(connections(unpack(tower_scene.select(mark="BR001").glb()))) == 26
+    attached = {
+        j.mark for j in PATAGOTITAN.connections if any(i.member == "BR001" for i in j.members)
+    }
+    assert len(attached) == 34
+    assert {
+        j["mark"] for j in connections(unpack(tower_scene.select(mark="BR001").glb()))
+    } == attached
 
 
 def test_supplied_material_and_owners_reach_the_assembly() -> None:

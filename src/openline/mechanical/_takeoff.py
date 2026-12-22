@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from openline.materials import Material, Metal
+from openline.materials import Material
 from openline.records import Missing, Record
 from openline.structures import Tower
 from openline.structures._spatial import section_axes, xyz
@@ -155,12 +155,10 @@ def takeoff(
         if material in scheduled:
             found = scheduled[material]
             return next(iter(found)) if len(found) == 1 else None
-        if issubclass(material, Metal):
-            try:
-                return material.density
-            except Missing:
-                return None
-        return None
+        try:
+            return material.density
+        except Missing:
+            return None
 
     for part in tower.components.values():
         volume = math.fsum(_volume(s) for s in part.shapes)

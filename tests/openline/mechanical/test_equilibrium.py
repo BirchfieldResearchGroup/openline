@@ -557,3 +557,35 @@ def test_limits_resolve_both_sides_of_a_point_action() -> None:
     assert "Compression" in drawing.buckling(b).svg()
     with pytest.raises(ValueError, match="mode"):
         drawing.buckling(b, mode=0)
+
+
+def test_shared_section_preserves_both_face_loads_and_moment_arms() -> None:
+    base = beam(through=1)
+    a, mid, b = base.connections
+    through = Incidence(
+        "P", "through", station=u.m(2.5), attachment=Attachment.RIGID, rigid_offset=True
+    )
+    front = replace(mid, members=(through,))
+    back = replace(front, mark="K", point=point(2.5, 0.1))
+    model = tower((base.pieces["P"],), a, front, back, b)
+    case = mech.LoadCase(
+        name="Two faces",
+        loads=(
+            mech.Load(joint="J1", up=u.n(-3)),
+            mech.Load(joint="K", up=u.n(-7)),
+        ),
+    )
+    r = mech.analyze(model, case)
+    for mark, force in (("J1", -3), ("K", -7)):
+        (transfer,) = r.connection(mark).transfers
+        assert transfer.load.up.si == pytest.approx(force)
+        assert transfer.load.moment_across.si == pytest.approx(0, abs=1e-9)
+    reaction = r.reaction("A")
+    assert reaction.up.si == pytest.approx(10)
+    assert reaction.moment_across.si == pytest.approx(0.7)
+    assert reaction.moment_along.si == pytest.approx(-25)
+    left, right = r.displacement("J1"), r.displacement("K")
+    assert (right.up - left.up).si == pytest.approx(0.1 * left.rotation_across.si)
+    assert right.rotation_across == left.rotation_across
+    with pytest.raises(Missing, match="rigid through"):
+        mech.analyze(tower((base.pieces["P"],), a, mid, back, b), case)

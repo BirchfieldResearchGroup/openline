@@ -1,13 +1,14 @@
 """Single source for the calculation book and machine-readable tables."""
 
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from enum import Enum
+from itertools import batched
 
 from openline import units as u
-from openline.limits.results import Checks, Group
+from openline.limits.results import Check, Checks, Group
 from openline.lines import Line
-from openline.mechanical.loads import Combination, Load, SpanLoad
+from openline.mechanical.loads import Combination, Ice, Load, SpanLoad, Wind
 from openline.mechanical.results import Buckling, CaseResult, Forces, Mode, Response, Study
 from openline.records import Record
 from openline.structures.supports import Support
@@ -241,6 +242,64 @@ def _conductors(cases: tuple[CaseResult, ...]) -> Iterator[tuple[object, ...]]:
                     )
 
 
+def _governing(checks: Group) -> Iterator[tuple[object, ...]]:
+    """A failed or missing check stays visible beside each largest known ratio."""
+    rows: dict[str, dict[str, list[Check]]] = {}
+    for check in checks.checks:
+        rows.setdefault(check.case, {}).setdefault(check.kind, []).append(check)
+    for case, kinds in rows.items():
+        for kind, items in kinds.items():
+            group = Group(checks=tuple(items))
+            worst = group.governing
+            yield (
+                case,
+                kind,
+                group.status,
+                len(group.failed),
+                len(group.missing),
+                worst.mark if worst else None,
+                dict(worst.inputs).get("Member") if worst else None,
+                worst.rule if worst else None,
+                f"{worst.utilization:.5g}" if worst and worst.utilization is not None else None,
+            )
+
+
+def _missing(checks: Group) -> Iterator[tuple[object, ...]]:
+    rows: dict[tuple[str, str, str, str | None], list[str]] = {}
+    for check in checks.missing:
+        if check.kind != "case":
+            key = (check.case, check.kind, check.rule, check.reason)
+            rows.setdefault(key, []).append(check.mark)
+    for (case, kind, rule, reason), marks in rows.items():
+        for batch in batched(marks, 8):
+            yield (case, kind, batch, rule, reason)
+
+
+def _weather(cases: tuple[CaseResult, ...]) -> Iterator[tuple[object, ...]]:
+    """Group identical allowances without a single unbounded cell in the report."""
+    for outcome in cases:
+        request = outcome.case
+        parts = request.cases if isinstance(request, Combination) else ((1.0, request),)
+        for factor, case in parts:
+            for i, load in enumerate(case.loads, 1):
+                if not isinstance(load, Wind | Ice):
+                    continue
+                values: dict[float, list[str]] = {}
+                for mark, value in load.areas if isinstance(load, Wind) else load.volumes:
+                    values.setdefault(value.si, []).append(mark)
+                for amount, marks in values.items():
+                    for batch in batched(marks, 10):
+                        yield (
+                            outcome.name,
+                            factor,
+                            case.name,
+                            i,
+                            "m2" if isinstance(load, Wind) else "m3",
+                            amount,
+                            batch,
+                        )
+
+
 def tables(
     source: Study | Response,
     groups: tuple[Checks, ...],
@@ -250,6 +309,7 @@ def tables(
     assumptions: tuple[str, ...],
     buckling: Buckling | None,
     modes: tuple[Mode, ...],
+    summary: bool,
 ) -> Iterator[Table]:
     tower = source.structure
     if isinstance(source, Study):
@@ -297,6 +357,7 @@ def tables(
                 "Scope",
                 "Only listed checks are assessed. Actions in each row are simultaneous.",
             ),
+            *(("Model assumption", s) for s in tower.assumptions),
             *(("Assumption", s) for s in assumptions),
         ],
     )
@@ -333,14 +394,72 @@ def tables(
         ),
     )
     yield _table(
-        "Load definitions",
-        "Case|Factor|Source|Action|Inputs",
+        "Governing checks by case",
+        "Case|Kind|Status|Failed|Missing|Mark|Member|Rule|Ratio",
+        _governing(checks),
+    )
+    yield _table(
+        "Checks without a result",
+        "Case|Kind|Marks|Rule|Reason",
+        _missing(checks),
+    )
+    if buckling:
+        yield _table(
+            "Elastic buckling",
+            "Case|Fixed preload|Mode|Factor|Residual",
+            (
+                (
+                    buckling.response.case.name,
+                    buckling.preload.case.name if buckling.preload else "",
+                    i,
+                    f,
+                    shape.residual,
+                )
+                for i, (f, shape) in enumerate(
+                    zip(buckling.factors, buckling.modes, strict=True), 1
+                )
+            ),
+        )
+    yield _table(
+        "Vibration and participating mass",
+        "Mode|Preload|Frequency Hz|X kg|Y kg|Z kg|Residual",
         (
-            (c.name, f, case.name, type(a).__name__, a)
+            (
+                i,
+                m.preload.case.name if m.preload else "",
+                m.frequency.si if m.frequency else None,
+                *(v.si for v in m.effective_mass),
+                m.residual,
+            )
+            for i, m in enumerate(modes, 1)
+            if m.effective_mass
+        ),
+    )
+    if summary:
+        return
+    yield _table(
+        "Load definitions",
+        "Case|Factor|Source|ID|Action|Inputs",
+        (
+            (
+                c.name,
+                f,
+                case.name,
+                i,
+                type(a).__name__,
+                replace(a, areas=())
+                if isinstance(a, Wind)
+                else replace(a, volumes=())
+                if isinstance(a, Ice)
+                else a,
+            )
             for c in cases
             for f, case in (c.case.cases if isinstance(c.case, Combination) else ((1.0, c.case),))
-            for a in case.loads
+            for i, a in enumerate(case.loads, 1)
         ),
+    )
+    yield _table(
+        "Component weather allowances", "Case|Factor|Source|ID|Unit|Per mark|Marks", _weather(cases)
     )
     yield _table(
         "Installed wires and bare stringing conditions",
@@ -388,38 +507,6 @@ def tables(
             (n, "Local" if c.forces else "Global", *_six(f))
             for n, c in enumerate(checks.checks, 1)
             if (f := c.forces or c.load) is not None
-        ),
-    )
-    if buckling:
-        yield _table(
-            "Elastic buckling",
-            "Case|Fixed preload|Mode|Factor|Residual",
-            (
-                (
-                    buckling.response.case.name,
-                    buckling.preload.case.name if buckling.preload else "",
-                    i,
-                    f,
-                    shape.residual,
-                )
-                for i, (f, shape) in enumerate(
-                    zip(buckling.factors, buckling.modes, strict=True), 1
-                )
-            ),
-        )
-    yield _table(
-        "Vibration and participating mass",
-        "Mode|Preload|Frequency Hz|X kg|Y kg|Z kg|Residual",
-        (
-            (
-                i,
-                m.preload.case.name if m.preload else "",
-                m.frequency.si if m.frequency else None,
-                *(v.si for v in m.effective_mass),
-                m.residual,
-            )
-            for i, m in enumerate(modes, 1)
-            if m.effective_mass
         ),
     )
     yield from _response(responses)

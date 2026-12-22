@@ -111,3 +111,18 @@ def test_suspended_wire_report(tmp_path: Path) -> None:
     assert "Tern" in text
     assert "Wire pulls" in text
     assert "Support forces" in text
+
+
+def test_summary_labels_assumptions_and_distinguishes_missing_checks(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    tower = replace(beam(), assumptions=("Proposed steel",))
+    r = mechanical.analyze(tower, case("Pull", 20))
+    scores = axial.check(r)
+    short = reporting.structural(r, scores, summary=True)
+    short.save(tmp_path / "summary.html")
+    text = (tmp_path / "summary.html").read_text(encoding="utf8")
+    assert "Proposed steel" in text
+    assert "Governing checks by case" in text
+    assert "Checks without a result" in text
+    assert "Member cuts" not in text

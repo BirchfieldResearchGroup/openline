@@ -437,3 +437,55 @@ def test_drawn_tie_slenderness_bounds() -> None:
         design = asce10.Member(mark="P", role="draw", slenderness=ratio, net=piece.section.area)
         checked = asce10.check(response, basis=asce10.Basis(members=(design,)))
         assert checked.member("P").status is status
+
+
+def test_attachment_limit_uses_both_signed_resultants_at_one_datum() -> None:
+    frame = _frame(fixed=True)
+    load = mech.Load(joint="B", across=u.kn(3), up=u.kn(-4), moment_along=u.kn_m(-12))
+    response = mech.analyze(frame, mech.LoadCase(name="Joint", loads=(load,)))
+    end = asce10.TransferLimit(joint="B", member="P", force=u.kn(10), moment=u.kn_m(20))
+    basis = asce10.Basis(connections=(end,))
+    checked = asce10.check(response, basis=basis)
+    (row,) = checked.connection("B").checks
+    assert row.load is not None
+    assert row.load.moment_along.si == pytest.approx(-12000)
+    assert row.utilization == pytest.approx(1.1)
+    assert row.status == Status.FAIL
+    assert checked.connection("A").missing
+    with pytest.raises(ValueError, match="positive"):
+        replace(end, moment=u.kn_m(0))
+    with pytest.raises(ValueError, match="duplicate selection"):
+        asce10.check(
+            response,
+            basis=replace(basis, connections=(end, asce10.Connection(joint="B", member="P"))),
+        )
+
+
+def test_panel_end_moments_include_physical_bracing_only() -> None:
+    frame = _frame()
+    mid = Connection(
+        mark="J",
+        name="Brace",
+        point=_point(2.5),
+        members=(Incidence("P", "through", attachment=Attachment.PINNED),),
+    )
+    frame = replace(frame, inventory=Inventory(connections=(*frame.connections, mid)))
+    load = mech.LoadCase(name="Panels", loads=(*_pull(-1).loads, mech.Load(joint="J", up=u.kn(-1))))
+    result = mech.analyze(frame, load, divisions=2)
+    b = asce10.Member(
+        mark="P",
+        slenderness=100,
+        role="brace",
+        bracing=(u.m(2.5),),
+        bending=asce10.Bending(lengths=(u.m(2.5),) * 2, cm=(1.0, 1.0)),
+    )
+
+    def end_ratio(rule: asce10.Member) -> float:
+        checks = asce10.check(result, basis=asce10.Basis(members=(rule,)))
+        row = next(c for c in checks.checks if c.clause == "3.12-2")
+        assert row.utilization is not None
+        return row.utilization
+
+    assert end_ratio(b) > end_ratio(replace(b, bracing=()))
+    with pytest.raises(ValueError, match="through connection"):
+        end_ratio(replace(b, bracing=(u.m(1.25),)))

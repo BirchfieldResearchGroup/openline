@@ -59,7 +59,9 @@ A connection records who meets there. `joint.station(piece)` locates the
 incidence along the member. `joint.offset(piece)` measures to the working
 end or axis. `joint.eccentricity(piece)` measures to the installed centroid
 at that station. A rigid arm needs an explicit `rigid_offset=True` and, on
-a through member, an explicit station.
+a through member, an explicit station. Two rigid faces can share a station
+on a continuous flexural member. They keep distinct joint marks, moment
+arms and transfers. Restrain at most one joint in each rigid group.
 
 A component in one joint transfers its weight at that joint by default.
 Set `attachment=AtJoint("J4")` to identify a particular joint or
@@ -67,6 +69,14 @@ Set `attachment=AtJoint("J4")` to identify a particular joint or
 three metres along L2. These locations specify where the load enters the
 steel. The wire support index on installed equipment identifies its place
 in the line assembly.
+
+Use `Between(a, b)` for equal shares at two joint or member locations.
+`OnSupport()` follows the moving wire. A fitting one quarter of the way
+down the first string uses `OnSupport(leg=0, fraction=0.25)`. Its upper
+pin takes three quarters of the load and the suspended assembly takes
+the rest. Mark drawn conductor lengths with `OnSpan()` to include them
+in the takeoff and count their gravity, wind and ice through the span
+only. Apply these locations to the component's `attachment` field.
 
 ## Suspension towers
 

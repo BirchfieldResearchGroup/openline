@@ -9,10 +9,10 @@ from openline import units as u
 from openline.records import Missing
 from openline.structures import Tower
 from openline.structures._spatial import Array, xyz
-from openline.structures.schedule import AtJoint, Piece, Prism
+from openline.structures.schedule import AtJoint, OnMember, Piece, Prism
 from openline.structures.sections import Circle, EqualAngle, UnequalAngle
 
-from ._mass import placements
+from ._mass import Seat, placements
 from .loads import Ice, Wind
 from .results import Issue
 
@@ -66,6 +66,7 @@ def apply(
     action: Wind | Ice,
     factor: float,
     ice: Ice | None,
+    equipment: dict[Seat, Array],
 ) -> list[Issue]:
     """Apply the action once at the actual member or component load path."""
     issues: list[Issue] = []
@@ -100,21 +101,29 @@ def apply(
     joints = {j.mark: j.point.height.si for j in tower.connections}
     anchors = placements(tower)
     for mark in tower.components:
+        if anchors.get(mark) == ():
+            if components.get(mark):
+                raise ValueError(f"{mark} receives its weather load from the span")
+            continue
         if mark not in components:
             issues.append(Issue(mark=mark, reason=missing))
             continue
         if not components[mark]:
             continue
-        at = anchors.get(mark)
-        if at is None:
+        if mark not in anchors:
             issues.append(Issue(mark=mark, reason="a unique weather load attachment"))
             continue
-        if isinstance(at, AtJoint):
-            z = joints[at.joint]
-            force = target.joint[at.joint][:3]
-        else:
-            z = tower.pieces[at.member].centroid(at.station).height.si
-            stations = target.concentrated.setdefault(at.member, {})
-            force = stations.setdefault(at.station.si, np.zeros(3))
-        force += vector * components[mark] * _scale(action, mark, z)
+        for at, fraction in anchors[mark]:
+            if isinstance(at, AtJoint):
+                z = joints[at.joint]
+                force = target.joint[at.joint][:3]
+            elif isinstance(at, OnMember):
+                z = tower.pieces[at.member].centroid(at.station).height.si
+                stations = target.concentrated.setdefault(at.member, {})
+                force = stations.setdefault(at.station.si, np.zeros(3))
+            else:
+                support, pin = at
+                z = support.point.height.si if pin is None else joints[support.joints[pin]]
+                force = equipment[at]
+            force += fraction * vector * components[mark] * _scale(action, mark, z)
     return issues

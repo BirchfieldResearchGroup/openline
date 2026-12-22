@@ -6,14 +6,28 @@ import pytest
 
 from openline import mechanical
 from openline import units as u
+from openline.catalog.structures import _drawing
 from openline.catalog.structures.tower import CAMARASAURUS, PATAGOTITAN
 from openline.records import Missing
+from openline.structures import Ground, Tower
 from openline.structures.connections import Connection, Incidence, Inventory, Restraint
 from openline.structures.schedule import AxialCapacity
 
 
-def test_unassigned_ends_are_distinct_from_isolated_members() -> None:
-    tower = PATAGOTITAN
+@pytest.fixture(scope="module")
+def drawing() -> Tower[Ground]:
+    """The drawing alone has no proposed attachments or foundation restraints."""
+    return replace(
+        PATAGOTITAN,
+        supports=tuple(replace(s, joints=()) for s in PATAGOTITAN.supports),
+        mountings=(),
+        assumptions=(),
+        inventory=_drawing.inventory("patagotitan"),
+    )
+
+
+def test_unassigned_ends_are_distinct_from_isolated_members(drawing: Tower[Ground]) -> None:
+    tower = drawing
     graph = mechanical.connectivity(tower)
     assert graph.unconnected == ("BO025", "BO026", "BO027", "BO028")
     assert len(graph.open_ends) == 76
@@ -29,8 +43,8 @@ def test_unassigned_ends_are_distinct_from_isolated_members() -> None:
         mechanical.connectivity(CAMARASAURUS)
 
 
-def test_only_shared_parts_link_joints_at_the_same_point() -> None:
-    tower = PATAGOTITAN
+def test_only_shared_parts_link_joints_at_the_same_point(drawing: Tower[Ground]) -> None:
+    tower = drawing
     plate, other = (tower.components[m] for m in tower.connections[0].parts[:2])
     joint = Connection(
         mark="A",
@@ -52,9 +66,9 @@ def test_only_shared_parts_link_joints_at_the_same_point() -> None:
     assert ("LE002",) in separate.groups
 
 
-def test_a_load_needs_a_path_to_a_restraint_in_its_direction() -> None:
+def test_a_load_needs_a_path_to_a_restraint_in_its_direction(drawing: Tower[Ground]) -> None:
     # Supply restraints and ratings for this test alone. The drawing gives neither.
-    tower = PATAGOTITAN
+    tower = drawing
     splice, base = tower.connections[:2]
     assert splice.name == "leg splice"
     assert base.name == "footing"

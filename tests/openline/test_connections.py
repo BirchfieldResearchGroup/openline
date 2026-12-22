@@ -10,6 +10,11 @@ from openline.structures.geometry import Point
 from openline.structures.schedule import Bolt, Component, Owner, Prism
 from openline.units import mm
 
+# These fixtures replace the entire joint schedule, including the wire mounts.
+FRAME = replace(
+    PATAGOTITAN, supports=tuple(replace(s, joints=()) for s in PATAGOTITAN.supports), mountings=()
+)
+
 
 def point(x: int, y: int, z: int) -> Point:
     return Point(mm(x), mm(y), mm(z))
@@ -44,7 +49,7 @@ def test_user_inventory_and_holes_resolve_to_one_physical_item_each() -> None:
     joint = clip()
     plate, bolt = hardware()
     inventory = Inventory(components=(plate, bolt), connections=(joint,))
-    tower = replace(PATAGOTITAN, inventory=inventory)
+    tower = replace(FRAME, inventory=inventory)
     assert tower.connections == (joint,)
     assert tower.components["P"] is plate
     assert tower.components["B"] is bolt
@@ -62,21 +67,21 @@ def test_validate_member_marks_and_ownership_even_when_loaded_lazily() -> None:
     for owner in (Owner.STRING, Owner.YOKE, Owner.SPACER):
         with pytest.raises(ValueError, match="phase support"):
             replace(
-                PATAGOTITAN,
+                FRAME,
                 inventory=Inventory(components=(replace(plate, owner=owner, support=0),)),
             )
     with pytest.raises(ValueError, match="support index"):
         replace(plate, support=-1)
     with pytest.raises(ValueError, match="piece marks"):
-        replace(PATAGOTITAN, inventory=Inventory(components=(replace(plate, mark="LE001"),)))
+        replace(FRAME, inventory=Inventory(components=(replace(plate, mark="LE001"),)))
     alternate = replace(clip(), members=(Incidence("NEW", "end"),), bolt_groups=(), holes=())
     with pytest.raises(ValueError, match="unknown piece"):
-        replace(PATAGOTITAN, inventory=Inventory(components=hardware(), connections=(alternate,)))
+        replace(FRAME, inventory=Inventory(components=hardware(), connections=(alternate,)))
 
     def load() -> Inventory:
         return Inventory(components=(replace(plate, support=5),))
 
-    tower = replace(PATAGOTITAN, inventory=load)
+    tower = replace(FRAME, inventory=load)
     with pytest.raises(ValueError, match="unknown support"):
         _ = tower.components
 
