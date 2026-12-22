@@ -35,6 +35,7 @@ __all__ = [
     "Readiness",
     "Response",
     "Segment",
+    "StayResult",
     "Step",
     "Study",
     "SupportResult",
@@ -183,6 +184,16 @@ class ConnectionResult(Record):
     transfers: tuple[Transfer, ...]
 
 
+class StayResult(Record):
+    """Axial action and transfer at one stay anchor. Tension is positive."""
+
+    mark: str
+    extension: u.Length
+    axial: u.Force
+    reaction: Load
+    anchor: Point
+
+
 class SupportResult(Record):
     """Equilibrium at a wire support, with reactions applied to its mounting joints."""
 
@@ -197,6 +208,7 @@ class SupportResult(Record):
     installed: Point
     pins: tuple[Point, ...]
     pulls: tuple[WirePull, ...]
+    stays: tuple[StayResult, ...] = ()
 
 
 class PointForce(Record):

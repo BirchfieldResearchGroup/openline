@@ -16,13 +16,24 @@ from openline.structures.supports import Hold, Support, VSeat, Wire
 from openline.units import kv, m
 
 from .. import _drawing
-from . import equipment, framing
+from . import equipment, framing, steelwork
 
-resources = (__file__, framing.__file__, equipment.__file__, *_drawing.resources("patagotitan"))
+resources = (
+    __file__,
+    framing.__file__,
+    equipment.__file__,
+    steelwork.__file__,
+    str(steelwork.table),
+    *_drawing.resources("patagotitan"),
+)
 
 _ASSUMPTIONS = (
-    "Proposed design for analysis only. Member sizes were chosen by proportion. No site or "
-    "fabrication verification.",
+    "Proposed design for static analysis. Resized angles retain their working lines and heel "
+    "cuts. Check fit, drilling, insulation and site conditions before use.",
+    "Sleeves and gusset tubes reinforce individual transfers. Carry each at its rigid joint. "
+    "Assume full development into the angle and diaphragm. Welds and fittings need detailing.",
+    "Four 260 kg insulated stays per phase. Effective stiffness 2 MN/m in tension and "
+    "compression, pinned at the bridge and common yoke hub. No preload.",
     "Flexural angles with proposed yield 350 MPa, ultimate 450 MPa, E 210 GPa, Poisson ratio"
     " 0.30 and density 7850 kg/m3.",
     "Rigid gussets and centroid offsets. Project plate datums onto continuous members. Add "
@@ -45,9 +56,15 @@ class _Details:
     def __call__(self) -> Inventory:
         raw = _drawing.inventory("patagotitan")
         pieces = {p.mark: p for s in self.schedules for p in s.pieces}
+        joints = framing.connections(raw, pieces, self.supports)
+        joints, tubes = steelwork.reinforce(joints, pieces)
         return Inventory(
-            components=equipment.components(raw, self.supports),
-            connections=framing.connections(raw, pieces, self.supports),
+            components=(
+                *equipment.components(raw, self.supports),
+                *tubes,
+                *equipment.stays(joints, self.supports),
+            ),
+            connections=joints,
         )
 
     def __str__(self) -> str:
@@ -59,6 +76,8 @@ def build() -> Tower[Ground]:
     drawing, steel = _drawing.steel(
         "patagotitan", material=equipment.FrameSteel, behavior=Behavior.FLEXURAL
     )
+
+    steel = steelwork.angles(steel)
 
     def split(schedule: Schedule, *, quadrants: bool = False) -> tuple[Schedule, ...]:
         # Each leg occupies one quadrant. Each peak stays on one side.

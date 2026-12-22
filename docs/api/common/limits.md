@@ -90,8 +90,10 @@ A pass applies to the checks performed. It does not certify a structure.
 - Where a project specifies resistance for a complete attachment, give
   `asce10.TransferLimit(joint="J4", member="L2", force=F, moment=M)`.
   This checks the sum of the force and moment resultant ratios at that
-  joint. The intercepts must cover all directions. The report identifies
-  this project envelope separately from detailed bolt checks.
+  joint. Supply `points=(start, end)` to check the same transfer at both
+  faces of a fitting. The moment includes the lever arm to each face.
+  The intercepts must cover the whole attachment in every direction.
+  Detail the welds, fasteners and mating parts separately.
 
 ```{openline:api} openline.limits.asce10
 ```
@@ -102,7 +104,9 @@ Give limits for the selected service cases. For drift, give a reference
 joint at another elevation. Hardware checks use the solved string state.
 `Hardware.tension` limits the tension at each lower pin. `Hardware.reaction`
 limits the largest upper pin or clamp resultant including direct equipment
-loads. A suspended mass is shared equally among the upper mounts for free
+loads. For push-pull stays, `Hardware.stay` limits the absolute axial
+force per link and `Hardware.travel` limits extension and shortening.
+A suspended mass is shared equally among the upper mounts for free
 vibration of the tower.
 
 ```python

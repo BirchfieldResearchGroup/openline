@@ -10,7 +10,7 @@ from openline.catalog.conductors.astm import a475_hs
 from openline.catalog.conductors.astm.b232 import TERN
 from openline.materials import Concrete, Steel, StructuralSteel
 from openline.structures._spatial import xyz
-from openline.structures.connections import Inventory
+from openline.structures.connections import Connection, Inventory
 from openline.structures.geometry import Point
 from openline.structures.schedule import (
     AtJoint,
@@ -21,6 +21,8 @@ from openline.structures.schedule import (
     OnSupport,
     Owner,
     Prism,
+    Revolution,
+    Stay,
     Tube,
 )
 from openline.structures.supports import Support, Wire
@@ -94,3 +96,47 @@ def components(raw: Inventory, supports: tuple[Support, ...]) -> tuple[Component
         return replace(item, attachment=OnSupport())
 
     return tuple(map(assign, raw.components))
+
+
+def stays(joints: tuple[Connection, ...], supports: tuple[Support, ...]) -> tuple[Component, ...]:
+    """Four insulated, pin-ended push-pull links at each phase."""
+    points = {j.mark: j.point for j in joints}
+    result = []
+    for n, anchors in enumerate(
+        ((555, 565, 560, 570), (433, 455, 437, 459), (515, 525, 520, 530)), 2
+    ):
+        phase = "ABC"[n - 2]
+        seat = supports[n].point
+        assert isinstance(seat, Point)
+        for i, number in enumerate(anchors, 1):
+            mark = f"J{number:04}"
+            anchor = points[mark]
+            # Clearance envelope. The lower fitting tapers into the common yoke hub.
+            length = u.m(anchor.distance(seat))
+            shape = Revolution(
+                seat,
+                anchor,
+                profile=(
+                    (u.mm(0), u.mm(0)),
+                    (u.mm(18), u.mm(700)),
+                    (u.mm(45), u.mm(900)),
+                    (u.mm(45), u.m(2)),
+                    (u.mm(120), u.m(2)),
+                    (u.mm(120), length),
+                    (u.mm(0), length),
+                ),
+            )
+            result.append(
+                Component(
+                    mark=f"stay-{phase}-{i}",
+                    name="insulated stay",
+                    group="Stays",
+                    owner=Owner.STRING,
+                    support=n,
+                    phase=phase,
+                    shapes=(shape,),
+                    mass=u.kg(260),
+                    attachment=Stay(mark, u.kn_per_m(2000)),
+                )
+            )
+    return tuple(result)

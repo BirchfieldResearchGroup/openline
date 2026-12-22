@@ -450,6 +450,15 @@ def test_attachment_limit_uses_both_signed_resultants_at_one_datum() -> None:
     assert row.load is not None
     assert row.load.moment_along.si == pytest.approx(-12000)
     assert row.utilization == pytest.approx(1.1)
+    sleeve = replace(end, points=(_point(4), _point(6)))
+    checked_sleeve = asce10.check(response, basis=replace(basis, connections=(sleeve,)))
+    (face,) = checked_sleeve.connection("B").checks
+    assert face.load == row.load
+    assert face.utilization == pytest.approx(5 / 10 + 16 / 20)
+    for name, expected in (("Datum moment", 12), ("Point 1 moment", 8), ("Point 2 moment", 16)):
+        value = dict(face.inputs)[name]
+        assert isinstance(value, u.Moment)
+        assert value.to(u.kn_m) == pytest.approx(expected)
     assert row.status == Status.FAIL
     assert checked.connection("A").missing
     with pytest.raises(ValueError, match="positive"):

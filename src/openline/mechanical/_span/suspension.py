@@ -9,6 +9,7 @@ with the resultant. String length limits are unilateral in both descriptions.
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 
 import numpy as np
 from scipy.optimize import root  # type: ignore[import-untyped]
@@ -30,6 +31,7 @@ class State:
 
 
 type Equation = Callable[[Array, Array], State]
+type Branch = Callable[[Pull], Equation]
 
 
 def _direction(vector: Array) -> Array:
@@ -155,52 +157,66 @@ class Suspension:
         return pair
 
     def _active(
-        self, mounts: Array, force: Pull, reference: Array
-    ) -> tuple[Equation, Array, State]:
+        self, mounts: Array, force: Pull, reference: Array, *, braced: bool
+    ) -> tuple[Branch, Array, State]:
         if not self.legs:
 
-            def clamp(_: Array, m: Array) -> State:
-                return State(m[0], np.empty((0, 3)), force(m[0])[None, :])
+            def fixed(load: Pull) -> Equation:
+                def clamp(_: Array, m: Array) -> State:
+                    return State(m[0], np.empty((0, 3)), load(m[0])[None, :])
 
-            return clamp, np.empty(0), clamp(np.empty(0), mounts)
+                return clamp
+
+            return fixed, np.empty(0), fixed(force)(np.empty(0), mounts)
 
         initial = force(reference)
         direction = _direction(initial)
         if len(self.legs) == 1:
-            eq = self._single(force, 0)
-            q, state = _balance(eq, mounts, direction)
-            return eq, q, state
+            branch: Branch = partial(self._single, active=0)
+            guess = _direction(reference - mounts[0]) if braced else direction
+            q, state = _balance(branch(force), mounts, guess)
+            return branch, q, state
 
         _, down, along = _basis(mounts)
-        swing = math.atan2(float(direction @ along), float(direction @ down))
+        # A stiff restraint keeps the stable branch close to its installed position.
+        swing = 0.0 if braced else math.atan2(float(direction @ along), float(direction @ down))
         guess = np.array([swing, 0.0]) if self.half or self.drop else np.array([swing])
-        eq = self._pair(force, float(np.linalg.norm(initial)))
+        branch = partial(self._pair, scale=float(np.linalg.norm(initial)))
         try:
-            q, state = _balance(eq, mounts, guess)
+            q, state = _balance(branch(force), mounts, guess)
         except (Missing, Nonconvergence):
             pass
         else:
             tension = np.einsum("ij,ij->i", state.forces, state.pins - mounts)
             if np.all(tension >= 0) and np.all(np.cos(q) > 0):
-                return eq, q, state
+                return branch, q, state
 
         # A taut solution with a compressive multiplier violates the
         # unilateral constraints. Test each free leg's length independently.
         for i in range(2):
-            eq = self._single(force, i)
+            branch = partial(self._single, active=i)
             try:
-                q, state = _balance(eq, mounts, direction)
+                q, state = _balance(branch(force), mounts, direction)
             except (Missing, Nonconvergence):
                 continue
             slack = 1 - i
             if np.linalg.norm(state.pins[slack] - mounts[slack]) <= self.legs[slack] + 1e-9:
-                return eq, q, state
+                return branch, q, state
         raise Nonconvergence("no supported tension-only equilibrium for this string geometry")
 
     def solve(
-        self, mounts: Array, force: Pull, reference: Array, *, tangent: bool
+        self,
+        mounts: Array,
+        force: Pull,
+        reference: Array,
+        *,
+        tangent: bool,
+        stays: "Stays | None" = None,
     ) -> tuple[State, Array | None]:
-        eq, q, state = self._active(mounts, force, reference)
+        external = force
+        if stays is not None:
+            force = stays.pull(external, stays.anchors)
+        branch, q, state = self._active(mounts, force, reference, braced=stays is not None)
         pull = force(state.center)
         scale = max(float(np.linalg.norm(pull)), 1.0)
         imbalance = state.forces.sum(axis=0) - pull
@@ -218,10 +234,55 @@ class Suspension:
             gap = length - float(np.linalg.norm(line))
             if gap < -1e-8 or (gap > 1e-8 and np.linalg.norm(state.forces[i]) > 1e-8):
                 raise Missing("string length or slackness condition violated")
-        return state, _tangent(eq, q, mounts) if tangent else None
+        if stays is not None:
+            return stays.condense(branch, external, mounts, q, tangent)
+        return state, _tangent(branch(force), q, mounts) if tangent else None
 
 
 def _basis(mounts: Array) -> tuple[Array, Array, Array]:
     across = _direction(mounts[1] - mounts[0])
     down = _direction(np.array([0.0, 0.0, -1.0]) + across[2] * across)
     return across, down, np.cross(across, down)
+
+
+@dataclass
+class Stays:
+    """Bilateral links condensed with the string constraints at the seat."""
+
+    anchors: Array
+    lengths: Array
+    stiffness: Array
+
+    def forces(self, center: Array, anchors: Array) -> Array:
+        axis = center - anchors
+        lengths = np.linalg.norm(axis, axis=1)
+        if np.any(lengths <= 1e-9):
+            raise Missing("collapsed stay")
+        return axis * (self.stiffness * (lengths - self.lengths) / lengths)[:, None]
+
+    def pull(self, external: Pull, anchors: Array) -> Pull:
+        def load(center: Array) -> Array:
+            return external(center) - self.forces(center, anchors).sum(axis=0)
+
+        return load
+
+    def condense(
+        self,
+        branch: Branch,
+        external: Pull,
+        mounts: Array,
+        q: Array,
+        tangent: bool,
+    ) -> tuple[State, Array | None]:
+        """Differentiate the converged active set, including both sides of every link."""
+        n = len(mounts)
+
+        def combined(values: Array, points: Array) -> State:
+            anchors = points[n:]
+            pull = self.pull(external, anchors)
+            result = branch(pull)(values, points[:n])
+            result.forces = np.vstack((result.forces, self.forces(result.center, anchors)))
+            return result
+
+        points = np.vstack((mounts, self.anchors))
+        return combined(q, points), _tangent(combined, q, points) if tangent else None

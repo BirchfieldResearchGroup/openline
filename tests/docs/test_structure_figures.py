@@ -107,11 +107,11 @@ def test_schedule_totals_group_the_four_legs_and_two_peaks_once() -> None:
     sheet = pages.sheet(PATAGOTITAN)
     blocks = {b.title: b for b in sheet.blocks}
     assert blocks["Angle schedule"].rows == [
-        ["Legs", "8", "92.566", "6022.58"],
-        ["BodyBracing", "164", "595.769", "7862.54"],
-        ["Fork", "144", "488.466", "8622.58"],
-        ["Bridge", "176", "513.479", "6499.53"],
-        ["Peaks", "88", "145.754", "1124.95"],
+        ["Legs", "8", "92.566", "7376.38"],
+        ["BodyBracing", "164", "595.769", "11448.55"],
+        ["Fork", "144", "488.466", "17529.55"],
+        ["Bridge", "176", "513.479", "14514.35"],
+        ["Peaks", "88", "145.754", "1800.82"],
     ]
     assert len(blocks["V-string pins"].rows) == 6
     assert len(blocks["Bundle centers"].rows) == 3

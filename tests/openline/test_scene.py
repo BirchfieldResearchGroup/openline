@@ -74,7 +74,7 @@ def test_span_reuses_shapes_but_separates_stations(installed_span: geometry.Asse
     far = view.select(station=wire.span).select(connection="J0001")
     for scene, station in ((near, 0.0), (far, wire.span.si)):
         subset = unpack(scene.glb())
-        assert len(occurrences(subset)) == 30
+        assert len(occurrences(subset)) == 32
         assert {p["station"] for p in occurrences(subset).values()} == {station}
         assert {j["station"] for j in connections(subset)} == {station}
         (pivot,) = [j for j in connections(subset) if j["mark"] == "J0001"]
@@ -131,6 +131,10 @@ def test_all_fasteners_and_connections_retain_identity(tower_scene: drawing.Scen
         assert np.linalg.norm(matrix[:3, 0]) * 2 == pytest.approx(parts[k]["diameter"])
     joints = connections(data)
     assert len(joints) == 704
+    stays = [v for v in parts.values() if v["name"] == "insulated stay"]
+    assert len(stays) == 12
+    assert all(v["stiffness"] == 2e6 for v in stays)
+    assert {v["anchor"] for v in stays} <= {j["mark"] for j in joints}
     assert {j["mark"] for j in joints} == {j.mark for j in PATAGOTITAN.connections}
     assert not any(j.get("partial") for j in joints)
     assert Counter(b for j in joints for g in j["boltGroups"] for b in g["bolts"]) == Counter(bolts)
@@ -146,11 +150,16 @@ def test_selection_intersects_without_mutating_or_dangling_links(
 ) -> None:
     data = unpack(tower_scene.select(connection="J0001").glb())
     parts = occurrences(data)
-    assert len(parts) == 30
+    assert len(parts) == 32
     (joint,) = [j for j in connections(data) if not j.get("partial")]
     assert joint["mark"] == "J0001"
     assert [parts[e["node"]]["mark"] for e in joint["members"]] == ["LE001", "LE002"]
-    assert len(joint["parts"]) == 4
+    assert len(joint["parts"]) == 6
+    for end in joint["members"]:
+        tube = parts[end["reinforcement"]]
+        assert tube["diameter"] == pytest.approx(0.355)
+        assert tube["thickness"] == pytest.approx(0.014)
+        assert tube["mark"] == f"tube-J0001-{parts[end['node']]['mark']}"
     for j in connections(data):
         assert all(e["node"] in parts for e in j["members"])
         assert set(j["parts"]) <= parts.keys()

@@ -28,10 +28,13 @@ spec_sha256 = "3c213d1701372dad048032561b94f5d6f485df6115c47ce814c34096ce384ad8"
 status = "Proposed design for analysis. The original generator sized members by proportion and provided no connection or load-case design."
 source = "pylon765/README.md lines 46-48"
 framing = "J0001 through J0680 retain all original participants. Extend 48 clips and six waist plates. Connect all 76 free ends and six hanger diaphragms. Add eight elbows, four upper splices, two tips, eight peak feet and two shield supports."
-datums = "Move hanger datums to the upper pins and footing datums to the pier axes at grade. Keep all cut faces, bolt groups, marked solids and working points."
+datums = "Move hanger datums to the upper pins and footing datums to the pier axes at grade. Retain the working points, angle heel cuts, leg directions and bolt groups."
 materials = "Proposed flexural angle steel Fy 350 MPa, Fu 450 MPa. Structural steel for gross fittings and guard wires. Concrete 2400 kg/m3."
 equipment = "Assume 8.5 kg per disc, 5 kg per phase clamp and 2 kg per damper weight. Project the first solid center onto each leg. Include the pier once and let adjacent spans carry wire."
-basis = "examples/lines/patagotitan.py records the proposed site actions, drilling deduction, member, attachment and foundation limits. The design fails checks."
+design = "design.json lists proposed changes to the transcribed drawing in millimetres. Angles give leg, thickness and piece marks. Reinforcement gives outside diameter and wall, then joint, member, station from working start and signed offset along the line."
+reinforcement = "Rigid joint loads. Split sleeves around angles or offset tubes welded to gussets. Length 200 mm, or 150 mm on cuts shorter than 410 mm. Require full development of the assumed transfer envelope into the steel. Detail welds and check fit."
+stays = "Four insulated links per phase, each 260 kg and 2 MN/m with no preload. The yoke hub is a common ideal pin. Solid envelopes exclude end fitting details. Verify push-pull capacity, stability, travel and insulation."
+basis = "examples/lines/patagotitan.py specifies proposed loads and resistance checks. The reported and profile masses below refer to the source drawing before the changes in design.json."
 
 [conditions.geometry]
 axes = ["across", "along", "up"]

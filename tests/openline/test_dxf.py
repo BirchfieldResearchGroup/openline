@@ -46,7 +46,7 @@ def test_working_lines_are_independent_of_cut_steel(
     }
     lines = {line.get_xdata("OPENLINE")[0].value: line for line in space.query("LINE")}
     assert lines.keys() == PATAGOTITAN.pieces.keys()
-    assert lines["BO001"].dxf.layer == "BodyBracing_L64x64x6"
+    assert lines["BO001"].dxf.layer == "BodyBracing_L180x180x15"
     for mark, piece in PATAGOTITAN.pieces.items():
         line = lines[mark]
         assert tuple(line.dxf.start) == pytest.approx(mm(piece.start))

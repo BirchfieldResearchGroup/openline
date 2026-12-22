@@ -160,6 +160,24 @@ def _response(responses: tuple[Response, ...]) -> Iterator[Table]:
             for s in r.supports
         ),
     )
+    if any(s.stays for r in responses for s in r.supports):
+        yield _table(
+            "Stay actions",
+            "Case|Stay|Anchor|Extension m|Axial N|Across N|Along N|Up N",
+            (
+                (
+                    r.case.name,
+                    b.mark,
+                    b.reaction.joint,
+                    b.extension.si,
+                    b.axial.si,
+                    *_six(b.reaction)[:3],
+                )
+                for r in responses
+                for s in r.supports
+                for b in s.stays
+            ),
+        )
     yield _table(
         "Wire pulls",
         "Case|Pins|Span|Across N|Along N|Up N",

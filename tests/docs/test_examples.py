@@ -23,6 +23,13 @@ EXAMPLES = sorted((Path(__file__).parents[2] / "examples").rglob("*.py"))
 def test_example_runs(example: Path, capsys: pytest.CaptureFixture[str]) -> None:
     try:
         values = runpy.run_path(str(example), run_name="__main__")
+        if example.stem == "patagotitan":
+            assert len(values["study"].responses) == len(values["cases"]) == 17
+            for key in ("steel_checks", "ground", "service"):
+                assert values[key].status == "pass"
+            assert all(
+                sum(len(s.stays) for s in r.supports) == 12 for r in values["study"].responses
+            )
         code = without_docstring(example.read_text(encoding="utf-8"))
         blocks = example_code(code, values)
         results = [

@@ -27,7 +27,7 @@ from openline.structures.sections import (
     Rectangle,
     UnequalAngle,
 )
-from openline.units import Angle, Density, Force, Length, Mass, kg, m
+from openline.units import Angle, Density, Force, ForcePerLength, Length, Mass, kg, m
 
 _ZERO = Angle(0)
 
@@ -51,6 +51,7 @@ __all__ = [
     "Revolution",
     "Schedule",
     "Solid",
+    "Stay",
     "Tube",
 ]
 
@@ -361,6 +362,16 @@ class Revolution(Member):
     """Ordered (radius, station) pairs, starting and ending at the inside radius."""
 
     @property
+    def section(self) -> Circle | Pipe | None:
+        """Gross section of a uniform round bar or tube between the end faces."""
+        if len(self.profile) != 4:
+            return None
+        (inner, a), (outer, b), (r, c), (_, d) = self.profile
+        if a.si or b.si or outer != r or c != d or abs(d.si - self.start.distance(self.end)) > 1e-9:
+            return None
+        return Pipe(outer * 2, outer - inner) if inner.si else Circle(outer * 2)
+
+    @property
     def boundary(self) -> Meridian:
         """Meridian including the inside wall where the solid has a bore."""
         return (*self.profile, self.profile[0]) if self.profile[0][0].si else self.profile
@@ -494,11 +505,32 @@ class OnSupport(Record):
             raise ValueError("use a zero-based leg number")
 
 
+class Stay(Record, kw_only=False):
+    """Pin-ended axial restraint between a frame joint and a suspended seat.
+
+    The distance to the installed wire center sets its unloaded length.
+    Both tension and compression act along the displaced axis. Each end
+    carries half the weight and environmental load of the assembly.
+    """
+
+    joint: str
+    stiffness: ForcePerLength
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.joint, str)
+            or not self.joint.strip()
+            or not isinstance(self.stiffness, ForcePerLength)
+            or not 0 < self.stiffness.si < math.inf
+        ):
+            raise ValueError("a stay needs an anchor and positive finite axial stiffness")
+
+
 class OnSpan(Record):
     """The shown wire length is already included in the span's catenary."""
 
 
-type AttachmentPoint = OnMember | AtJoint | Between | OnSupport | OnSpan
+type AttachmentPoint = OnMember | AtJoint | Between | OnSupport | OnSpan | Stay
 
 
 class Component(Record):
@@ -546,8 +578,10 @@ class Component(Record):
             raise ValueError("specify a component attachment")
         if isinstance(self.attachment, OnSpan) and self.owner is not Owner.CONDUCTOR:
             raise ValueError("only conductor geometry can be included in span weight")
-        if isinstance(self.attachment, OnSupport) and self.support is None:
+        if isinstance(self.attachment, OnSupport | Stay) and self.support is None:
             raise ValueError("an assembly load needs a wire support")
+        if isinstance(self.attachment, Stay) and self.owner is not Owner.STRING:
+            raise ValueError("a stay belongs to the suspension assembly")
         if self.fitting is not None and not isinstance(
             self.fitting, hardware.WireFitting | hardware.Ring
         ):

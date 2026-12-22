@@ -64,7 +64,9 @@ if review.ready:
 analysis the remote ends stay fixed. Each movement of the mounting joints
 changes the strings, yoke and span chords together. `string.pulls` gives
 the factored wire forces at the displaced bundle center, `string.position`.
-`string.reactions` gives the loads on the tower. Swing measures the change
+`string.reactions` gives the upper pin loads. For a braced string,
+`string.stays` gives each anchor reaction, axial force and change in length.
+Positive axial force means tension. Swing measures the change
 in direction from the mount centroid to the bundle center. Compare
 `string.installed` with `string.position` for the total shift. A slack V leg
 carries zero tension. When it leaves the yoke free to turn, the unloaded
@@ -110,9 +112,10 @@ weight with the stated joints. Use it to study stability.
 The [Patagotitan example](../../examples/lines/patagotitan.md) solves two
 adjacent spans on a proposed 765 kV suspension tower. Its 580 angles meet
 at 704 joints, including 24 added for the analysis. Read
-`PATAGOTITAN.assumptions` before using the results. The proposed frame
-fails checks even in the installed case. Readiness means the solver has
-the inputs it needs. Capacity depends on the loads and resistance checks.
+`PATAGOTITAN.assumptions` before using the results. The example checks
+resized angles, reinforced attachments and four insulated stays per phase
+under 17 static cases. The assumed attachment strengths, hardware limits,
+foundation capacities and site loads still need project verification.
 
 `response.iterations` records the corrections at each load step.
 `response.force_error` and `response.moment_error` measure the largest

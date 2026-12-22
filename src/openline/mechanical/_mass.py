@@ -4,7 +4,7 @@ from collections import defaultdict
 from typing import Any
 
 from openline.structures import Tower
-from openline.structures.schedule import AtJoint, OnMember, OnSpan, OnSupport
+from openline.structures.schedule import AtJoint, OnMember, OnSpan, OnSupport, Stay
 from openline.structures.supports import Support
 
 from ._errors import Unresolved
@@ -31,6 +31,11 @@ def placements(tower: Tower[Any]) -> dict[str, Shares]:
         at = item.attachment
         if anchors := item.anchors:
             locations[mark] = tuple((point, 1 / len(anchors)) for point in anchors)
+        elif isinstance(at, Stay) and item.support is not None:
+            locations[mark] = (
+                (AtJoint(at.joint), 0.5),
+                ((tower.supports[item.support], None), 0.5),
+            )
         elif isinstance(at, OnSpan):
             locations[mark] = ()
         elif isinstance(at, OnSupport) and item.support is not None:

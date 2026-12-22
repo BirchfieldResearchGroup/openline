@@ -78,6 +78,11 @@ the rest. Mark drawn conductor lengths with `OnSpan()` to include them
 in the takeoff and count their gravity, wind and ice through the span
 only. Apply these locations to the component's `attachment` field.
 
+For a pin-ended restraint, set `attachment=Stay("J4", u.kn_per_m(2000))`
+on a string component. The stay connects J4 to the suspended seat, with
+zero force at its installed length. It carries tension and compression.
+Each end takes half the weight, wind and ice.
+
 ## Suspension towers
 
 ```{openline:api} openline.structures.lattice

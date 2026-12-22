@@ -31,7 +31,7 @@
   - Direct earth integrals and a constrained current solve with the same internal impedances
   - `tests/openline/test_bundles.py`
 * - Patagotitan, proposed frame
-  - Weight balance, connected ends, plate and bolt ownership, shared face equilibrium and reactions at both V-string pins
+  - Cut and sleeve geometry, load transfer at both faces, stay equilibrium and stiffness, and 17 proposed static cases
   - [Patagotitan](../examples/lines/patagotitan.md) and `tests/openline/mechanical`
 * - IEEE 738 rating
   - The standard's three benchmark results

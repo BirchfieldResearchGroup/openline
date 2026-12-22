@@ -91,6 +91,7 @@ def test_splice_components_and_shared_fasteners(tower_scene: drawing.Scene, tmp_
     assert {k: len(components(v)) for k, v in groups.items()} == {
         "Legs": 2,
         "Gussets": 4,
+        "Reinforcement": 2,
         "Bolts": 24,
     }
     bolts = components(groups["Bolts"])
@@ -102,7 +103,7 @@ def test_splice_components_and_shared_fasteners(tower_scene: drawing.Scene, tmp_
     assert isinstance(bolt, Bolt)
     expected = math.pi * (bolt.diameter.to(u.mm) / 2) ** 2 * bolt.grip.to(u.mm)
     masses = volumes(doc)
-    assert len(masses) == 6 + 24 * 4
+    assert len(masses) == 8 + 24 * 4
     assert sum(v == pytest.approx(expected) for v in masses) == 24
 
 

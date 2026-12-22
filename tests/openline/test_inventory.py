@@ -75,7 +75,7 @@ def test_takeoff_does_not_treat_unknowns_as_zero(bill: mechanical.Takeoff) -> No
     with pytest.raises(Missing, match="1"):
         _ = without_mass.mass
     steel = bill.select(material=Steel)
-    assert len(steel.items) == 6165
+    assert len(steel.items) == 6539
     assert steel.mass.si == pytest.approx(steel.volume.si * 7850)
     members = {i.mark: i for i in steel.items if i.mark in t.pieces}
     assert members.keys() == t.pieces.keys()
@@ -104,6 +104,8 @@ def test_takeoff_does_not_treat_unknowns_as_zero(bill: mechanical.Takeoff) -> No
 def test_quantities_match_the_cad_solids(bill: mechanical.Takeoff) -> None:
     selected = {
         "LE001",
+        "tube-J0001-LE001",
+        "stay-A-1",
         "BO001",
         "grading-ring-1",
         "armour-rod-1",
@@ -128,9 +130,9 @@ def test_quantities_match_the_cad_solids(bill: mechanical.Takeoff) -> None:
 @pytest.mark.parametrize(
     ("phase", "gap", "live", "steel"),
     [
-        ("A", 5.18331, "grading-ring-2", "FO077"),
-        ("B", 5.26422, "grading-ring-3", "BR072"),
-        ("C", 5.18331, "grading-ring-5", "FO141"),
+        ("A", 5.145218, "grading-ring-2", "FO077"),
+        ("B", 5.237232, "grading-ring-4", "FO128"),
+        ("C", 5.145218, "grading-ring-5", "FO141"),
     ],
 )
 def test_strike_witnesses(phase: str, gap: float, live: str, steel: str) -> None:

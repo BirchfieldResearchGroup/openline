@@ -13,6 +13,7 @@ from openline.mechanical.results import Response, Transfer
 from openline.records import Missing, Record
 from openline.structures._spatial import Array, unit, xyz
 from openline.structures.connections import Connection as Joint
+from openline.structures.geometry import Point
 from openline.structures.schedule import Bolt
 from openline.structures.sections import EqualAngle, UnequalAngle
 
@@ -71,12 +72,20 @@ class TransferLimit(Record):
     member: str
     force: u.Force
     moment: u.Moment
+    points: tuple[Point, ...] = ()
+    """Additional sections on the same load path, in structure coordinates.
+
+    The same envelope must hold at the datum and at each section. For a
+    straight unloaded segment the resultant moment is maximal at an end.
+    """
 
     def __post_init__(self) -> None:
         if not self.joint.strip() or not self.member.strip():
             raise ValueError("specify joint and member marks")
         if self.force is None or self.moment is None:
             raise ValueError("a transfer limit needs both resistance intercepts")
+        if not all(isinstance(p, Point) for p in self.points):
+            raise ValueError("specify transfer points in structure coordinates")
         positive(u.Force, self.force)
         positive(u.Moment, self.moment)
 
@@ -223,6 +232,22 @@ def assess(
         moment = u.n_m(
             math.hypot(action.moment_across.si, action.moment_along.si, action.moment_up.si)
         )
+        sections: Inputs = ()
+        if detail.points:
+            f = np.array([action.across.si, action.along.si, action.up.si])
+            couple = np.array(
+                [action.moment_across.si, action.moment_along.si, action.moment_up.si]
+            )
+            origin = xyz(joint.point)
+            values = tuple(
+                u.n_m(float(np.linalg.norm(couple + np.cross(origin - xyz(p), f))))
+                for p in detail.points
+            )
+            sections = (
+                ("Datum moment", moment),
+                *((f"Point {n} moment", m) for n, m in enumerate(values, 1)),
+            )
+            moment = max(moment, *values)
         return [
             row(
                 "Force and moment",
@@ -234,6 +259,7 @@ def assess(
                     ("Force limit", detail.force),
                     ("Resultant moment", moment),
                     ("Moment limit", detail.moment),
+                    *sections,
                 ),
             )
         ]

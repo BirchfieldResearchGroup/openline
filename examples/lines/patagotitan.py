@@ -23,8 +23,9 @@ from openline.environment import Earth
 from openline.limits import asce10, foundations, serviceability
 from openline.lines import At, Circuit, Line, Shield, Strung
 from openline.materials import Steel
-from openline.structures.schedule import Owner, Piece
-from openline.structures.sections import EqualAngle
+from openline.structures.connections import Connection, Incidence
+from openline.structures.schedule import Component, Owner, Piece, Revolution
+from openline.structures.sections import EqualAngle, Pipe
 from openline.structures.supports import Support
 
 # %% Calculation
@@ -136,13 +137,25 @@ clearance = min(w.at(span / 2).height - w.radius for w in assembly.wires if w.ph
 # The frame coefficient includes small fittings, gussets and fasteners.
 exposed = {
     "disc": 0.051,
+    "insulated stay": 2.5,
     "bundle yoke": 1.25,
     "shield clamp": 0.20,
     "guard wire": 0.05,
     "damper clamp": 0.035,
 }
+
+
+def projected(part: Component) -> u.Area:
+    if part.group == "Reinforcement":
+        (shape,) = part.shapes
+        assert isinstance(shape, Revolution)
+        assert isinstance(shape.section, Pipe)
+        return u.m2(shape.section.diameter.si * shape.start.distance(shape.end))
+    return u.m2(exposed.get(part.name, 0.0))
+
+
 areas = tuple(
-    (k, u.m2(exposed.get(c.name, 0.0)))
+    (k, projected(c))
     for k, c in tower.components.items()
     if c.owner is not Owner.CONDUCTOR
 )
@@ -259,11 +272,25 @@ def member(piece: Piece) -> asce10.Member:
     )
 
 
-def attachment(joint_mark: str, piece: Piece) -> asce10.TransferLimit:
-    primary = piece.role == "chord"
+def attachment(joint: Connection, end: Incidence) -> asce10.TransferLimit:
+    if end.reinforcement is not None:
+        (shape,) = tower.components[end.reinforcement].shapes
+        assert isinstance(shape, Revolution)
+        assert isinstance(shape.section, Pipe)
+        # Project envelope for a fully developed reinforced attachment.
+        # Use half the area in shear and the elastic section modulus in bending.
+        section = shape.section
+        return asce10.TransferLimit(
+            joint=joint.mark,
+            member=end.member,
+            force=u.n(u.mpa(120).si * section.area.si / 2),
+            moment=u.n_m(u.mpa(200).si * section.moduli[0].si),
+            points=(shape.start, shape.end),
+        )
+    primary = tower.pieces[end.member].role == "chord"
     return asce10.TransferLimit(
-        joint=joint_mark,
-        member=piece.mark,
+        joint=joint.mark,
+        member=end.member,
         force=u.kn(800 if primary else 150),
         moment=u.kn_m(80 if primary else 8),
     )
@@ -272,9 +299,7 @@ def attachment(joint_mark: str, piece: Piece) -> asce10.TransferLimit:
 basis = asce10.Basis(
     members=tuple(member(p) for p in tower.pieces.values()),
     connections=tuple(
-        attachment(j.mark, tower.pieces[i.member])
-        for j in tower.connections
-        for i in j.members
+        attachment(j, i) for j in tower.connections for i in j.members
     ),
 )
 steel_checks = asce10.check(study, basis=basis)
@@ -305,6 +330,8 @@ service = serviceability.check(
                 swing=u.degrees(25),
                 tension=u.kn(100),
                 reaction=u.kn(100),
+                stay=u.kn(300),
+                travel=u.mm(150),
             )
             for s in tower.phases
         ),
@@ -337,7 +364,7 @@ report = reporting.structural(
     ground,
     service,
     title="Patagotitan proposed design",
-    revision="Trial 01",
+    revision="Trial 02",
     basis="Preliminary comparison under unfactored trial loads. No site rating.",
     assumptions=(
         "Two level 426.72 m spans. Tern at 17.7 kN per wire and A475 HS at "
@@ -356,9 +383,16 @@ report = reporting.structural(
         "connected on both legs.",
         "Proposed principal bending stress 250 MPa. Shear on one flat leg "
         "and torque at 120 MPa. Check these project intercepts separately.",
-        "Linear resultant interaction per attachment, 800 kN and 80 kNm for "
-        "chords, 150 kN and 8 kNm otherwise. Bolt, weld and plate design "
-        "outstanding.",
+        "Bare attachments use linear force and moment interaction at the "
+        "datum. Chords use 800 kN and 80 kNm. Others use 150 kN and 8 kNm.",
+        "Reinforced attachments use 120 MPa on half the annulus and 200 MPa "
+        "on the elastic section modulus. Check interaction at both faces "
+        "and the joint. Assume full development, with no credit for bolts.",
+        "Use tube diameter times length for wind. Verify tubes, welds, "
+        "bolts, gussets, diaphragms and fit against fabrication details.",
+        "Four insulated push-pull stays per phase. Allow 2.5 m2 per stay, "
+        "300 kN axial force and 150 mm travel in either direction. Verify "
+        "stability, end fittings, insulation and the common yoke hub.",
         "Independent pier limits at grade, 750 kN compression, 250 kN uplift, "
         "150 kN sliding, 200 kNm overturning and 40 kNm torsion.",
         "Mount travel 250 mm horizontal and 150 mm vertical. Swing 25 deg, "

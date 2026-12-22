@@ -26,6 +26,7 @@ from openline.structures.schedule import (
     OnSupport,
     Owner,
     Piece,
+    Stay,
 )
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import Length, RotationalStiffness, m
@@ -124,6 +125,8 @@ class Incidence(Record, kw_only=False):
     """Distance along a through member from its start."""
     rigid_offset: bool = False
     """Carry the joint's motion to a noncoincident member station by a rigid arm."""
+    reinforcement: str | None = None
+    """Mark of a part reinforcing this member at the joint."""
 
     def __post_init__(self) -> None:
         if not self.member.strip() or self.at not in ("start", "end", "through"):
@@ -234,6 +237,11 @@ class Connection(Record):
         marks = (*items, *self.bolts)
         if any(not m.strip() for m in marks) or len(set(marks)) != len(marks):
             raise ValueError("connection participants require distinct marks")
+        reinforcement = [i.reinforcement for i in self.members if i.reinforcement is not None]
+        if len(set(reinforcement)) != len(reinforcement) or not set(reinforcement).issubset(
+            self.parts
+        ):
+            raise ValueError("each reinforcement must identify a distinct part of this connection")
         for group in self.bolt_groups:
             if not set(group.members).issubset(members) or not set(group.parts).issubset(
                 self.parts
@@ -310,10 +318,16 @@ class Inventory(Record):
             raise ValueError("component marks must be unique")
         marks = set(self._index)
         used: set[str] = set()
+        reinforced: set[str] = set()
         for joint in self.connections:
             if joint.mark in marks:
                 raise ValueError("connection marks must be unique")
             marks.add(joint.mark)
+            for end in joint.members:
+                if end.reinforcement is not None:
+                    if end.reinforcement in reinforced:
+                        raise ValueError("a reinforcement cannot serve multiple connections")
+                    reinforced.add(end.reinforcement)
             fasteners: dict[str, Bolt] = {}
             for mark in (*joint.parts, *joint.bolts):
                 item = self._index.get(mark)
@@ -372,6 +386,14 @@ class Inventory(Record):
             if item.support >= len(supports):
                 raise ValueError(f"{item.mark} refers to an unknown support")
             attachment = item.attachment
+            if isinstance(attachment, Stay):
+                at = supports[item.support]
+                if (
+                    attachment.joint not in marks
+                    or at.hold not in (Hold.SUSPENSION, Hold.V_STRING)
+                    or not at.joints
+                ):
+                    raise ValueError(f"{item.mark} needs a joint and a suspended seat")
             if isinstance(attachment, OnSupport):
                 support = supports[item.support]
                 if not support.joints or (

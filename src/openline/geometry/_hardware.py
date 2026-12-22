@@ -8,7 +8,7 @@ from openline.hardware import DiscString, Mounting, WireFitting
 from openline.lines import Line
 from openline.structures import Structure, Tower
 from openline.structures.geometry import Face, TransversePoint, apart
-from openline.structures.schedule import Component, Cylinder, Owner
+from openline.structures.schedule import Component, Cylinder, Owner, Stay
 from openline.structures.supports import Support
 
 from ._model import Item, Segment
@@ -189,7 +189,8 @@ def fittings(structure: Structure[Any], line: Line | None = None) -> Iterator[It
                 if not _matches(part, original, choice):
                     continue
             yield from _shapes(part, label, shift)
-            covered.add((index, part.owner))
+            if not isinstance(part.attachment, Stay):
+                covered.add((index, part.owner))
 
     for index, (unit, label) in selected.items():
         if (index, Owner.STRING) not in covered:

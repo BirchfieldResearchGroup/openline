@@ -35,6 +35,7 @@ class Index:
         self.span = design.span if isinstance(design, Line) else None
         self.height = design.height if isinstance(design, Line) else m(0)
         self.pieces = structure.pieces if isinstance(structure, Tower) else {}
+        self.components = structure.components if isinstance(structure, Tower) else {}
         self.wires = {w.mark: w for w in assembly.wires}
         grouped: dict[Key, list[Item]] = defaultdict(list)
         for item in assembly.items:

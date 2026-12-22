@@ -10,8 +10,8 @@ import numpy as np
 from openline.geometry import Item
 from openline.hardware import Armour, Ring, Spacer
 from openline.structures._spatial import Array, xyz
-from openline.structures.schedule import Bolt, Cylinder, Tube
-from openline.structures.sections import EqualAngle
+from openline.structures.schedule import Bolt, Cylinder, Revolution, Stay, Tube
+from openline.structures.sections import EqualAngle, Pipe
 
 from ._materials import Finish, finish
 from ._mesh import Mesher, Placed
@@ -189,6 +189,15 @@ def _properties(index: Index, items: tuple[Item, ...]) -> Object:
             info.update(diameter=2 * shape.radius.si, length=shape.start.distance(shape.end))
         elif isinstance(shape, Tube) and len(set(shape.radii)) == 1:
             info["diameter"] = 2 * shape.radii[0].si
+        elif isinstance(shape, Revolution) and isinstance(section := shape.section, Pipe):
+            info.update(
+                diameter=section.diameter.si,
+                thickness=section.thickness.si,
+                length=shape.start.distance(shape.end),
+            )
+    part = index.components.get(first.mark)
+    if part and isinstance(part.attachment, Stay):
+        info.update(anchor=part.attachment.joint, stiffness=part.attachment.stiffness.si)
     wire = index.wires.get(first.mark)
     if wire is not None:
         info.update(sag=wire.sag.si, tension=wire.tension.si)
@@ -202,15 +211,19 @@ def _joint(placed: Joint, nodes: dict[Key, int]) -> Object:
     def refs(marks: tuple[str, ...]) -> list[int]:
         return [nodes[m, station] for m in marks if (m, station) in nodes]
 
+    members = []
+    for end in joint.members:
+        if (end.member, station) not in nodes:
+            continue
+        member: Object = {"node": nodes[end.member, station], "at": end.at}
+        if end.reinforcement and (end.reinforcement, station) in nodes:
+            member["reinforcement"] = nodes[end.reinforcement, station]
+        members.append(member)
     record: Object = {
         "mark": joint.mark,
         "name": joint.name,
         "point": xyz(placed.point).tolist(),
-        "members": [
-            {"node": nodes[end.member, station], "at": end.at}
-            for end in joint.members
-            if (end.member, station) in nodes
-        ],
+        "members": members,
         "parts": refs(joint.parts),
         "boltGroups": [
             {"members": refs(g.members), "parts": refs(g.parts), "bolts": bolts}

@@ -32,9 +32,10 @@ from openline.structures.schedule import (
     Prism,
     Revolution,
     Schedule,
+    Stay,
     Tube,
 )
-from openline.structures.sections import EqualAngle
+from openline.structures.sections import EqualAngle, Pipe
 from openline.structures.supports import Hold, VSeat
 
 
@@ -66,16 +67,16 @@ def test_the_angle_schedule_uses_unrounded_sections_and_cut_faces() -> None:
     assert all(issubclass(s.material, Steel) and s.density == u.kg_per_m3(7850) for s in schedules)
     pieces = {p.mark: p for s in schedules for p in s.pieces}
     assert len(pieces) == 580
-    assert len({p.section for p in pieces.values()}) == 16
+    assert len({p.section for p in pieces.values()}) == 22
     assert Counter(p.role for p in pieces.values()) == {"chord": 44, "brace": 500, "strut": 36}
     assert sum(s.cut_length.si for s in schedules) == pytest.approx(1836.034101567, abs=1e-6)
-    assert sum(s.mass.to(u.kg) for s in schedules) == pytest.approx(30132.18520985, abs=1e-5)
+    assert sum(s.mass.to(u.kg) for s in schedules) == pytest.approx(52669.65225152, abs=1e-5)
 
     brace = pieces["BO001"]
     assert isinstance(brace.section, EqualAngle)
-    assert brace.section.leg == u.mm(64)
-    assert brace.section.thickness == u.mm(6.4)
-    assert brace.section.area.si == pytest.approx(0.00077824)
+    assert brace.section.leg == u.mm(180)
+    assert brace.section.thickness == u.mm(15)
+    assert brace.section.area.si == pytest.approx(0.005175)
     assert brace.cut.si == pytest.approx(1.26623219439)
     assert (brace.working_length - brace.cut).to(u.mm) == pytest.approx(60)
     assert isinstance(brace.solid, Prism)
@@ -164,14 +165,14 @@ def test_climbing_runs_follow_the_supported_leg_and_fork_stations() -> None:
 def test_component_marks_and_shapes() -> None:
     components = PATAGOTITAN.components
     shapes = [shape for part in components.values() for shape in part.shapes]
-    assert len(components) == 6129
+    assert len(components) == 6515
     assert all(mark == part.mark for mark, part in components.items())
-    assert len(shapes) == 20913
+    assert len(shapes) == 21299
     assert Counter(map(type, shapes)) == {
         Bolt: 4600,
         Prism: 15090,
         Cylinder: 202,
-        Revolution: 630,
+        Revolution: 1016,
         Tube: 391,
     }
     names = Counter(i.name for i in components.values())
@@ -179,6 +180,8 @@ def test_component_marks_and_shapes() -> None:
     assert names["step bolt"] == 162
     assert names["guard arm"] == 8
     assert names["gusset"] == 500
+    assert names["sleeve"] == 334
+    assert names["gusset tube"] == 40
     assert names["disc"] == 210
     assert not names["shed envelope"]
     assert not names["string core"]
@@ -193,7 +196,8 @@ def test_component_marks_and_shapes() -> None:
         installed = [c for c in components.values() if c.phase == phase]
         assert {c.support for c in installed} == {index}
         assembly = Counter(i.name for i in installed)
-        assert assembly.total() == 193
+        assert assembly.total() == 197
+        assert assembly["insulated stay"] == 4
         assert assembly["bundle yoke"] == assembly["yoke neck"] == 1
         assert assembly["socket clevis"] == assembly["socket barrel"] == 2
         assert assembly["grading ring"] == assembly["bundle shield ring"] == 2
@@ -308,13 +312,13 @@ def test_joint_inventory_retains_documented_incidences_and_unique_bolt_groups() 
     splice = next(j for j in joints if j.name == "leg splice")
     assert [(i.member, i.at) for i in splice.members] == [("LE001", "end"), ("LE002", "start")]
     assert len(splice.bolts) == 24
-    assert [tower.components[p].name for p in splice.parts] == ["splice plate"] * 4
+    assert [tower.components[p].name for p in splice.parts] == ["splice plate"] * 4 + ["sleeve"] * 2
     for member in splice.members:
         assert splice.offset(pieces[member.member]).to(u.mm) == pytest.approx(2.059, abs=0.001)
     assert splice.station(pieces["LE001"]) == pieces["LE001"].working_length
     assert splice.station(pieces["LE002"]) == u.m(0)
     assert splice.eccentricity(pieces["LE001"]).to(u.mm) == pytest.approx(84.764619)
-    assert splice.eccentricity(pieces["LE002"]).to(u.mm) == pytest.approx(81.7087, abs=0.001)
+    assert splice.eccentricity(pieces["LE002"]).to(u.mm) == pytest.approx(92.570705, abs=0.001)
     crossings = [j for j in joints if j.name == "crossing"]
     assert len(crossings) == 36
     for joint in crossings:
@@ -526,7 +530,8 @@ def test_proposed_framing_preserves_all_drawing_participants() -> None:
     assert sum(len(j.members) for j in installed.values()) == 1876
     for joint in original.connections:
         actual = installed[joint.mark]
-        assert actual.parts == joint.parts
+        parts = tuple(i.reinforcement for i in actual.members if i.reinforcement)
+        assert actual.parts == (*joint.parts, *parts)
         assert actual.bolt_groups == joint.bolt_groups
         assert {(i.member, i.at) for i in joint.members} <= {
             (i.member, i.at) for i in actual.members
@@ -540,3 +545,87 @@ def test_proposed_framing_preserves_all_drawing_participants() -> None:
     for schedule in tower.schedules:
         assert schedule.material.yield_strength == u.mpa(350)
         assert schedule.material.ultimate_strength == u.mpa(450)
+
+
+def test_sleeves_fit_their_members_without_sharing_steel() -> None:
+    from openline.catalog.structures import _drawing
+    from openline.catalog.structures._patagotitan.equipment import FrameSteel
+    from openline.structures.members import Behavior
+
+    tower = PATAGOTITAN
+    _, schedules = _drawing.steel("patagotitan", material=FrameSteel, behavior=Behavior.FLEXURAL)
+    original = {p.mark: p for s in schedules.values() for p in s.pieces}
+    assert sum(s.mass.si for s in schedules.values()) == pytest.approx(30132.18520985)
+    assert sum(original[k].section != p.section for k, p in tower.pieces.items()) == 394
+    for mark, piece in tower.pieces.items():
+        raw = original[mark]
+        assert (piece.start, piece.end, piece.cut) == (raw.start, raw.end, raw.cut)
+    tubes: list[Revolution] = []
+    assigned = set()
+    for j in tower.connections:
+        for end in j.members:
+            if not end.reinforcement:
+                continue
+            assert end.reinforcement in j.parts
+            assert end.reinforcement not in assigned
+            assigned.add(end.reinforcement)
+            part = tower.components[end.reinforcement]
+            (sleeve,) = part.shapes
+            p = tower.pieces[end.member]
+            assert isinstance(sleeve, Revolution)
+            assert isinstance(sleeve.section, Pipe)
+            assert isinstance(p.solid, Prism)
+            tubes.append(sleeve)
+            if part.name == "gusset tube":
+                continue
+            start = _xyz(sleeve.start)
+            axis = (_xyz(sleeve.end) - start) / sleeve.start.distance(sleeve.end)
+            width = sleeve.start.distance(sleeve.end)
+            bore = sleeve.section.diameter.si / 2 - sleeve.section.thickness.si
+            for face, side in ((p.solid.first, -1), (p.solid.last, 1)):
+                for point in face:
+                    offset = _xyz(point) - start
+                    assert float(offset @ axis) * side >= (width if side > 0 else 0)
+                    assert np.linalg.norm(np.cross(offset, axis)) < bore
+    assert len(assigned) == 374
+    assert assigned == {k for k, c in tower.components.items() if c.group == "Reinforcement"}
+    # Prove separation of the outer cylinders by projecting onto their
+    # two axes and the line of centers. One clear projection suffices.
+    starts = np.array([_xyz(t.start) for t in tubes])
+    ends = np.array([_xyz(t.end) for t in tubes])
+    mid = (starts + ends) / 2
+    half = np.linalg.norm(ends - starts, axis=1) / 2
+    axes = (ends - starts) / (2 * half[:, None])
+    radius = np.array([t.profile[1][0].si for t in tubes])
+    delta = mid[:, None, :] - mid
+    bound = np.hypot(half, radius)
+    for left, right in zip(
+        *np.where(np.triu(np.linalg.norm(delta, axis=2) <= bound[:, None] + bound, 1)), strict=True
+    ):
+        d = delta[left, right]
+        directions = np.array([axes[left], axes[right], d / np.linalg.norm(d)])
+        cos = np.clip(np.abs(directions @ axes[[left, right]].T), 0, 1)
+        span = cos @ half[[left, right]] + np.sqrt(1 - cos**2) @ radius[[left, right]]
+        assert np.any(abs(directions @ d) > span)
+    splice = tower.connections[0]
+    with pytest.raises(ValueError, match="reinforcement"):
+        replace(splice, parts=splice.parts[:-1])
+
+
+def test_each_phase_has_four_distinct_bridge_stays() -> None:
+    tower = PATAGOTITAN
+    joints = {j.mark: j.point for j in tower.connections}
+    for phase in tower.phases:
+        anchors = set()
+        for c in tower.components.values():
+            if not isinstance(c.attachment, Stay) or c.support != tower.supports.index(phase):
+                continue
+            link = c.attachment
+            (shape,) = c.shapes
+            assert isinstance(shape, Revolution)
+            assert shape.start == phase.point
+            assert shape.end == joints[link.joint]
+            assert link.stiffness == u.kn_per_m(2000)
+            assert c.mass == u.kg(260)
+            anchors.add(link.joint)
+        assert len(anchors) == 4

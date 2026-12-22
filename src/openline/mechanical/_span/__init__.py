@@ -12,13 +12,14 @@ from openline.records import Missing
 from openline.structures import Tower
 from openline.structures._spatial import Array, xyz
 from openline.structures.geometry import Point, TransversePoint
+from openline.structures.schedule import Stay
 from openline.structures.supports import Hold, Support
 
 from .._errors import Unresolved
 from .._mass import Seat
 from ..loads import Load, SpanLoad
-from ..results import Issue, SupportResult
-from .suspension import State, Suspension
+from ..results import Issue, StayResult, SupportResult
+from .suspension import State, Stays, Suspension
 from .wire import Span, pulls, spans
 
 __all__ = ["Spans", "assemble", "pulls"]
@@ -43,6 +44,8 @@ class _Support:
     wires: list[Span]
     equipment: Array
     upper: Array
+    stays: tuple[tuple[str, Stay], ...] = ()
+    anchors: Array | None = None
 
     def force(self, position: Array) -> Array:
         result = self.equipment.copy()
@@ -50,8 +53,23 @@ class _Support:
             result += wire.force(position - self.center)
         return result
 
-    def result(self, mounts: Array, state: State) -> SupportResult:
+    def result(self, mounts: Array, state: State, links: Stays | None) -> SupportResult:
         swing = 0.0
+        n = len(mounts)
+        stays = []
+        if links is not None:
+            for i, (mark, link) in enumerate(self.stays):
+                x, y, z = state.forces[n + i]
+                change = float(np.linalg.norm(state.center - links.anchors[i]) - links.lengths[i])
+                stays.append(
+                    StayResult(
+                        mark=mark,
+                        extension=u.m(change),
+                        axial=u.n(change * link.stiffness.si),
+                        anchor=_position(links.anchors[i]),
+                        reaction=Load(joint=link.joint, across=u.n(x), along=u.n(y), up=u.n(z)),
+                    )
+                )
         if self.strings.legs:
             # Arc between the installed and equilibrated directions from
             # the mount centroid to the bundle center. Translation cancels.
@@ -64,13 +82,14 @@ class _Support:
             installed=_position(self.center),
             position=_position(state.center),
             swing=u.Angle(swing),
-            tensions=tuple(u.n(float(np.linalg.norm(row))) for row in state.forces)
+            tensions=tuple(u.n(float(np.linalg.norm(row))) for row in state.forces[:n])
             if self.strings.legs
             else (),
             reactions=tuple(
                 Load(joint=joint, across=u.n(f[0]), along=u.n(f[1]), up=u.n(f[2]))
-                for joint, f in zip(self.at.joints, state.forces + self.upper, strict=True)
+                for joint, f in zip(self.at.joints, state.forces[:n] + self.upper, strict=True)
             ),
+            stays=tuple(stays),
             pins=tuple(_position(pin) for pin in state.pins),
             pulls=tuple(wire.pull(state.center - self.center) for wire in self.wires),
         )
@@ -127,7 +146,19 @@ def _installed(
                 raise Missing("distance from yoke pin to bundle")
             drop = yoke.drop.si + max(up.si for _, up in yoke.bundle.offsets())
             center[2] -= drop
-    return _Support(at, mounts, center, Suspension(legs, half, drop), wires, equipment, upper)
+    stays = tuple(
+        (m, c.attachment)
+        for m, c in tower.components.items()
+        if isinstance(c.attachment, Stay)
+        and c.support is not None
+        and tower.supports[c.support] == at
+    )
+    anchors = np.array([xyz(joints[stay.joint].point) for _, stay in stays]) if stays else None
+    if anchors is not None and np.any(np.linalg.norm(center - anchors, axis=1) <= 1e-9):
+        raise Missing("a stay needs distinct anchor and seat positions")
+    return _Support(
+        at, mounts, center, Suspension(legs, half, drop), wires, equipment, upper, stays, anchors
+    )
 
 
 @dataclass
@@ -143,21 +174,33 @@ class Spans:
         results = []
         issues = []
         for support in self.assemblies:
-            where = support.at.joints
-            mounts = support.mounts + np.array([motions.get(k, np.zeros(3))[:3] for k in where])
+            where = (*support.at.joints, *(link.joint for _, link in support.stays))
+            n = len(support.mounts)
+            shifts = np.array([motions.get(k, np.zeros(3))[:3] for k in where])
+            mounts = support.mounts + shifts[:n]
+            links = None
+            if support.anchors is not None:
+                lengths = np.linalg.norm(support.center - support.anchors, axis=1)
+                links = Stays(
+                    support.anchors + shifts[n:],
+                    lengths,
+                    np.array([s.stiffness.si for _, s in support.stays]),
+                )
             try:
                 state, jac = support.strings.solve(
-                    mounts, support.force, support.center, tangent=tangent
+                    mounts, support.force, support.center, tangent=tangent, stays=links
                 )
             except Missing as exc:
                 issues.append(Issue(support=support.at, reason=str(exc)))
                 continue
             for i, row in enumerate(where):
-                forces[row] += state.forces[i] + support.upper[i]
+                forces[row] += state.forces[i]
+                if i < n:
+                    forces[row] += support.upper[i]
                 if jac is not None:
                     for j, column in enumerate(where):
                         blocks[row, column] += jac[i * 3 : i * 3 + 3, j * 3 : j * 3 + 3]
-            results.append(support.result(mounts, state))
+            results.append(support.result(mounts, state, links))
         if issues:
             raise Unresolved(issues)
         return forces, blocks, tuple(results)

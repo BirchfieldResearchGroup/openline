@@ -120,7 +120,20 @@ def swing(response: Response) -> Drawing:
                 _text(40, top + 265, " / ".join(_number(v * 1000) for v in center - original)),
             ]
         )
-        points = np.array([original, center, *map(xyz, state.pins), *map(xyz, state.mounts)])
+        if state.stays:
+            peak = max(abs(s.axial.si) for s in state.stays)
+            paths.append(
+                _text(40, top + 300, f"Peak stay   {_number(peak / 1000)} kN", color=_MUTED)
+            )
+        points = np.array(
+            [
+                original,
+                center,
+                *map(xyz, state.pins),
+                *map(xyz, state.mounts),
+                *(xyz(s.anchor) for s in state.stays),
+            ]
+        )
         scale = 1 / max(float(np.max(np.ptp(points, axis=0) / [325, 325, 215])), 1e-8)
         relative = (points - (points.max(axis=0) + points.min(axis=0)) / 2) * scale
         for axis, label in enumerate(("Across", "Along")):
@@ -129,7 +142,17 @@ def swing(response: Response) -> Drawing:
             view = [(float(middle + p[axis]), float(top + 178 - p[2])) for p in relative]
             start, end = view[:2]
             pins = view[2 : 2 + len(state.pins)]
-            mounts = view[2 + len(state.pins) :]
+            first = 2 + len(state.pins)
+            mounts = view[first : first + len(state.mounts)]
+            for anchor, stay in zip(view[first + len(mounts) :], state.stays, strict=True):
+                paths.append(
+                    _trace(
+                        [anchor, end],
+                        _MUTED,
+                        f"{stay.mark}   {_number(stay.axial.si / 1000)} kN",
+                        2,
+                    )
+                )
             for k, tension in enumerate(state.tensions):
                 paths.extend(
                     [

@@ -39,7 +39,7 @@ class Joint(Record):
 
 
 class Hardware(Record):
-    """Project limits on swing and individual string tensions at one wire support."""
+    """Project limits on movement and hardware loads at one wire support."""
 
     support: Support
     swing: u.Angle | None = None
@@ -47,11 +47,18 @@ class Hardware(Record):
     """Maximum tension per string at the lower pin."""
     reaction: u.Force | None = None
     """Resultant force limit per upper pin or fixed wire clamp."""
+    stay: u.Force | None = None
+    """Axial limit per stay, in either tension or compression."""
+    travel: u.Length | None = None
+    """Available extension or shortening per stay from its installed length."""
 
     def __post_init__(self) -> None:
         positive(u.Angle, self.swing)
-        positive(u.Force, self.tension, self.reaction)
-        if self.swing is None and self.tension is None and self.reaction is None:
+        positive(u.Force, self.tension, self.reaction, self.stay)
+        positive(u.Length, self.travel)
+        if all(
+            v is None for v in (self.swing, self.tension, self.reaction, self.stay, self.travel)
+        ):
             raise ValueError("specify a hardware limit")
 
 
@@ -156,6 +163,44 @@ def check(
                         inputs=(("Joint", critical.joint),) if critical else (),
                     )
                 )
+            for rule, limit in (("Stay force", h.stay), ("Stay travel", h.travel)):
+                if limit is None:
+                    continue
+                if state is None or not state.stays:
+                    checks.append(
+                        Check(
+                            kind="support",
+                            mark=mark,
+                            support=h.support,
+                            case=response.case.name,
+                            rule=rule,
+                            clause="Specified stay limit",
+                            resistance=limit,
+                            reason="No stay forces in this case",
+                        )
+                    )
+                    continue
+                for link in state.stays:
+                    checks.append(
+                        Check(
+                            kind="support",
+                            mark=link.mark,
+                            support=h.support,
+                            case=response.case.name,
+                            rule=rule,
+                            clause="Specified stay limit",
+                            load=link.reaction,
+                            demand=abs(link.axial)
+                            if isinstance(limit, u.Force)
+                            else abs(link.extension),
+                            resistance=limit,
+                            inputs=(
+                                ("Anchor", link.reaction.joint),
+                                ("Axial", link.axial),
+                                ("Extension", link.extension),
+                            ),
+                        )
+                    )
             if h.swing is not None:
                 checks.append(
                     Check(

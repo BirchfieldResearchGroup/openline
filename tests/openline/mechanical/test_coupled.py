@@ -11,6 +11,7 @@ from openline import units as u
 from openline.catalog.conductors.astm.b232 import TERN
 from openline.environment import Earth
 from openline.hardware import InsulatorString, Mounting
+from openline.limits import serviceability
 from openline.lines import Circuit, Line, Strung
 from openline.materials import StructuralSteel
 from openline.mechanical._loading import resolve
@@ -24,12 +25,14 @@ from openline.structures.schedule import (
     AtJoint,
     Between,
     Component,
+    Cylinder,
     OnMember,
     OnSpan,
     OnSupport,
     Owner,
     Piece,
     Schedule,
+    Stay,
 )
 from openline.structures.sections import EqualAngle, Pipe
 from openline.structures.supports import Hold, Support, VSeat, Wire
@@ -408,3 +411,92 @@ def test_direct_and_suspended_string_loads_balance_at_the_two_upper_pins() -> No
         OnSupport(fraction=0.8)
     with pytest.raises(ValueError, match="distinct"):
         Between(AtJoint("A"), AtJoint("A"))
+
+
+@pytest.mark.parametrize("across", [-2, 2])
+def test_stay_transfers_force_and_half_the_weight_to_its_anchor(across: int) -> None:
+    from openline.mechanical._mass import placements
+
+    tower = steel(SINGLE)
+    anchor = Stay("A", u.kn_per_m(50))
+    center = B.raised(u.m(-2))
+    item = Component(
+        mark="S",
+        name="Stay",
+        group="Equipment",
+        owner=Owner.STRING,
+        support=0,
+        mass=u.kg(100),
+        shapes=(Cylinder(A, center, radius=u.mm(50)),),
+        attachment=anchor,
+    )
+    tower = replace(tower, inventory=Inventory(components=(item,), connections=tower.connections))
+    assert placements(tower)["S"] == ((AtJoint("A"), 0.5), ((SINGLE, None), 0.5))
+    case = m.LoadCase(name="Braced", loads=(m.Equipment(SINGLE, across=u.kn(across), up=u.kn(-8)),))
+    result = m.analyze(tower, case)
+    state = result.support(SINGLE)
+    (stay,) = state.stays
+    assert stay.mark == "S"
+    assert stay.anchor == A
+    assert stay.extension.si == pytest.approx(state.position.distance(A) - center.distance(A))
+    assert stay.axial.si == pytest.approx(50_000 * stay.extension.si)
+    assert stay.axial.si * across > 0
+    reaction = stay.reaction
+    assert reaction.joint == "A"
+    assert reaction.across.si == pytest.approx(
+        stay.axial.si * (state.position.across - A.across).si / state.position.distance(A)
+    )
+    (upper,) = state.reactions
+    assert (upper.across + reaction.across).si == pytest.approx(across * 1000)
+    assert (upper.up + reaction.up).si == pytest.approx(-8000)
+    assert sum(f.up.si for f in result.reactions) == pytest.approx(8000)
+    assert sum(f.across.si for f in result.reactions) == pytest.approx(-across * 1000)
+    assert 6 * upper.up.si == pytest.approx(
+        -8000 * (state.position.across.si + 3) - across * 1000 * (state.position.height.si - 8)
+    )
+    limits = serviceability.Hardware(support=SINGLE, stay=u.kn(1), travel=u.mm(100))
+    rows = serviceability.check(result, hardware=(limits,))
+    assert [c.rule for c in rows.failed] == ["Stay force"]
+    assert rows.failed[0].load == reaction
+    bare = m.analyze(steel(SINGLE), case)
+    assert len(serviceability.check(bare, hardware=(limits,)).missing) == 2
+    with pytest.raises(ValueError, match="stiffness"):
+        replace(anchor, stiffness=u.kn_per_m(0))
+    invalid = replace(item, attachment=replace(anchor, joint="unknown"))
+    with pytest.raises(ValueError, match="joint"):
+        Inventory(components=(invalid,), connections=tower.connections).check(
+            tower.pieces, tower.supports
+        )
+
+
+def test_stay_tangent_tracks_the_displaced_string_and_anchor() -> None:
+    from openline.mechanical._span.suspension import Stays, Suspension
+    from openline.structures._spatial import Array
+
+    points = np.array([[-3.0, 0.0, 8.0], [3.0, 0.0, 8.0], [0.0, -2.0, 8.0], [0.0, 2.0, 8.0]])
+    center = np.array([0.0, 0.0, 4.0])
+    lengths = np.linalg.norm(points[2:] - center, axis=1)
+    strings = Suspension((5.0, 5.0))
+
+    def solve(coords: Array, *, tangent: bool = False) -> tuple[Array, Array | None]:
+        links = Stays(coords[2:], lengths, np.full(2, 50000.0))
+        state, jac = strings.solve(
+            coords[:2],
+            lambda _: np.array([0.0, 2000.0, -8000.0]),
+            center,
+            tangent=tangent,
+            stays=links,
+        )
+        return state.forces.ravel(), jac
+
+    f, jac = solve(points, tangent=True)
+    assert jac is not None
+    assert f.reshape((-1, 3)).sum(axis=0) == pytest.approx([0, 2000, -8000])
+    h = 1e-5
+    change = np.column_stack(
+        [
+            (solve(points + delta)[0] - solve(points - delta)[0]) / (2 * h)
+            for delta in (h * np.eye(points.size)).reshape((-1, 4, 3))
+        ]
+    )
+    assert jac == pytest.approx(change, rel=1e-6, abs=1e-4)
