@@ -1,12 +1,13 @@
 """Line geometry, stringing conditions, and circuits. Lines are user-defined."""
 
+import math
 from collections.abc import Iterable
 from itertools import pairwise
 from typing import Any
 
 from openline.conductors import Conductor
 from openline.environment import Earth
-from openline.hardware import Bundle, InsulatorString, Yoke
+from openline.hardware import Bundle, Damper, InsulatorString, Spacer, Yoke
 from openline.records import Record
 from openline.structures import Structure
 from openline.structures.geometry import Point, TransversePoint
@@ -16,6 +17,7 @@ from openline.units import Force, Length, Temperature, Voltage
 _ONE = Bundle(1)  # a phase of one conductor
 
 __all__ = [
+    "At",
     "Circuit",
     "Hanging",
     "Line",
@@ -60,6 +62,21 @@ class Hanging(Record):
     """Its radius, and its point at its mean height."""
 
 
+class At[T: Spacer | Damper](Record, kw_only=False):
+    """A fitting along a span, or just its position when the drawing gives no design."""
+
+    station: Length
+    """Distance along the span from the first structure."""
+    fitting: T | None = None
+    """What is installed there, where known."""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.station, Length) or not 0 < self.station.si < math.inf:
+            raise ValueError("a station needs a positive, finite distance")
+        if self.fitting is not None and not isinstance(self.fitting, Spacer | Damper):
+            raise TypeError("expected a spacer or a damper")
+
+
 class Phase(Record):
     """A phase's conductors, the supports that hold them and the hardware they are held with,
     and how each conductor is strung."""
@@ -76,14 +93,22 @@ class Phase(Record):
     a clamp, on a post or pin, or at a common pin. A seated V requires both legs."""
     yoke: Yoke | None = None
     """What holds its conductors as a bundle at each support, if bundled."""
-    spacers: tuple[Length, ...] = ()
-    """Bundle spacer distances along the span from the first structure."""
+    spacers: tuple[At[Spacer], ...] = ()
+    """Spacers along the bundle."""
 
     def __post_init__(self) -> None:
         if not self.supports:
             raise ValueError("a phase needs a support")
         if self.spacers and self.yoke is None:
             raise ValueError("spacers require a bundle")
+        for placed in self.spacers:
+            if not isinstance(placed, At):
+                raise TypeError("use At to place a spacer")
+            if placed.fitting is not None and (
+                not isinstance(placed.fitting, Spacer)
+                or not placed.fitting.fits(self.conductor, self.bundle)
+            ):
+                raise ValueError("the spacer does not fit this bundle of conductors")
         for support in self.supports:
             if support.wire is not Wire.PHASE:
                 raise ValueError(f"a phase is held at a phase support, not a {support.wire}'s")
@@ -152,7 +177,7 @@ class Circuit(Record):
         *,
         insulator: InsulatorString | None = None,
         yoke: Yoke | None = None,
-        spacers: tuple[Length, ...] = (),
+        spacers: tuple[At[Spacer], ...] = (),
         voltage: Voltage | None = None,
         voltage_class: Voltage | None = None,
         labels: tuple[str, ...] = (),
@@ -188,8 +213,17 @@ class Shield(Record):
     strung: Strung
     """How it is strung, which with its weight and the temperature sets the catenary it hangs
     in."""
-    dampers: tuple[Length, ...] = ()
-    """Damper distances along the span from the first structure."""
+    dampers: tuple[At[Damper], ...] = ()
+    """Dampers along the wire."""
+
+    def __post_init__(self) -> None:
+        for placed in self.dampers:
+            if not isinstance(placed, At):
+                raise TypeError("use At to place a damper")
+            if placed.fitting is not None and (
+                not isinstance(placed.fitting, Damper) or not placed.fitting.fits(self.conductor)
+            ):
+                raise ValueError("the damper does not fit this shield wire")
 
     @classmethod
     def each(
@@ -198,7 +232,7 @@ class Shield(Record):
         at: Iterable[Support],
         strung: Strung,
         *,
-        dampers: tuple[Length, ...] = (),
+        dampers: tuple[At[Damper], ...] = (),
     ) -> tuple["Shield", ...]:
         """Place the same grounded shield wire at each supplied support."""
         return tuple(
@@ -248,9 +282,10 @@ class Line(Record):
         if datum.heights and self.height not in datum.heights:
             raise ValueError(f"{name} is not built at {self.height}; its {datum}")
 
-        def check_stations(stations: tuple[Length, ...]) -> None:
-            if any(not 0 < x.si < self.span.si for x in stations) or any(
-                a >= b for a, b in pairwise(stations)
+        def check_stations(places: tuple[At[Spacer | Damper], ...]) -> None:
+            if places and (
+                places[-1].station >= self.span
+                or any(a.station >= b.station for a, b in pairwise(places))
             ):
                 raise ValueError("accessory positions must increase within the span")
 

@@ -14,7 +14,7 @@ from openline import catalog
 from openline.drawing import _elevation
 from openline.hardware import InsulatorString, Yoke, bundled
 from openline.structures import Datum, Frame, Pole, Structure, Tower
-from openline.structures.geometry import Point, TransversePoint, apart
+from openline.structures.geometry import Face, Point, TransversePoint, apart
 from openline.structures.members import Bar, Beam, Davit, Rectangle, Role, Truss
 from openline.structures.panels import Part
 from openline.structures.schedule import Schedule
@@ -184,10 +184,11 @@ def grids(listed: Sequence[tuple[str, Structure[Any]]]) -> list[Grid]:
     return [Grid(headers, rows, frozenset({1, 2 + shift, 3 + shift}))]
 
 
-def point(at: Point | TransversePoint) -> list[str]:
+def point(at: Point | TransversePoint, face: Face | None = None) -> list[str]:
     """Across, along, where it is known, and up, in meters."""
-    along = meters(at.along) if isinstance(at, Point) else NONE
-    return [meters(at.across), along, meters(at.height)]
+    across = NONE if face is Face.LONGITUDINAL else meters(at.across)
+    along = meters(at.along) if isinstance(at, Point) and face is not Face.TRANSVERSE else NONE
+    return [across, along, meters(at.height)]
 
 
 def section(given: Rectangle) -> str:
@@ -207,8 +208,8 @@ def beams(title: str, given: Sequence[Beam[Any] | Bar]) -> Block:
     rows = [
         [
             arm.material.name if isinstance(arm, Beam) else NONE,
-            ", ".join(point(arm.start)),
-            ", ".join(point(arm.end)),
+            ", ".join(point(arm.start, arm.face)),
+            ", ".join(point(arm.end, arm.face)),
             section(arm.section) if isinstance(arm, Beam) else NONE,
             str(arm.count) if isinstance(arm, Beam) else NONE,
         ]

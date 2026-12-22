@@ -124,22 +124,26 @@ def _strings(index: int, unit: Mounting, phase: str | None) -> Iterator[Item]:
             continue
         offset = string.fittings.line_end.si if string.fittings else 0.0
         length = apart(a, b)
-        # The pitch and diameter give a bounding envelope, not a shed profile.
         for i in range(string.discs):
-            lo = (offset + i * string.pitch.si) / length
-            hi = (offset + (i + 1) * string.pitch.si) / length
-            yield Item(
-                mark=f"{mark}/{i + 1}",
-                group="Insulators",
-                name="disc envelope",
-                owner=Owner.STRING,
-                material=string.material,
-                phase=phase,
-                face=face,
-                shape=Cylinder(
-                    between(end, start, lo), between(end, start, hi), radius=string.diameter / 2
-                ),
+            lo = between(end, start, (offset + i * string.pitch.si) / length)
+            hi = between(end, start, (offset + (i + 1) * string.pitch.si) / length)
+            profile = string.profile
+            shapes = (
+                profile.shapes(lo, hi)
+                if profile
+                else (Cylinder(lo, hi, radius=string.diameter / 2),)
             )
+            for shape in shapes:
+                yield Item(
+                    mark=f"{mark}/{i + 1}",
+                    group="Insulators",
+                    name="disc" if profile else "disc envelope",
+                    owner=Owner.STRING,
+                    material=None if profile else string.material,
+                    phase=phase,
+                    face=face,
+                    shape=shape,
+                )
 
 
 def _yoke(index: int, unit: Mounting, phase: str | None) -> Iterator[Item]:

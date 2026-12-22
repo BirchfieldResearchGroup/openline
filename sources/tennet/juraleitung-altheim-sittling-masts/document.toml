@@ -14,6 +14,9 @@
 # split it at the connection; crossing strokes alone never create a joint. Ground lines,
 # centerlines, dimension witnesses and conductor symbols are left out of the bars.
 # Each truss is of steel; the drawings give no sections. No hidden face is inferred.
+# The schematic puts both the bars and the wire attachments in the same working plane.
+# The zero along coordinate is a planar modeling convention. The individual member
+# offsets, the depth of the lattice and its footprint are not dimensioned here.
 # Steel construction is confirmed in the companion Erläuterungsbericht, section 6.2.1.2, p. 57:
 # https://regierung.niederbayern.bayern.de/mam/service/planfeststellungsverfahren/aktuell/20241202_sittling_altheim/u_01_01__1.1_erl%C3%A4uterungsbericht.pdf
 # A V-string's wire position is at the apex of its V. The 4.60 m and 4.50 m

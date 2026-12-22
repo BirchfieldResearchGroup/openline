@@ -44,6 +44,7 @@ def installed(items: tuple[Item, ...], station: Length, height: Length) -> tuple
             item,
             shape=place.shape(item.shape),
             axis=place.segment(item.axis) if item.axis is not None else None,
+            anchor=place.point(item.anchor) if item.anchor is not None else None,
             station=station,
         )
         for item in items

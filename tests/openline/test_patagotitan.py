@@ -6,22 +6,24 @@ from math import pi, sin
 
 import pytest
 
-from openline import catalog, electrical, matching, mechanical
+from openline import catalog, electrical, geometry, matching, mechanical
 from openline import units as u
 from openline.catalog.conductors.astm import a475_hs
 from openline.catalog.conductors.astm.b232 import TERN
+from openline.catalog.hardware.damper import STOCKBRIDGE_11_5
 from openline.catalog.hardware.disc_string import SUSPENSION_765_34, SUSPENSION_765_35
 from openline.catalog.hardware.yoke import SIX_381_V, Y2VS050S1845
 from openline.catalog.structures.tower import PATAGOTITAN
 from openline.environment import Earth
-from openline.hardware import bundled
-from openline.lines import Circuit, Line, Phase, Shield, Strung
+from openline.hardware import Damper, Spacer, bundled
+from openline.lines import At, Circuit, Line, Phase, Shield, Strung
 from openline.matching import candidates
 from openline.materials import Concrete, Glass, Steel
 from openline.records import Missing
 from openline.structures import Tower
 from openline.structures.connections import Incidence
-from openline.structures.schedule import Bolt, Cylinder, Owner, Prism, Schedule, Tube
+from openline.structures.geometry import Point
+from openline.structures.schedule import Bolt, Cylinder, Owner, Prism, Revolution, Schedule, Tube
 from openline.structures.supports import Hold, VSeat
 
 
@@ -70,13 +72,14 @@ def test_the_angle_schedule_uses_unrounded_sections_and_cut_faces() -> None:
 def test_component_marks_and_shapes() -> None:
     components = PATAGOTITAN.components
     shapes = [shape for part in components.values() for shape in part.shapes]
-    assert len(components) == 6135
+    assert len(components) == 6129
     assert all(mark == part.mark for mark, part in components.items())
-    assert len(shapes) == 6699
+    assert len(shapes) == 20913
     assert Counter(map(type, shapes)) == {
         Bolt: 4600,
-        Prism: 1290,
-        Cylinder: 418,
+        Prism: 15090,
+        Cylinder: 202,
+        Revolution: 630,
         Tube: 391,
     }
     names = Counter(i.name for i in components.values())
@@ -84,7 +87,9 @@ def test_component_marks_and_shapes() -> None:
     assert names["step bolt"] == 162
     assert names["guard arm"] == 8
     assert names["gusset"] == 500
-    assert names["shed envelope"] == 210
+    assert names["disc"] == 210
+    assert not names["shed envelope"]
+    assert not names["string core"]
     assert names["clamp"] == 18
     assert names["armour rod"] == 216
     assert names["grading ring"] == names["bundle shield ring"] == 6
@@ -96,12 +101,12 @@ def test_component_marks_and_shapes() -> None:
         installed = [c for c in components.values() if c.phase == phase]
         assert {c.support for c in installed} == {index}
         assembly = Counter(i.name for i in installed)
-        assert assembly.total() == 195
+        assert assembly.total() == 193
         assert assembly["bundle yoke"] == assembly["yoke neck"] == 1
         assert assembly["socket clevis"] == assembly["socket barrel"] == 2
         assert assembly["grading ring"] == assembly["bundle shield ring"] == 2
         assert assembly["clamp"] == assembly["wire stub"] == 6
-        assert assembly["shed envelope"] == 70
+        assert assembly["disc"] == 70
     rings = [s for s in shapes if isinstance(s, Tube) and s.closed]
     assert len(rings) == 12
     assert {s.radii[0] for s in rings} == {u.mm(28), u.mm(30)}
@@ -116,6 +121,69 @@ def test_component_marks_and_shapes() -> None:
     }
 
 
+def test_bearing_faces_and_ends_belong_to_one_bolt() -> None:
+    def center(face: tuple[Point, ...]) -> Point:
+        return Point(
+            u.m(sum(p.across.si for p in face) / len(face)),
+            u.m(sum(p.along.si for p in face) / len(face)),
+            u.m(sum(p.height.si for p in face) / len(face)),
+        )
+
+    for mark in ("bolt-1", "bolt-100", "bolt-3000", "bolt-4600"):
+        grip, head, nut, tail = PATAGOTITAN.components[mark].shapes
+        assert isinstance(grip, Bolt)
+        assert isinstance(head, Prism)
+        assert isinstance(nut, Prism)
+        assert isinstance(tail, Prism)
+        diameter = grip.diameter.si
+        assert center(head.first).distance(grip.start) < 1e-12
+        assert center(nut.first).distance(grip.end) < 1e-12
+        assert center(nut.last).distance(center(tail.first)) < 1e-12
+        assert center(head.last).distance(center(tail.last)) == pytest.approx(
+            grip.grip.si + (0.70 + 1.35) * diameter
+        )
+        for end, sides, depth, radius in (
+            (head, 6, 0.70, 0.89),
+            (nut, 6, 0.95, 0.89),
+            (tail, 5, 0.40, 0.50),
+        ):
+            assert len(end.first) == sides
+            assert end.first[0].distance(end.last[0]) == pytest.approx(depth * diameter)
+            assert end.first[0].distance(center(end.first)) == pytest.approx(radius * diameter)
+
+
+def test_catalog_damper_reproduces_every_drawn_stub_assembly() -> None:
+    def placed(origin: Point, p: Point) -> Point:
+        return Point(origin.across + p.across, origin.along + p.along, origin.height + p.height)
+
+    fitting = STOCKBRIDGE_11_5
+    clamp, cable, *weights = fitting.shapes
+    assert isinstance(clamp, Prism)
+    assert isinstance(cable, Tube)
+    stubs = [p for p in PATAGOTITAN.components.values() if p.owner is Owner.DAMPER]
+    assert len(stubs) == 32
+    assert all(p.fitting is fitting for p in stubs)
+    for i, station in enumerate((-0.95, -1.75, 0.95, 1.75) * 2, start=1):
+        drawn_clamp, drawn_cable, *drawn_weights = (p.shapes[0] for p in stubs[4 * i - 4 : 4 * i])
+        assert isinstance(drawn_clamp, Prism)
+        assert isinstance(drawn_cable, Tube)
+        origin = drawn_cable.path[2].raised(u.mm(85))
+        assert origin.along.si == pytest.approx(station)
+        assert cable.radii == drawn_cable.radii
+        local = clamp.first + clamp.last + cable.path
+        drawn = drawn_clamp.first + drawn_clamp.last + drawn_cable.path
+        for a, b in zip(local, drawn, strict=True):
+            assert placed(origin, a).distance(b) < 1e-9
+        for weight, trace in zip(weights, drawn_weights, strict=True):
+            assert isinstance(weight, Revolution)
+            assert isinstance(trace, Tube)
+            sign = 1 if weight.end.along > weight.start.along else -1
+            assert tuple(r for r, _ in weight.profile[1:-1]) == trace.radii
+            for (_, offset), p in zip(weight.profile[1:-1], trace.path, strict=True):
+                center = replace(weight.start, along=weight.start.along + sign * offset)
+                assert placed(origin, center).distance(p) < 1e-9
+
+
 def test_joint_inventory_retains_documented_incidences_and_unique_bolt_groups() -> None:
     tower = PATAGOTITAN
     joints = tower.connections
@@ -124,6 +192,13 @@ def test_joint_inventory_retains_documented_incidences_and_unique_bolt_groups() 
     participants = {i.member for j in joints for i in j.members}
     # The four side struts at the waist have no documented connections.
     assert set(pieces) - participants == {"BO025", "BO026", "BO027", "BO028"}
+    for i, (x, z) in enumerate(
+        ((-1.655, 22.48), (-1.655, 22.08), (1.655, 22.48), (1.655, 22.08)), start=25
+    ):
+        strut = pieces[f"BO{i:03}"]
+        assert strut.role == "strut"
+        assert strut.start == Point(u.m(x), u.m(-1.68), u.m(z))
+        assert strut.end == Point(u.m(x), u.m(1.68), u.m(z))
     bolts = [mark for j in joints for mark in j.bolts]
     assert len(bolts) == len(set(bolts)) == 4600
     assert set(bolts) == {
@@ -201,6 +276,23 @@ def test_string_legs_terminate_at_their_own_pins() -> None:
         )
 
 
+def test_drawn_and_installed_disc_poses_agree_on_all_six_legs() -> None:
+    # Rebuild solely from the selected string and support pins. The inventory
+    # coordinates come independently from the drawing's envelope stations.
+    bare = replace(PATAGOTITAN, inventory=None)
+    installed = [i.shape for i in geometry.assemble(bare).items if i.name == "disc"]
+    drawn = [p for p in PATAGOTITAN.components.values() if p.name == "disc"]
+    assert len(installed) == 6 * 35 * 3
+    assert len(drawn) == 6 * 35
+    assert all(p.material is None for p in drawn)
+    for a, b in zip(installed, (s for p in drawn for s in p.shapes), strict=True):
+        assert isinstance(a, Revolution)
+        assert isinstance(b, Revolution)
+        assert a.profile == b.profile
+        assert a.start.distance(b.start) < 1e-9
+        assert a.end.distance(b.end) < 1e-9
+
+
 def test_incompatible_assemblies_cannot_be_strung_or_matched() -> None:
     tower = PATAGOTITAN
     support = tower.phases[0]
@@ -234,8 +326,12 @@ def test_line_chooses_conductors_and_accessories_independently_of_the_tower() ->
     tower = PATAGOTITAN
     temperature = u.celsius(15)
     span = u.m(426.72)
-    spacers = tuple(span * ((i + 0.5 + 0.1 * (-1) ** i) / 7) for i in range(7))
-    dampers = (u.m(0.95), u.m(1.75), span - u.m(1.75), span - u.m(0.95))
+    spacers: tuple[At[Spacer], ...] = tuple(
+        At(span * ((i + 0.5 + 0.1 * (-1) ** i) / 7)) for i in range(7)
+    )
+    dampers: tuple[At[Damper], ...] = tuple(
+        At(x) for x in (u.m(0.95), u.m(1.75), span - u.m(1.75), span - u.m(0.95))
+    )
     circuit = Circuit.uniform(
         TERN,
         tower.phases,
@@ -265,7 +361,7 @@ def test_line_chooses_conductors_and_accessories_independently_of_the_tower() ->
     wires = electrical.wires(line, temperature)
     assert [w.conductor for w in wires] == [TERN] * 18 + [a475_hs.IN_1_2] * 2
     with pytest.raises(ValueError, match="accessory"):
-        replace(line, shields=(replace(shields[0], dampers=(span,)),))
+        replace(line, shields=(replace(shields[0], dampers=(At(span),)),))
     reversed_spacers = replace(circuit.phases[0], spacers=spacers[::-1])
     with pytest.raises(ValueError, match="accessory"):
         replace(line, circuits=(replace(circuit, phases=(reversed_spacers, *circuit.phases[1:])),))

@@ -76,6 +76,21 @@ def test_splice_uses_station_and_only_complete_datums(
     assert not target.exists()
 
 
+def test_one_point_per_accessory_with_or_without_solids(
+    installed_span: geometry.Assembly, tmp_path: Path
+) -> None:
+    view = drawing.scene(installed_span).select(group="Accessories")
+    space = modelspace(view, tmp_path / "accessories.dxf")
+    assert len(space) == 21 + 8
+    points = {e.get_xdata("OPENLINE")[0].value: e.dxf.location for e in space.query("POINT")}
+    assert len(points) == len(space)
+    for item in installed_span.items:
+        if item.group == "Accessories":
+            center = item.anchor or item.shape
+            assert isinstance(center, Point)
+            assert tuple(points[item.mark]) == pytest.approx(mm(center))
+
+
 def test_wires_follow_analytic_span_and_keep_knots(
     installed_span: geometry.Assembly, tmp_path: Path
 ) -> None:

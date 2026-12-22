@@ -42,7 +42,7 @@ def cells(grid: Grid) -> list[list[str]]:
 
 def test_the_hardware_tree_is_shaped_as_the_structures_tree() -> None:
     written, built = pages.hardware_pages(), pages.structure_pages()
-    families = ["composite_string", "disc_string", "insulator_string", "yoke"]
+    families = ["composite_string", "damper", "disc_string", "insulator_string", "spacer", "yoke"]
     assert written["index.md"] == "# Hardware\n\n" + pages.toctree(
         [f"{family}/index" for family in families]
     )

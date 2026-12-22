@@ -291,13 +291,21 @@ class Pole[M: Wood | Steel | Concrete, D: Datum](Structure[D]):
     """Its crossarms, including any davits measured from the pole face."""
     braces: tuple[Beam[Wood | Steel] | Bar, ...] = ()
     """Brace axes between framing connections, with beam sections where specified."""
+    profile: PoleProfile | None = None
+    """The taper of this pole over its measured length, when specified."""
     reference_pole: PoleProfile | None = None
     """A pole its figures are drawn on, where its drawing leaves the pole to the line."""
 
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if (self.profile or self.reference_pole) and not isinstance(self.datum, PoleTop):
+            raise ValueError("a tapered pole needs a pole-top datum")
+
     @property
     def reference_installation(self) -> Self:
-        if self.reference_pole and self.unlocated:
-            return self.fitted(self.reference_pole)
+        profile = self.profile or self.reference_pole
+        if profile and self.unlocated:
+            return self.fitted(profile)
         return self
 
     @property
@@ -333,9 +341,8 @@ class Pole[M: Wood | Steel | Concrete, D: Datum](Structure[D]):
         return tuple(a for a in self.crossarms if isinstance(a, Davit) and a not in located)
 
     def fitted(self, radius: Length | PoleProfile) -> Self:
-        """The pole with a support at each davit, on a pole of a local radius or a taper."""
-        if isinstance(radius, PoleProfile) and not isinstance(self.datum, PoleTop):
-            raise ValueError("a tapered pole needs a pole-top datum")
+        """Locate the remaining davits. A profile also supplies the shaft over its measured
+        length. A local radius locates mounts alone."""
         mounts = (
             arm.mount(
                 face_radius=radius.radius(-arm.height)
@@ -345,7 +352,10 @@ class Pole[M: Wood | Steel | Concrete, D: Datum](Structure[D]):
             for arm in self.unlocated
         )
         return replace(
-            self, supports=tuple(sorted((*self.supports, *mounts), key=_order)), reference_pole=None
+            self,
+            supports=tuple(sorted((*self.supports, *mounts), key=_order)),
+            profile=radius if isinstance(radius, PoleProfile) else self.profile,
+            reference_pole=None,
         )
 
 

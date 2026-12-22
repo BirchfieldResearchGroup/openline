@@ -59,11 +59,12 @@ def test_validate_member_marks_and_ownership_even_when_loaded_lazily() -> None:
     plate, _ = hardware()
     with pytest.raises(ValueError, match="support"):
         replace(plate, owner=Owner.YOKE)
-    with pytest.raises(ValueError, match="phase support"):
-        replace(
-            PATAGOTITAN,
-            inventory=Inventory(components=(replace(plate, owner=Owner.STRING, support=0),)),
-        )
+    for owner in (Owner.STRING, Owner.YOKE, Owner.SPACER):
+        with pytest.raises(ValueError, match="phase support"):
+            replace(
+                PATAGOTITAN,
+                inventory=Inventory(components=(replace(plate, owner=owner, support=0),)),
+            )
     with pytest.raises(ValueError, match="support index"):
         replace(plate, support=-1)
     with pytest.raises(ValueError, match="piece marks"):

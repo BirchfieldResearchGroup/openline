@@ -21,7 +21,7 @@ from OCP.TopAbs import TopAbs_SOLID
 from OCP.TopExp import TopExp_Explorer
 from OCP.XCAFDoc import XCAFDoc_ColorSurf, XCAFDoc_DocumentTool, XCAFDoc_ShapeTool
 
-from openline import drawing, geometry
+from openline import drawing, geometry, mechanical
 from openline import units as u
 from openline.catalog.structures.tower import PATAGOTITAN
 from openline.structures.geometry import Point
@@ -94,16 +94,16 @@ def test_splice_components_and_shared_fasteners(tower_scene: drawing.Scene, tmp_
         "Bolts": 24,
     }
     bolts = components(groups["Bolts"])
-    first = definition(bolts["bolt-1"])
-    assert first.IsEqual(definition(bolts["bolt-2"]))
+    first = definition(components(bolts["bolt-1"])["bolt-1/1"])
+    assert first.IsEqual(definition(components(bolts["bolt-2"])["bolt-2/1"]))
     colors = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
     assert colors.IsSet(first, XCAFDoc_ColorSurf)
     bolt = next(i.shape for i in geometry.assemble(PATAGOTITAN).items if i.mark == "bolt-1")
     assert isinstance(bolt, Bolt)
     expected = math.pi * (bolt.diameter.to(u.mm) / 2) ** 2 * bolt.grip.to(u.mm)
     masses = volumes(doc)
-    assert len(masses) == 30
-    assert expected == pytest.approx(min(masses))
+    assert len(masses) == 6 + 24 * 4
+    assert sum(v == pytest.approx(expected) for v in masses) == 24
 
 
 def test_cut_section_and_installed_occurrences(
@@ -133,6 +133,15 @@ def test_closed_helical_and_varying_sections(
 ) -> None:
     doc = read(tower_scene.select(mark=mark), tmp_path / "tube.step")
     assert len(volumes(doc)) == 1
+
+
+def test_revolved_disc_preserves_its_recesses(tower_scene: drawing.Scene, tmp_path: Path) -> None:
+    disc = PATAGOTITAN.components["disc-1"]
+    doc = read(tower_scene.select(mark=disc.mark), tmp_path / "disc.step")
+    bodies = volumes(doc)
+    assert len(bodies) == 3
+    row = next(i for i in mechanical.takeoff(PATAGOTITAN).items if i.mark == disc.mark)
+    assert sum(bodies) * 1e-9 == pytest.approx(row.volume.si, rel=1e-8)
 
 
 def test_multisolid_part_keeps_its_mark(tower_scene: drawing.Scene, tmp_path: Path) -> None:

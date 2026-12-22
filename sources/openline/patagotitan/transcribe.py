@@ -14,21 +14,24 @@ import tomllib
 from collections import defaultdict
 from pathlib import Path
 
+import numpy as np
 from components import Components, build
 from joints import Joints, lattice
+from numpy.typing import NDArray
 
 REPO = Path(__file__).resolve().parents[3]
 DATA = REPO / "src/openline/catalog/structures/_data/patagotitan"
+DOCUMENT = tomllib.loads(Path(__file__).with_name("document.toml").read_text("utf8"))
+CONDITIONS = DOCUMENT["conditions"]
 
 
 def source_files(directory: Path):
     """Check all three inputs before importing code from the local archive."""
-    document = tomllib.loads(Path(__file__).with_name("document.toml").read_text("utf8"))
-    source = document["conditions"]["source"]
+    source = CONDITIONS["source"]
     paths = []
     for key in ("archive", "members", "spec"):
         path = directory / source[key]
-        expected = document["sha256"] if key == "archive" else source[f"{key}_sha256"]
+        expected = DOCUMENT["sha256"] if key == "archive" else source[f"{key}_sha256"]
         if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
             raise ValueError(f"review the changed source before transcribing {path.name}")
         paths.append(path)
@@ -69,6 +72,13 @@ def verify(model, table, spec):
     return members
 
 
+def bolt_rolls(count: int) -> NDArray[np.float64]:
+    """Lattice.emit_bolts assigns each grip a repeatable angle in radians."""
+    rng = np.random.default_rng(CONDITIONS["bolt"]["seed"])
+    # Even on the largest head, this moves a vertex by less than 1e-14 m.
+    return rng.uniform(0, np.pi, count).round(12)
+
+
 def geometry(model, members, parts):
     """Separate scheduled angles and optional details, retaining the source order."""
     groups = defaultdict(list)
@@ -93,8 +103,9 @@ def geometry(model, members, parts):
         else:
             parts.solid(solid)
 
+    rolls = bolt_rolls(len(model.fasteners))
     for i, (p, normal, outer, inner, diameter) in enumerate(model.fasteners):
-        shape = ["bolt", p + normal * outer, p - normal * inner, diameter]
+        shape = ["bolt", p + normal * outer, p - normal * inner, diameter, rolls[i]]
         owner = "FOUNDATION" if i in model.footing_bolts else "TOWER"
         parts.add("Bolts", "bolt", shape, owner, material="Steel")
     parts.fittings(model)
@@ -125,14 +136,14 @@ def records(rows):
 
 def fittings(components):
     """Assign engineering roles once at transcription, independently of display names."""
-    span = tomllib.loads(Path(__file__).with_name("document.toml").read_text("utf8"))["conditions"][
-        "span"
-    ]
+    span = CONDITIONS["span"]
     phase = span["phase_diameter_mm"] / 1000
     shield = span["shield_diameter_mm"] / 1000
     groups = defaultdict(list)
-    for mark, _, name, *_, shapes in components:
-        if name in ("clamp", "shield clamp"):
+    for mark, _, name, owner, *_, shapes in components:
+        if owner == "DAMPER":
+            key = ("damper", "STOCKBRIDGE_11_5")
+        elif name in ("clamp", "shield clamp"):
             key = ("clamp", phase if name == "clamp" else shield)
         elif name in ("grading ring", "bundle shield ring", "armour rod"):
             radii = shapes[0][2]
@@ -149,6 +160,20 @@ def fittings(components):
     return records([[*key, marks] for key, marks in groups.items()])
 
 
+def details(components, connections):
+    return (
+        '{"components":'
+        + records(components)
+        + ',\n"connections":'
+        + records(connections)
+        + ',\n"fittings":'
+        + fittings(components)
+        + ',\n"bolt":'
+        + encode({key: CONDITIONS["bolt"][key] for key in ("head", "nut", "tail")})
+        + "}"
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="directory with the original design files")
@@ -162,20 +187,10 @@ def main():
     model = build(tower, lattice(tower, joints), parts)
     members = verify(model, table, json.loads(spec.read_text("utf8")))
     drawing, groups = geometry(model, members, parts)
-    hardware = records(parts.components)
-    connections = records(joints.records(parts))
-    details = (
-        '{"components":'
-        + hardware
-        + ',\n"connections":'
-        + connections
-        + ',\n"fittings":'
-        + fittings(parts.components)
-        + "}"
-    )
+    hardware = details(parts.components, joints.records(parts))
     tables = ",\n".join(f"{encode(name)}:{records(rows)}" for name, rows in groups.items())
     steel = encode(drawing)[:-1] + ',\n"groups":{\n' + tables + "\n}}"
-    for filename, data in (("steel.json", steel), ("details.json", details)):
+    for filename, data in (("steel.json", steel), ("details.json", hardware)):
         path = DATA / filename
         if args.check:
             if path.read_text("utf8") != data + "\n":

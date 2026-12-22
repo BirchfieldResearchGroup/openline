@@ -39,7 +39,10 @@
 # crossarm axes are measured in the single-arm elevations, scaled between the lower phase
 # axes horizontally and the dimensioned levels vertically, and rounded to an inch. Each
 # pair shares the nominal transverse profile. Beam count and section follow the materials
-# lists. Braces follow their framing connections. TS upper short braces use the 2 ft 7 in
+# lists. On the single-arm TS and TSZ sheets the beam and brace locations are transverse
+# only. The common axis of a pair is known but individual beam spacing depends on pole
+# size. TS single braces shared with the paired sheets retain their transverse locations.
+# Braces follow their framing connections. TS upper short braces use the 2 ft 7 in
 # drop on p. 52 and the matching nominal profile on the other TS sheets. The three wood
 # braces use the dimensioned bolt levels. TSZ lower-brace outer connections are measured
 # in the same elevations; TD-17I and J (p. 151) specify single and paired lower braces.

@@ -9,16 +9,18 @@ from openline import catalog, electrical, geometry, mechanical
 from openline import units as u
 from openline.catalog.conductors.astm import a475_hs
 from openline.catalog.conductors.astm.b232 import DRAKE, MM2_50_12_7, TERN
+from openline.catalog.hardware.damper import STOCKBRIDGE_11_5
 from openline.catalog.hardware.disc_string import SUSPENSION_765_35, TM_1A_230_12
+from openline.catalog.hardware.spacer import SIX_381
 from openline.catalog.hardware.yoke import SIX_381_V
 from openline.catalog.structures.frame import TRICERATOPS
 from openline.catalog.structures.tower import CAMARASAURUS, DEINONYCHUS, PATAGOTITAN
 from openline.environment import Earth
-from openline.hardware import Bundle, Clamp, Damper, Mounting, Spacer
-from openline.lines import Circuit, Line, Shield, Strung
+from openline.hardware import Bundle, Clamp, Mounting, Spacer
+from openline.lines import At, Circuit, Line, Shield, Strung
 from openline.structures import Structure
 from openline.structures.geometry import Face, Point
-from openline.structures.schedule import Bolt, Cylinder, Owner, Prism, Tube
+from openline.structures.schedule import Bolt, Cylinder, Owner, Prism, Revolution, Tube
 
 
 def tower_line() -> Line:
@@ -29,7 +31,7 @@ def tower_line() -> Line:
         Strung(u.kn(17.7), u.celsius(15)),
         insulator=SUSPENSION_765_35,
         yoke=SIX_381_V,
-        spacers=(u.m(36.576), u.m(150)),
+        spacers=(At(u.m(36.576)), At(u.m(150))),
         name="west",
         labels=("red", "blue", "green"),
     )
@@ -37,7 +39,7 @@ def tower_line() -> Line:
         a475_hs.IN_1_2,
         tower.shields,
         Strung(u.kn(9.5), u.celsius(10)),
-        dampers=(u.m(0.95), u.m(299.05)),
+        dampers=(At(u.m(0.95)), At(u.m(299.05))),
     )
     return Line(
         structure=tower,
@@ -57,7 +59,8 @@ def test_catalog_assemblies_respect_partial_elevations() -> None:
         assert not assembly.wires
         assert all(item.mark and item.station is None for item in assembly.items)
 
-    assert all(i.face is Face.TRANSVERSE for i in geometry.assemble(CAMARASAURUS).items)
+    front = replace(CAMARASAURUS, bases=())
+    assert all(i.face is Face.TRANSVERSE for i in geometry.assemble(front).items)
     sides = geometry.assemble(DEINONYCHUS)
     assert {item.face for item in sides.items} >= set(Face)
     for item in sides.items:
@@ -111,7 +114,7 @@ def test_span_places_the_correct_equipment_at_both_ends() -> None:
         line.span: 6,
     }
     assert len([i for i in model.items if i.name == "drilled pier"]) == 8
-    for cls in (Prism, Cylinder, Bolt, Tube):
+    for cls in (Prism, Cylinder, Bolt, Tube, Revolution):
         first = next(i for i in model.items if isinstance(i.shape, cls) and i.station == u.m(0))
         last = next(i for i in model.items if i.mark == first.mark and i.station == line.span)
 
@@ -121,7 +124,7 @@ def test_span_places_the_correct_equipment_at_both_ends() -> None:
                 return p.first[0]
             if isinstance(p, Tube):
                 return p.path[0]
-            assert isinstance(p, (Cylinder, Bolt))
+            assert isinstance(p, (Cylinder, Bolt, Revolution))
             return p.start
 
         p, q = origin(first), origin(last)
@@ -147,8 +150,12 @@ def test_the_example_uses_the_same_conductors_for_geometry_and_parameters(
     parameters = electrical.parameters(line, temperature, u.hz(60))
     assert parameters.positive.impedance.resistance.si > 0
     assert parameters.zero.impedance != parameters.positive.impedance
-    assert sum(isinstance(i.fitting, Spacer) for i in installed_span.items) == 21
-    assert sum(isinstance(i.fitting, Damper) for i in installed_span.items) == 8
+    spacers = [i for i in installed_span.items if isinstance(i.fitting, Spacer)]
+    assert len({i.mark for i in spacers}) == 21
+    assert all(not isinstance(i.shape, Point) for i in spacers)
+    dampers = [i for i in installed_span.items if i.name == "damper"]
+    assert len(dampers) == 8
+    assert all(i.fitting is None and isinstance(i.shape, Point) for i in dampers)
 
 
 def test_clamps_follow_the_conductor_identified_by_the_drawing() -> None:
@@ -218,11 +225,64 @@ def test_accessories_lie_on_the_resolved_catenaries() -> None:
         assert item.shape in [w.at(item.station) for w in model.wires[-2:]]
 
 
+def test_span_fittings_follow_their_wires_and_keep_their_design() -> None:
+    line = tower_line()
+    phase = line.circuits[0].phases[0]
+    shield = line.shields[0]
+    station = u.m(27)
+    damper = replace(STOCKBRIDGE_11_5, diameter=shield.conductor.diameter)
+    fitted = replace(phase, spacers=(At(station, SIX_381), At(u.m(124))))
+    shield = replace(shield, dampers=(At(station, damper),))
+    line = replace(line, circuits=(Circuit(phases=(fitted,)),), shields=(shield,))
+    model = geometry.assemble(line, temperature=u.celsius(35))
+    accessories = [i for i in model.items if i.group == "Accessories"]
+    assert [i.fitting for i in accessories] == [
+        *([SIX_381] * len(SIX_381.shapes)),
+        None,
+        *([damper] * len(damper.shapes)),
+    ]
+    assert len({i.mark for i in accessories}) == 3
+    assert all(i.station == station for i in accessories if i.fitting)
+    # The six clamp sleeves center exactly on the resolved wires.
+    sleeves = [
+        i.shape
+        for i in accessories
+        if i.fitting is SIX_381 and isinstance(i.shape, Tube) and len(i.shape.path) == 4
+    ]
+    for sleeve, wire in zip(sleeves, model.wires[:6], strict=True):
+        center = wire.at(station)
+        assert all(
+            p.across.si == pytest.approx(center.across.si)
+            and p.height.si == pytest.approx(center.height.si)
+            for p in sleeve.path
+        )
+        assert (sleeve.path[0].along + sleeve.path[-1].along) / 2 == center.along
+    clamp = next(i.shape for i in accessories if i.fitting is damper)
+    assert isinstance(clamp, Prism)
+    assert clamp.first[0].height == model.wires[-1].at(station).height - u.mm(85)
+
+
+def test_a_station_is_independent_of_hardware_compatibility() -> None:
+    line = tower_line()
+    phase = line.circuits[0].phases[0]
+    with pytest.raises(ValueError, match="damper"):
+        replace(line.shields[0], dampers=(At(u.m(1), STOCKBRIDGE_11_5),))
+    with pytest.raises(ValueError, match="spacer"):
+        replace(phase, conductor=DRAKE, spacers=(At(u.m(1), SIX_381),))
+    with pytest.raises(ValueError, match="spacer"):
+        replace(phase, spacers=(At(u.m(1), replace(SIX_381, bundle=Bundle(2, u.mm(381)))),))
+    with pytest.raises(TypeError, match="At"):
+        replace(phase, spacers=(u.m(17),))  # type: ignore[arg-type]
+    for distance in (0.0, -2.0, float("inf"), float("nan")):
+        with pytest.raises(ValueError, match="station"):
+            At(u.m(distance))
+
+
 def test_changing_equipment_replaces_the_whole_drawn_assembly() -> None:
     line = tower_line()
     original = line.circuits[0].phases[0]
     yoke = replace(SIX_381_V, bundle=Bundle(2, u.mm(400)), drop=u.mm(900))
-    string = replace(SUSPENSION_765_35, discs=30)
+    string = replace(SUSPENSION_765_35, discs=30, profile=None)
     phase = replace(original, yoke=yoke, insulator=string, conductor=DRAKE)
     changed = replace(line, circuits=(Circuit(phases=(phase,)),), shields=())
     model = geometry.assemble(changed)
@@ -259,15 +319,12 @@ def test_installed_frame_and_temperature() -> None:
     poles = [i.shape for i in hot.items if i.name == "pole"]
     assert len(poles) == 4
     assert all(isinstance(p, geometry.Segment) and p.start.height == u.m(0) for p in poles)
-    arm = TRICERATOPS.crossarms[0]
-    beams = [i.shape for i in hot.items if i.name == "beam" and i.station == u.m(0)]
-    assert len(beams) == arm.count
-    for beam in beams:
-        assert isinstance(beam, Prism)
-        p, q, r, _ = beam.first
-        assert p.distance(q) == pytest.approx(arm.section.width.si)
-        assert q.distance(r) == pytest.approx(arm.section.depth.si)
-        assert p.distance(beam.last[0]) == pytest.approx(arm.start.distance(arm.end))
+    # The pair straddles a pole of unspecified diameter. Its working axis is known.
+    (arm,) = TRICERATOPS.crossarms
+    (beam,) = [i for i in hot.items if i.name == "beam" and i.station == u.m(0)]
+    assert beam.shape == geometry.Segment(
+        arm.start.raised(line.height), arm.end.raised(line.height)
+    )
 
 
 def test_invalid_placements() -> None:

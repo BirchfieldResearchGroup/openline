@@ -26,7 +26,7 @@ from sphinx.application import Sphinx
 
 from openline import catalog
 from openline.conductors import Conductor
-from openline.hardware import Yoke
+from openline.hardware import Accessory, Yoke
 from openline.records import Design
 
 from .figures.section import wire
@@ -136,12 +136,14 @@ def family_pages(
         folder = module.rpartition(".")[2]
         folders.append(f"{folder}/index")
         listed_as, by = listed(cls)
-        pages[f"{folder}/index.md"] = table(
-            family_name(cls),
-            module,
-            f"The {len(designs)} {listed_as} of the {family_name(cls)} family the OpenLine "
-            f"catalog lists, by {by}.",
+        family = family_name(cls)
+        description = (
+            f"The {family.lower()} in the OpenLine catalog."
+            if len(designs) == 1
+            else f"The {len(designs)} {listed_as} of the {family} family the OpenLine "
+            f"catalog lists, by {by}."
         )
+        pages[f"{folder}/index.md"] = table(family, module, description)
         for name, value in designs.items():
             pages[f"{folder}/{name.lower()}.md"] = specification(module, name, value)
     pages["index.md"] = f"# {collection.capitalize()}\n\n" + toctree(folders)
@@ -149,16 +151,16 @@ def family_pages(
 
 
 def hardware_pages() -> dict[str, str]:
-    """The hardware tree (``family_pages``): insulator strings by voltage class, yokes by the
-    bundle they hold."""
-    return family_pages(
-        "hardware",
-        lambda cls: (
-            ("yokes", "the bundle they hold")
-            if issubclass(cls, Yoke)
-            else ("insulator strings", "voltage class")
-        ),
-    )
+    """Hardware families, ordered by their application."""
+
+    def listed(cls: type[Design]) -> tuple[str, str]:
+        if issubclass(cls, Accessory):
+            return "designs", "wire diameter"
+        if issubclass(cls, Yoke):
+            return "yokes", "the bundle they hold"
+        return "insulator strings", "voltage class"
+
+    return family_pages("hardware", listed)
 
 
 def structure_pages() -> dict[str, str]:

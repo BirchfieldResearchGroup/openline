@@ -6,6 +6,7 @@ even at one connection, so a schedule implies no analysis joints.
 
 import math
 from enum import Enum, auto
+from functools import lru_cache
 from itertools import pairwise
 from typing import ClassVar, Literal
 
@@ -14,16 +15,19 @@ from openline.materials import Material, Steel
 from openline.records import Record
 from openline.structures.geometry import Point
 from openline.structures.members import Member
-from openline.units import Area, Density, Length, Mass, kg, m, m2
+from openline.units import Area, Density, Force, Length, Mass, kg, m, m2
 
 __all__ = [
+    "AxialCapacity",
     "Bolt",
     "Component",
     "Cylinder",
     "EqualAngle",
+    "Meridian",
     "Owner",
     "Piece",
     "Prism",
+    "Revolution",
     "Schedule",
     "Solid",
     "Tube",
@@ -76,6 +80,20 @@ class Prism(Record, kw_only=False):
             raise ValueError("all corners of a prism must have the same extrusion")
 
 
+class AxialCapacity(Record):
+    """Specified axial force limits for a member or its attachment."""
+
+    tension: Force | None = None
+    """Tensile limit, if given."""
+    compression: Force | None = None
+    """Compressive limit as a magnitude, if given."""
+
+    def __post_init__(self) -> None:
+        limits = [v for v in (self.tension, self.compression) if v is not None]
+        if not limits or any(not isinstance(v, Force) or not 0 <= v.si < math.inf for v in limits):
+            raise ValueError("give at least one finite, nonnegative axial force limit")
+
+
 class Piece(Member):
     """A marked angle. Its inherited start and end are the two working points."""
 
@@ -87,6 +105,8 @@ class Piece(Member):
     """The section before drilling."""
     solid: Prism
     """Cut faces in their installed position, including rotation and eccentricity."""
+    capacity: AxialCapacity | None = None
+    """Member limits for the specified section and installation, where established."""
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -159,6 +179,66 @@ class Cylinder(Member):
             raise ValueError("invalid radius")
 
 
+type Meridian = tuple[tuple[Length, Length], ...]
+"""Radius and axial station pairs from one pole of a solid to the other."""
+
+
+@lru_cache(maxsize=128)
+def _check_profile(profile: Meridian) -> None:
+    if len(profile) < 3 or not all(
+        isinstance(v, Length) and math.isfinite(v.si) for pair in profile for v in pair
+    ):
+        raise ValueError("a meridian needs at least three finite pairs of lengths")
+    points = [(r.si, z.si) for r, z in profile]
+    # With a simple boundary entirely to the right of the axis, the order
+    # of its two poles determines the winding.
+    if (
+        points[0][0] != 0
+        or points[-1][0] != 0
+        or points[0][1] >= points[-1][1]
+        or any(r <= 0 for r, _ in points[1:-1])
+        or len(set(points)) != len(points)
+    ):
+        raise ValueError("a meridian needs distinct points between two ordered axial poles")
+
+    type Pair = tuple[float, float]
+
+    def turn(a: Pair, b: Pair, c: Pair) -> float:
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    # No other edge meets the axis. Adjacent edges may continue straight
+    # through a vertex, but cannot double back along the preceding edge.
+    edges = list(pairwise(points))
+    for i, (a, b) in enumerate(edges):
+        for c, d in edges[i + 1 :]:
+            if b == c:
+                if turn(a, b, d) == 0 and sum((a[k] - b[k]) * (d[k] - b[k]) for k in (0, 1)) > 0:
+                    raise ValueError("a meridian cannot double back")
+                continue
+            if any(
+                max(a[k], b[k]) < min(c[k], d[k]) or max(c[k], d[k]) < min(a[k], b[k])
+                for k in (0, 1)
+            ):
+                continue
+            if turn(a, b, c) * turn(a, b, d) <= 0 and turn(c, d, a) * turn(c, d, b) <= 0:
+                raise ValueError("a meridian cannot intersect itself")
+
+
+class Revolution(Member):
+    """A solid of revolution about the directed axis from start to end.
+
+    Stations are distances along that axis from start. They may extend past
+    either reference point. The meridian returns along the axis implicitly.
+    """
+
+    profile: Meridian
+    """Ordered (radius, station) pairs, with only the first and last on the axis."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _check_profile(self.profile)
+
+
 class Bolt(Member):
     """A bolt along its grip axis, from one bearing surface to the other."""
 
@@ -199,7 +279,7 @@ class Tube(Record, kw_only=False):
             raise ValueError("invalid tube radius")
 
 
-type Solid = Prism | Cylinder | Bolt | Tube
+type Solid = Prism | Cylinder | Bolt | Tube | Revolution
 
 
 class Owner(Enum):
@@ -221,6 +301,8 @@ class Owner(Enum):
     """The clamp at a shield support."""
     DAMPER = auto()
     """Vibration damper hardware."""
+    SPACER = auto()
+    """A spacer for a bundle of subconductors."""
 
 
 class Component(Record):
@@ -242,16 +324,24 @@ class Component(Record):
     """Phase label on the drawing, where given. This says nothing about voltage."""
     material: type[Material] | None = None
     """Material where specified, including its grade where known."""
+    mass: Mass | None = None
+    """Published mass of the whole marked item, including all its solids."""
     fitting: "hardware.Fitting | None" = None
     """Engineering definition for a fitting of known purpose and size."""
 
     def __post_init__(self) -> None:
         if not all(v.strip() for v in (self.mark, self.name, self.group)) or not self.shapes:
             raise ValueError("a component requires a mark, name, group and geometry")
-        if not all(isinstance(shape, Prism | Cylinder | Bolt | Tube) for shape in self.shapes):
+        if not isinstance(self.shapes, tuple) or not all(
+            isinstance(shape, Solid.__value__) for shape in self.shapes
+        ):
             raise ValueError("invalid solid in component geometry")
         if not isinstance(self.owner, Owner):
             raise ValueError("unknown component owner")
+        if self.mass is not None and (
+            not isinstance(self.mass, Mass) or not 0 < self.mass.si < math.inf
+        ):
+            raise ValueError("component mass must be positive and finite")
         if self.fitting is not None and not isinstance(
             self.fitting, hardware.WireFitting | hardware.Ring
         ):

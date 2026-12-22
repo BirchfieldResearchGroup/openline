@@ -8,14 +8,14 @@ from dataclasses import dataclass
 
 from openline import catalog
 from openline.drawing._elevation import Elevations
-from openline.hardware import DiscString, InsulatorString, Yoke
+from openline.hardware import Accessory, DiscString, InsulatorString, Spacer, Yoke
 from openline.records import Design
 from openline.units import Conversion, Length, kn, kv, m, mm
 
 from ..figures import elevation
 from . import Block, Choice, Figure, Grid, Header, Sheet, family_name
 
-type Hardware = InsulatorString | Yoke
+type Hardware = InsulatorString | Yoke | Accessory
 
 NONE = "\u2014"  # shown for a value a design does not give
 STRING = "Insulator string"  # what a structure figure's string option chooses
@@ -43,7 +43,7 @@ YOKES: tuple[Header, ...] = (
 class HardwareFigure:
     """A string's or a yoke's elevation, drawn as on a structure."""
 
-    record: Hardware
+    record: InsulatorString | Yoke
 
     @property
     def heading(self) -> str:
@@ -65,7 +65,7 @@ class HardwareFigure:
 
 def figures(design: Hardware) -> tuple[Figure, ...]:
     """Its elevation."""
-    return (HardwareFigure(design),)
+    return () if isinstance(design, Accessory) else (HardwareFigure(design),)
 
 
 def voltage(string: InsulatorString) -> str:
@@ -118,6 +118,18 @@ def held(yoke: Yoke) -> list[str]:
 def grids(listed: Sequence[tuple[str, Hardware]]) -> list[Grid]:
     """A family's designs: strings by voltage class, then number of discs and design length;
     yokes by their conductors, then spacing."""
+    fittings = [(key, each) for key, each in listed if isinstance(each, Accessory)]
+    if fittings:
+        columns = [("Name", ""), ("Wire diameter", mm.symbol)]
+        if isinstance(fittings[0][1], Spacer):
+            columns += [("Conductors", ""), ("Spacing", mm.symbol)]
+        accessories = []
+        for key, fitting in sorted(fittings, key=lambda pair: pair[1].diameter.si):
+            row = [fitting.name or type(fitting).__name__, number(fitting.diameter, mm)]
+            if isinstance(fitting, Spacer):
+                row += [str(fitting.bundle.count), number(fitting.bundle.spacing, mm)]
+            accessories.append((key, row))
+        return [Grid(columns, accessories, frozenset(range(1, len(columns))))]
     yokes = [(key, each) for key, each in listed if isinstance(each, Yoke)]
     if yokes:
         rows = [(key, held(each)) for key, each in sorted(yokes, key=lambda item: item[1].order)]
@@ -192,6 +204,13 @@ def listed(strings: Sequence[InsulatorString]) -> Block:
 def sheet(design: Hardware) -> Sheet:
     """A design's specification: its family, then each field it gives, with its unit."""
     facts = [("Family", family_name(type(design)))]
+    if isinstance(design, Accessory):
+        facts.append(("Wire diameter", f"{number(design.diameter, mm)}\u202f{mm.symbol}"))
+        if design.conductor:
+            facts.append(("Conductor", design.conductor.title))
+        if isinstance(design, Spacer):
+            facts.append(("Bundle", str(design.bundle)))
+        return Sheet(facts, [])
     if isinstance(design, Yoke):
         facts.append(("Conductors", str(design.bundle.count)))
         facts.append(("Spacing", f"{number(design.bundle.spacing, mm)}\u202f{mm.symbol}"))

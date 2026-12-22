@@ -57,7 +57,13 @@ def save(target: Path, index: Index, keys: tuple[Key, ...], tolerance: float) ->
         return {"layer": layers[group]}
 
     for key in keys:
-        for item in index.parts[key]:
+        items = index.parts[key]
+        first = items[0]
+        if first.anchor is not None:
+            location = space.add_point(xyz(first.anchor) * 1000, dxfattribs=attributes(first.group))
+            _identify(location, first.mark, first.phase, first.station)
+            continue
+        for item in items:
             shape = item.shape
             axis = shape if isinstance(shape, Segment) else item.axis
             entity: DXFGraphic

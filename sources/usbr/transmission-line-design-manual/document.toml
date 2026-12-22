@@ -15,7 +15,8 @@
 # diameter gives the table's area.
 # Table B-3, pp. 357–358: the 60 ft class 1 Douglas fir or southern yellow pine pole has
 # circumferences of 27 in at the top and 48 in at 54 ft below it. The table assumes uniform
-# taper. This is a reference installation for the RUS TU davits, not a required pole size.
+# taper. This is a reference installation for the RUS TU davits. The two circumferences
+# bound the profile from the pole top to 54 ft below it. Neither station sets grade.
 # Figures 59 and 60, pp. 154-155, "TYPE HS STRUCTURE" and "TYPE HSB STRUCTURE": by voltage,
 # 69 to 161 kV, the crossarm A below the pole tops and L long, on poles Z apart, and the
 # X-brace's top P below the crossarm. HS and HSB rows read alike at 138 and 161 kV, and the

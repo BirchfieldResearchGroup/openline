@@ -1,5 +1,4 @@
-"""Hardware that holds a line's conductors at a structure's supports: insulator strings, and the
-yokes that hold a bundle's conductors."""
+"""Insulator strings, yokes and wire fittings at supports and along a span."""
 
 import math
 from collections.abc import Iterable, Sequence
@@ -8,15 +7,19 @@ from typing import Literal
 from openline.conductors import Conductor
 from openline.materials import Glass, Porcelain
 from openline.records import Design, Record
+from openline.structures.geometry import Point
+from openline.structures.schedule import Meridian, Revolution, Solid
 from openline.structures.supports import Hold, Support, VSeat
 from openline.units import Angle, Force, Length, Voltage, degrees, m, mm
 
 __all__ = [
+    "Accessory",
     "Armour",
     "Bundle",
     "Clamp",
     "CompositeString",
     "Damper",
+    "DiscProfile",
     "DiscString",
     "Fitting",
     "Fittings",
@@ -45,12 +48,15 @@ class Bundle(Record, kw_only=False):
     """How far it is turned, counterclockwise, from lying with a level side uppermost."""
 
     def __post_init__(self) -> None:
-        if self.count < 1:
+        if type(self.count) is not int or self.count < 1:
             raise ValueError("a bundle needs one conductor or more")
         if (self.count > 1) != (self.spacing is not None) or (
-            self.spacing is not None and not self.spacing.si > 0
+            self.spacing is not None
+            and (not isinstance(self.spacing, Length) or not 0 < self.spacing.si < math.inf)
         ):
             raise ValueError("a bundle's conductors need a positive spacing, and one none")
+        if not isinstance(self.rotation, Angle) or not math.isfinite(self.rotation.si):
+            raise ValueError("a bundle's rotation must be a finite angle")
 
     def offsets(self) -> tuple[tuple[Length, Length], ...]:
         """Each conductor's place about the bundle's center: across, and up."""
@@ -95,11 +101,61 @@ class Armour(WireFitting):
             raise ValueError("armour rod diameter must be positive and finite")
 
 
-class Damper(WireFitting):
+class Hardware(Design):
+    """A catalog design for line hardware."""
+
+
+class Accessory(WireFitting, Hardware):
+    """A span fitting in local coordinates with the wire running along the second axis."""
+
+    name: str | None = None
+    """The design's name, if given."""
+    conductor: Conductor | None = None
+    """A specific conductor identified by the design, overriding nominal diameter matching."""
+    shapes: tuple[Solid, ...] = ()
+    """Solids relative to the wire or bundle center, in across, along and up coordinates."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.name is not None and not self.name.strip():
+            raise ValueError("an accessory name cannot be blank")
+        if self.conductor is not None and not isinstance(self.conductor, Conductor):
+            raise TypeError("expected a conductor for the accessory")
+        if not isinstance(self.shapes, tuple) or not all(
+            isinstance(shape, Solid.__value__) for shape in self.shapes
+        ):
+            raise ValueError("accessory geometry must be a tuple of solids")
+
+    def _accepts(self, conductor: Conductor) -> bool:
+        if self.conductor is not None:
+            return self.conductor == conductor
+        return math.isclose(self.diameter.si, conductor.diameter.si)
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return (self.name,) if self.name else ()
+
+    @property
+    def title(self) -> str:
+        return f"{self.name or type(self).__name__}, {self.diameter.to(mm):g} mm"
+
+    @property
+    def order(self) -> float:
+        return self.diameter.si
+
+    def __str__(self) -> str:
+        return self.title
+
+
+class Damper(Accessory):
     """A vibration damper on a single wire."""
 
+    def fits(self, conductor: Conductor) -> bool:
+        """Whether the wire matches the identified conductor or nominal diameter."""
+        return self._accepts(conductor)
 
-class Spacer(WireFitting):
+
+class Spacer(Accessory):
     """A spacer between the subconductors of one bundle."""
 
     bundle: Bundle
@@ -107,8 +163,16 @@ class Spacer(WireFitting):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        if self.bundle.count < 2:
+        if not isinstance(self.bundle, Bundle) or self.bundle.count < 2:
             raise ValueError("a spacer requires at least two subconductors")
+
+    @property
+    def title(self) -> str:
+        return f"{super().title}, {self.bundle}"
+
+    def fits(self, conductor: Conductor, bundle: Bundle) -> bool:
+        """Whether both wire and bundle layout match this spacer."""
+        return self.bundle == bundle and self._accepts(conductor)
 
 
 class Ring(Record):
@@ -127,10 +191,6 @@ class Ring(Record):
 
 
 type Fitting = Clamp | Armour | Damper | Spacer | Ring
-
-
-class Hardware(Design):
-    """A catalog design for line hardware."""
 
 
 class InsulatorString(Hardware):
@@ -215,6 +275,40 @@ class Fittings(Record, kw_only=False):
             raise ValueError("invalid fitting length")
 
 
+class DiscProfile(Record):
+    """One cap-and-pin unit, with meridians measured up the string from its line end."""
+
+    pitch: Length
+    """Distance between the reference points of successive units."""
+    shed: Meridian
+    """Insulating body."""
+    cap: Meridian
+    """Metal cap at the tower end."""
+    pin: Meridian
+    """Metal pin at the line end."""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.pitch, Length) or not 0 < self.pitch.si < math.inf:
+            raise ValueError("a disc needs a positive finite pitch")
+        # Check all three meridians before installation.
+        origin = Point(m(0), m(0), m(0))
+        self.shapes(origin, origin.raised(self.pitch))
+
+    @property
+    def diameter(self) -> Length:
+        """Outside diameter of the insulating body."""
+        return 2 * max(r for r, _ in self.shed)
+
+    def shapes(self, start: Point, end: Point) -> tuple[Revolution, ...]:
+        """Shed, cap and pin between successive reference points along one leg."""
+        if not math.isclose(start.distance(end), self.pitch.si, abs_tol=1e-9):
+            raise ValueError("disc placement must match the specified pitch")
+        return tuple(Revolution(start, end, profile=p) for p in (self.shed, self.cap, self.pin))
+
+    def __str__(self) -> str:
+        return f"Cap and pin, {self.diameter.to(mm):g} mm, {self.pitch.to(mm):g} mm pitch"
+
+
 class DiscString(InsulatorString):
     """A string of suspension discs with its hardware."""
 
@@ -228,9 +322,20 @@ class DiscString(InsulatorString):
     """End fittings when the two pins and the stack define a V-string leg."""
     material: type[Glass | Porcelain] | None = None
     """The insulating material of the discs, where given."""
+    profile: DiscProfile | None = None
+    """Meridians for one complete disc. These supply omitted diameter and stack length."""
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        if type(self.discs) is not int or self.discs < 1:
+            raise ValueError("a disc string needs discs in a positive whole number")
+        if self.profile is not None:
+            if not isinstance(self.profile, DiscProfile):
+                raise TypeError("expected a disc profile")
+            if self.length is None:
+                object.__setattr__(self, "length", self.discs * self.profile.pitch)
+            if self.diameter is None:
+                object.__setattr__(self, "diameter", self.profile.diameter)
         if self.fittings is not None and (
             self.hold is not Hold.SUSPENSION
             or self.length is None
@@ -238,10 +343,16 @@ class DiscString(InsulatorString):
         ):
             raise ValueError("a fitted V-string needs a suspension stack without a design length")
         sizes = (v.si for v in (self.diameter, self.length) if v is not None)
-        if self.discs < 1 or any(not math.isfinite(v) or v <= 0 for v in sizes):
+        if any(not math.isfinite(v) or v <= 0 for v in sizes):
             raise ValueError("a disc string needs discs and positive finite dimensions")
         if self.design_length is None and self.length is None:
             raise ValueError("a disc string needs a design length or a stacked length")
+        if self.profile is not None and (
+            self.pitch is None
+            or not math.isclose(self.pitch.si, self.profile.pitch.si)
+            or self.diameter != self.profile.diameter
+        ):
+            raise ValueError("profile pitch and diameter must match the disc string")
         if (
             self.design_length is not None
             and self.length is not None

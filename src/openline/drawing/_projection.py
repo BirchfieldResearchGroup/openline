@@ -9,9 +9,9 @@ from typing import NamedTuple
 from openline.geometry import Assembly, Item, Segment
 from openline.lines import Line
 from openline.records import Missing
-from openline.structures import Frame, Pole
+from openline.structures import Frame, Pole, Tower
 from openline.structures.geometry import Face, Point
-from openline.structures.schedule import Bolt, Cylinder, Prism, Tube
+from openline.structures.schedule import Bolt, Cylinder, Prism, Revolution, Tube
 
 from ._sheet import Drawing, sheet
 from ._svg import XY, dimension
@@ -84,6 +84,16 @@ def project(assembly: Assembly, view: View) -> Iterator[Projected]:
         elif isinstance(shape, Tube):
             path = shape.path
             radius = max(r.si for r in shape.radii)
+        elif isinstance(shape, Revolution):
+            a, b = view.project(shape.start, span), view.project(shape.end, span)
+            length = shape.start.distance(shape.end)
+            dx, dy, dz = (b.x - a.x) / length, (b.y - a.y) / length, (b.depth - a.depth) / length
+            centers = tuple(
+                Vertex(a.x + dx * z.si, a.y + dy * z.si, a.depth + dz * z.si)
+                for _, z in shape.profile
+            )
+            yield Projected(item, centers, max(r.si for r, _ in shape.profile))
+            continue
         else:
             path = (shape.start, shape.end)
             if isinstance(shape, Cylinder):
@@ -166,6 +176,28 @@ def cylinder(a: Vertex, b: Vertex, radius: float, fill: str) -> str:
     )
 
 
+def turned(shape: Revolution, points: tuple[Vertex, ...], scale: float, fill: str) -> str:
+    """Project the meridian and the circular rims of its flanks."""
+    a, b = points[0], points[-1]
+    dx, dy = b.x - a.x, b.y - a.y
+    depth = b.depth - a.depth
+    tilt = abs(depth) / math.hypot(dx, dy, depth)
+    angle = math.atan2(dy, dx)
+    upper, lower, rims = [], [], []
+    for (r, _), p in zip(shape.profile, points, strict=True):
+        x = (p.x - a.x) * math.cos(angle) + (p.y - a.y) * math.sin(angle)
+        radius = r.si * scale
+        upper.append(Vertex(x, radius, 0))
+        lower.append(Vertex(x, -radius, 0))
+        if radius and tilt:
+            rims.append(f'<ellipse cx="{x:.3f}" rx="{radius * tilt:.3f}" ry="{radius:.3f}"/>')
+    outline = path(upper + lower[::-1])
+    return (
+        f'<g transform="translate({a.x:.3f} {a.y:.3f}) rotate({math.degrees(angle):.4f})"'
+        f' fill="{fill}"><path d="{outline}Z"/>{"".join(rims)}</g>'
+    )
+
+
 def tube(shape: Tube, points: tuple[Vertex, ...], scale: float) -> str:
     """Trace the centerline, using the mean end diameter on each varying segment."""
     radii = tuple(r.si * scale for r in shape.radii)
@@ -187,6 +219,8 @@ def marker(item: Item, at: Vertex) -> str:
         return f'<path d="M{x:.3f},{y:.3f}l-3,5h6Z" fill="{SHIELD}"/>'
     if item.name == "shield":
         return f'<path d="M{x:.3f},{y - 4:.3f}l4,4 -4,4 -4,-4Z" fill="{SHIELD}"/>'
+    if item.name == "heel":
+        return f'<rect x="{x - 3:.3f}" y="{y - 3:.3f}" width="6" height="6" fill="{STEEL}"/>'
     if item.name == "pole top":
         return f'<path d="M{x - 4:.3f},{y - 4:.3f}h8v8h-8Z" fill="{STEEL}"/>'
     return f'<circle cx="{x:.3f}" cy="{y:.3f}" r="3" fill="{PHASE}" stroke="white"/>'
@@ -202,6 +236,8 @@ def draw(item: Projected, frame: Viewport) -> str:
         body = prism(points, fill)
     elif isinstance(shape, Cylinder):
         body = cylinder(points[0], points[1], radius, fill)
+    elif isinstance(shape, Revolution):
+        body = turned(shape, points, frame.scale, fill)
     elif isinstance(shape, Point):
         body = marker(part, points[0])
     else:
@@ -260,9 +296,27 @@ def render(assembly: Assembly, view: View) -> Drawing:
     body.append("</g>")
     notes = []
     if all(isinstance(p.item.shape, Point) for p in projected):
-        notes.append("Support locations only")
+        names = {p.item.name for p in projected}
+        if "heel" in names:
+            notes.append(
+                "Heel locations only" if len(names) == 1 else "Support and heel locations only"
+            )
+        else:
+            notes.append("Support locations only")
+    elif all(p.item.group == "Poles" and isinstance(p.item.shape, Segment) for p in projected):
+        notes.append("Pole axes only")
     elif isinstance(design, Frame | Pole):
         notes.append("Upper structure only")
+    elif isinstance(design, Tower) and all(
+        isinstance(p.item.shape, Point)
+        or (
+            isinstance(p.item.shape, Segment)
+            and p.item.shape.start.along == p.item.shape.end.along
+            and p.item.shape.start.along.si == 0
+        )
+        for p in projected
+    ):
+        notes.append("Planar framing")
     if len(projected) < len(assembly.items):
         notes.append("Single-face geometry omitted")
     if view is View.PLAN:

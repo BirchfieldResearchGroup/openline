@@ -15,19 +15,19 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeWire,
 )
 from OCP.BRepLib import BRepLib
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCP.collections import Array1_double, Array1_int, Array2_double, Array2_gp_Pnt
 from OCP.Geom import Geom_BSplineSurface
-from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopAbs import TopAbs_EDGE
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS, TopoDS_Shape, TopoDS_Shell, TopoDS_Solid
+from OCP.TopoDS import TopoDS, TopoDS_Face, TopoDS_Shape, TopoDS_Shell, TopoDS_Solid
 
 from openline.geometry._span import wire_path
-from openline.structures._spatial import Array, basis, section_axes, xyz
+from openline.structures._spatial import Array, basis, prism_frame, section_axes, xyz
 from openline.structures.geometry import Point
-from openline.structures.schedule import Bolt, Cylinder, Prism
+from openline.structures.schedule import Bolt, Cylinder, Prism, Revolution
 
 from ._model import Item, Segment, SpanWire
 
@@ -66,19 +66,24 @@ def _cylinder(start: Array, end: Array, radius: float) -> Placed:
     )
 
 
-def _prism(profile: Array, axis: Array) -> TopoDS_Shape:
+def _face(profile: Array) -> TopoDS_Face:
     polygon = BRepBuilderAPI_MakePolygon()
     for i, p in enumerate(profile):
         polygon.Add(gp_Pnt(*p))
         if i and not polygon.Added():
-            raise ValueError("prism edge below CAD precision")
+            raise ValueError("profile edge below CAD precision")
     polygon.Close()
     if not polygon.Added():
-        raise ValueError("prism edge below CAD precision")
+        raise ValueError("profile edge below CAD precision")
     face = BRepBuilderAPI_MakeFace(polygon.Wire(), True)
     if not face.IsDone():
-        raise ValueError("prism needs a planar profile")
-    return BRepPrimAPI_MakePrism(face.Face(), gp_Vec(*axis)).Shape()
+        raise ValueError("expected a planar profile")
+    return face.Face()
+
+
+def _revolve(profile: Array) -> TopoDS_Shape:
+    axis = gp_Ax1(gp_Pnt(), gp_Dir(0, 0, 1))
+    return BRepPrimAPI_MakeRevol(_face(profile), axis).Shape()
 
 
 def _knots(count: int, degree: int) -> tuple[Array1_double, Array1_int]:
@@ -153,13 +158,21 @@ def place(item: Item, wire: SpanWire | None = None, tolerance: float | None = No
     if isinstance(shape, Bolt | Cylinder):
         radius = shape.radius.si if isinstance(shape, Cylinder) else shape.diameter.si / 2
         return _cylinder(xyz(shape.start) * 1000, xyz(shape.end) * 1000, radius * 1000)
+    if isinstance(shape, Revolution):
+        axis = xyz(shape.end) - xyz(shape.start)
+        profile = np.array([(r.si, 0.0, z.si) for r, z in shape.profile]) * 1000
+        return Placed(
+            ("revolution", _signature(profile)),
+            _location(xyz(shape.start) * 1000, basis(axis / np.linalg.norm(axis))),
+            lambda: _revolve(profile),
+        )
     if isinstance(shape, Prism):
         corners = np.array([xyz(p) for p in (*shape.first, shape.last[0])]) * 1000
-        local = corners - corners[0]
+        local, axes = prism_frame(corners)
         return Placed(
             ("prism", _signature(local)),
-            _location(corners[0]),
-            lambda: _prism(local[:-1], local[-1]),
+            _location(corners[0], axes),
+            lambda: BRepPrimAPI_MakePrism(_face(local[:-1]), gp_Vec(*local[-1])).Shape(),
         )
     if wire is None:
         path = np.array([xyz(p) for p in shape.path]) * 1000

@@ -184,10 +184,10 @@ def _properties(index: Index, items: tuple[Item, ...]) -> Object:
             cut=piece.cut.si,
             working=piece.working_length.si,
         )
+    elif isinstance(shape, Bolt):
+        info.update(diameter=shape.diameter.si, grip=shape.grip.si)
     elif len(items) == 1:
-        if isinstance(shape, Bolt):
-            info.update(diameter=shape.diameter.si, grip=shape.grip.si)
-        elif isinstance(shape, Cylinder):
+        if isinstance(shape, Cylinder):
             info.update(diameter=2 * shape.radius.si, length=shape.start.distance(shape.end))
         elif isinstance(shape, Tube) and len(set(shape.radii)) == 1:
             info["diameter"] = 2 * shape.radii[0].si

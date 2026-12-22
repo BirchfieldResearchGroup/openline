@@ -11,16 +11,17 @@ from openline import drawing, geometry, mechanical
 from openline import units as u
 from openline.catalog.structures.tower import PATAGOTITAN
 from openline.geometry._brep import place
-from openline.hardware import Armour, Clamp, Ring
+from openline.hardware import Armour, Clamp, Damper, Ring
 from openline.materials import Concrete, Steel
 from openline.records import Missing
+from openline.structures.connections import Inventory
 
 
 def test_marked_fittings_keep_engineering_properties(tower_scene: drawing.Scene) -> None:
     fittings = [
         part.fitting for part in PATAGOTITAN.components.values() if part.fitting is not None
     ]
-    assert Counter(type(f) for f in fittings) == {Clamp: 20, Ring: 12, Armour: 216}
+    assert Counter(type(f) for f in fittings) == {Clamp: 20, Ring: 12, Armour: 216, Damper: 32}
     rings = [f for f in fittings if isinstance(f, Ring)]
     assert {r.tube_diameter for r in rings} == {u.mm(60), u.mm(56)}
     assert {r.purpose for r in rings} == {"grading", "shielding"}
@@ -39,12 +40,24 @@ def bill() -> mechanical.Takeoff:
     return mechanical.takeoff(PATAGOTITAN)
 
 
+def test_a_purchased_mass_covers_all_solids_of_one_mark() -> None:
+    bolt = PATAGOTITAN.components["bolt-1"]
+    assert len(bolt.shapes) > 1
+    purchased = replace(bolt, mass=u.kg(0.53))
+    tower = replace(PATAGOTITAN, inventory=Inventory(components=(purchased,)))
+    bill = mechanical.takeoff(tower, densities={Steel: u.kg_per_m3(7800)})
+    assert bill.select(group=bolt.group).mass == purchased.mass
+    with pytest.raises(ValueError, match="mass"):
+        replace(bolt, mass=u.kg(0))
+
+
 def test_takeoff_does_not_treat_unknowns_as_zero(bill: mechanical.Takeoff) -> None:
     t = PATAGOTITAN
     assert len(bill.items) == len({i.mark for i in bill.items}) == len(t.pieces) + len(t.components)
-    assert len(bill.unresolved) == 294
+    assert len(bill.unresolved) == 288
     assert "clamp-1" in bill.unresolved
-    with pytest.raises(Missing, match="294"):
+    assert "disc-1" in bill.unresolved
+    with pytest.raises(Missing, match="288"):
         _ = bill.mass
     steel = bill.select(material=Steel)
     assert len(steel.items) == 6145
@@ -74,6 +87,7 @@ def test_quantities_match_the_cad_solids(bill: mechanical.Takeoff) -> None:
         "step-bolt-1",
         "clamp-1",
         "bolt-1",
+        "disc-1",
     }
     volumes = dict.fromkeys(selected, 0.0)
     for item in geometry.assemble(PATAGOTITAN).items:

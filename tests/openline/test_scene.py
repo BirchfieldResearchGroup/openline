@@ -14,8 +14,9 @@ import pytest
 from openline import catalog, drawing, geometry
 from openline import units as u
 from openline.catalog.structures.frame import TRICERATOPS
-from openline.catalog.structures.tower import CAMARASAURUS, PATAGOTITAN
-from openline.drawing._scene._primitives import prism, sides, sweep
+from openline.catalog.structures.pole import BURIOLESTES
+from openline.catalog.structures.tower import PATAGOTITAN
+from openline.drawing._scene._primitives import prism, revolve, sides, sweep
 from openline.geometry._span import wire_path
 from openline.records import Missing
 from openline.structures import Structure
@@ -114,14 +115,18 @@ def test_all_fasteners_and_connections_retain_identity(tower_scene: drawing.Scen
     nodes = data["nodes"]
     assert nodes[0]["rotation"] == pytest.approx([-math.sqrt(0.5), 0, 0, math.sqrt(0.5)])
     parts = occurrences(data)
-    assert len(parts) == len(set(p["mark"] for p in parts.values())) == 6720
-    assert len([k for k in parts if nodes[k].get("children")]) == 186
+    assert len(parts) == len(set(p["mark"] for p in parts.values()))
+    for k, part in parts.items():
+        if part["mark"] in PATAGOTITAN.components:
+            count = len(PATAGOTITAN.components[part["mark"]].shapes)
+            assert len(nodes[k].get("children", ())) == (count if count > 1 else 0)
     bolts = {k for k, p in parts.items() if p["name"] == "bolt"}
     assert len(bolts) == 4600
-    assert len({nodes[k]["mesh"] for k in bolts}) <= 5
+    assert len({nodes[n]["mesh"] for k in bolts for n in nodes[k]["children"]}) <= 20
     assert {parts[k]["material"] for k in bolts} == {"Steel"}
     for k in bolts:
-        matrix = np.array(nodes[k]["matrix"]).reshape(4, 4).T
+        grip, _head, _nut, _tip = nodes[k]["children"]
+        matrix = np.array(nodes[grip]["matrix"]).reshape(4, 4).T
         assert np.linalg.norm(matrix[:3, 2]) == pytest.approx(parts[k]["grip"])
         assert np.linalg.norm(matrix[:3, 0]) * 2 == pytest.approx(parts[k]["diameter"])
     joints = connections(data)
@@ -194,12 +199,27 @@ def test_save_rejects_unsupported_formats(
 
 def test_incomplete_or_invalid_scene() -> None:
     with pytest.raises(Missing, match="spatial"):
-        drawing.scene(CAMARASAURUS)
+        drawing.scene(BURIOLESTES)
     with pytest.raises(ValueError, match="already"):
         drawing.scene(geometry.assemble(TRICERATOPS), temperature=u.celsius(25))
     for value in (0.0, -1.0, math.inf, math.nan):
         with pytest.raises(ValueError, match="tolerance"):
             drawing.scene(TRICERATOPS, tolerance=u.mm(value))
+
+
+def test_a_reentrant_profile_has_outward_faces_and_no_collapsed_triangles() -> None:
+    # A disc with a recessed underside and an overhanging rim.
+    profile = np.array([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)])
+    mesh = revolve(profile, 32)
+    assert mesh.triangles is not None
+    assert mesh.normals is not None
+    a, b, c = mesh.points[mesh.triangles].transpose(1, 0, 2)
+    cross = np.cross(b - a, c - a)
+    assert np.all((cross * mesh.normals[mesh.triangles[:, 0]]).sum(axis=1) > 0)
+    assert len(mesh.triangles) == 32 * (2 * (len(profile) - 2))
+    # Volume of the regular 32-gon section times the signed meridian integral.
+    area = 16 * math.sin(math.tau / 32)
+    assert (cross * a).sum() / 6 == pytest.approx(area * (1 - 7 / 3 + 8))
 
 
 @pytest.mark.parametrize("reverse", [False, True])

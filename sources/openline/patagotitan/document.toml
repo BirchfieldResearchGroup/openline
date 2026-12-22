@@ -4,7 +4,9 @@ sha256 = "53b15a4f0f3a23155ae71e3a3e659e0c84a17b123563f83c5859e66b2350ae55"
 retrieved = 2026-12-22
 cited_by = [
     "openline.catalog.structures.tower",
+    "openline.catalog.hardware.damper",
     "openline.catalog.hardware.disc_string",
+    "openline.catalog.hardware.spacer",
     "openline.catalog.hardware.yoke",
 ]
 pending = [
@@ -29,12 +31,35 @@ datum = "nominal grade"
 density_kg_per_m3 = 7850
 working_points = "tower.py Lattice._angle, before end cuts"
 cut_faces = "tower.py Model.solids, equal angles with square corners"
-details = "Component solids, bolt grips, swept profiles and wire stubs in structure coordinates"
+details = "Component solids, bolt assemblies, swept profiles and wire stubs in structure coordinates"
 connections = "680 physical joint groups from the lattice operations. Group membership does not specify a load path or per-bolt drilling."
 bolt_groups = "At brace joints, groups follow emitted brace, flange, gusset and through-member bolts. Elsewhere groups describe joint assemblies."
 marks = "Scheduled member marks from the drawing. Other marks use the physical item's name and order within that family."
 steps = "X-facing climbing steps use the global Y direction for the local hexagon axis because the supplied frame degenerates on those steps."
-omissions = "Render-only lettering and barbs, bolt head and thread detail, steel fillets and insulator shed profiles"
+waist = "pylon765/tower.py lines 748-769. The four side struts BO025 through BO028 are drawn with plates disabled. No fastening operation identifies their attachments."
+omissions = "Render-only lettering and barbs, bolt threads, steel fillets and optional high-resolution render refinements"
+
+# The default drawing geometry below is a manual transcription of the pinned
+# generator. The member table and design sheet give no independent dimensions
+# for bolt ends, meridian samples or spacer components.
+[conditions.hardware]
+source = "pylon765/tower.py in the pinned archive"
+disc = "Lines 384-406 and phase_assembly. The glass body, cap and pin use the default meridians in mm, measured from the lower coupling datum. End fittings and stack pitch locate the 35 units on each leg."
+envelopes = "The drawing's 30 mm radius core and 140 mm radius shed cylinders are clearance proxies. The latter run from 0.27 to 0.50 of a unit pitch and locate each complete disc."
+damper = "stockbridge, lines 601-608. Dimensions in m. The local clamp, cable and opposed weights match the 11.5 mm shield wire stubs."
+spacer = "spacer_damper, lines 585-598. Dimensions in m. Six positions at 381 mm spacing for the identified Tern conductor, drawn at nominal 27 mm."
+weights = "No verified purchased masses. The solids describe drawing geometry, including overlapping assemblies."
+
+# Lattice.emit_bolts, default lite detail, lines 325-369. Each row is
+# [sides, circumradius / shank diameter, length / shank diameter].
+# The head faces out from the first grip face. The nut and tail face back
+# from the second. The seed sets roll in the source fastener order. Each
+# catalog grip stores this angle in radians rounded to 12 decimal places.
+[conditions.bolt]
+seed = 7
+head = [6, 0.89, 0.70]
+nut = [6, 0.89, 0.95]
+tail = [5, 0.50, 0.40]
 
 [conditions.span]
 nominal_kV = 765

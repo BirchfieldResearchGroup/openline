@@ -17,7 +17,7 @@ from openline.catalog.hardware.yoke import Y2TT050S1800
 from openline.catalog.structures.frame import TRICERATOPS
 from openline.catalog.structures.tower import CAMARASAURUS, PATAGOTITAN
 from openline.environment import Earth
-from openline.lines import Circuit, Line, Shield, Strung
+from openline.lines import At, Circuit, Line, Shield, Strung
 from openline.records import Missing
 from openline.structures.geometry import Face, Point
 
@@ -35,10 +35,10 @@ def span() -> Line:
                 at,
                 insulator=TM_1A_230_12,
                 yoke=Y2TT050S1800,
-                spacers=(u.m(100), u.m(200)),
+                spacers=(At(u.m(100)), At(u.m(200))),
             ),
         ),
-        shields=Shield.each(a475_hs.IN_1_2, TRICERATOPS.shields, at, dampers=(u.m(1.75),)),
+        shields=Shield.each(a475_hs.IN_1_2, TRICERATOPS.shields, at, dampers=(At(u.m(1.75)),)),
         earth=Earth(u.ohm_m(100), 10),
     )
 
@@ -68,8 +68,10 @@ def test_spatial_drawings_keep_part_identity_and_omit_unknown_depth() -> None:
     names = Counter(e.get("data-mark") for e in root.findall(".//*[@data-mark]"))
     assert names == Counter(i.mark for i in model.items if i.face is None)
     for view in (drawing.plan, drawing.isometric):
+        heels = ET.fromstring(view(CAMARASAURUS).svg())
+        assert [p.get("data-name") for p in heels.findall(".//*[@data-mark]")] == ["heel"] * 4
         with pytest.raises(Missing, match="spatial"):
-            view(CAMARASAURUS)
+            view(replace(CAMARASAURUS, bases=()))
     assert drawing.elevation(CAMARASAURUS).svg()
 
 

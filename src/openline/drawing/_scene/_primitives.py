@@ -81,6 +81,28 @@ def prism(first: Array, axis: Array) -> Mesh:
     )
 
 
+def revolve(profile: Array, count: int) -> Mesh:
+    """Turn a meridian about local z, keeping the crease between successive flanks."""
+    angles = np.arange(count) * (math.tau / count)
+    radial = np.column_stack((np.cos(angles), np.sin(angles), np.zeros(count)))
+    up = np.array([0.0, 0.0, 1.0])
+    rings = profile[:, :1, None] * radial + profile[:, 1:, None] * up
+    # Each flank has two rings of its own. At the axis, keep one triangle per sector.
+    points = np.stack((rings[:-1], rings[1:]), axis=1)
+    dr, dz = np.diff(profile, axis=0).T
+    normals = unit(dz[:, None, None] * radial - dr[:, None, None] * up)
+    a = np.arange(len(dr) * count, dtype=np.int64).reshape(-1, count)
+    a += np.arange(len(dr), dtype=np.int64)[:, None] * count
+    b = np.roll(a, -1, axis=1)
+    first = np.stack((a, b, b + count), axis=2)[1:]
+    second = np.stack((a, b + count, a + count), axis=2)[:-1]
+    return Mesh(
+        points.reshape(-1, 3),
+        np.repeat(normals, 2, axis=0).reshape(-1, 3),
+        np.concatenate((first, second)).reshape(-1, 3),
+    )
+
+
 def sweep(path: Array, radii: Array, count: int, closed: bool) -> Mesh:
     """Join corresponding rings, sharing the seam of a closed sweep."""
     tangent, u = frames(path, closed)

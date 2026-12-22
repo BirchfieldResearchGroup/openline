@@ -27,6 +27,9 @@
 * - PSRC line: mutual impedance and capacitance
   - ATP
   - [PSRC example](../examples/emt/psrc.md)
+* - Patagotitan, 20 wires at 15 °C and 60 Hz
+  - Direct earth integrals and a constrained current solve with the same internal impedances
+  - `tests/openline/test_bundles.py`
 * - IEEE 738 rating
   - The standard's three benchmark results
   - [IEEE 738 example](../examples/ratings/ieee738.md)

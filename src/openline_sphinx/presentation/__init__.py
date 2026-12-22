@@ -139,7 +139,7 @@ class Figure(Protocol):
 def presenter(design: Design) -> Presenter[Any]:
     """The presentation of a design's collection."""
     from openline.conductors import Conductor
-    from openline.hardware import InsulatorString, Yoke
+    from openline.hardware import Hardware
     from openline.structures import Structure
 
     from . import conductors, hardware, structures
@@ -148,6 +148,6 @@ def presenter(design: Design) -> Presenter[Any]:
         return conductors
     if isinstance(design, Structure):
         return structures
-    if isinstance(design, InsulatorString | Yoke):
+    if isinstance(design, Hardware):
         return hardware
     raise TypeError(f"{type(design).__name__} has no presentation")

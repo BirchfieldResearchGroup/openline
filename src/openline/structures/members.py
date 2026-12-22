@@ -44,6 +44,8 @@ class Bar(Member):
 
     role: Role
     """What it does."""
+    face: Face | None = None
+    """The one elevation in which this bar is located, if applicable."""
 
 
 class Chord(Record, kw_only=False):
@@ -86,11 +88,19 @@ class Beam[M: Wood | Steel](Member):
     """Each one's section."""
     count: int
     """How many side by side: 2 for a double crossarm."""
+    spacing: Length | None = None
+    """Center spacing of adjacent beams. Without it a pair has a shared working axis."""
+    face: Face | None = None
+    """The one elevation in which the working axis is located, if applicable."""
 
     def __post_init__(self) -> None:
         super().__post_init__()
         if self.count < 1:
             raise ValueError("a crossarm needs a beam")
+        if self.spacing is not None and (
+            self.count == 1 or not self.section.width.si <= self.spacing.si < math.inf
+        ):
+            raise ValueError("beam spacing needs multiple beams and room for each section")
 
 
 class PoleProfile(Record):
@@ -157,6 +167,10 @@ class Truss[M: Material](Record):
     def __post_init__(self) -> None:
         if not self.members:
             raise ValueError("a truss needs members")
+        if self.face is not None and any(
+            isinstance(bar, Bar) and bar.face not in (None, self.face) for bar in self.members
+        ):
+            raise ValueError("a bar's face must match its truss")
 
     @cached_property
     def bars(self) -> tuple[Bar, ...]:

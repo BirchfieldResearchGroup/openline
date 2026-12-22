@@ -1,8 +1,19 @@
 # Bulletin 1728F-810, published 1999-04-09. p. 7: "The drawings provided in this
 # specification include wood pole structures". Heights are below the pole tops: the line sets
-# the poles. Points are in the drawing's plane: along is 0. Shield wires are held in clamps.
+# the poles. Paired members use their common framing axis. Shield wires are held in clamps.
 # Families by the index, p. 169-170: "Tangent H-Frame", "Tangent with Suspension Insulators".
-# Minmi covers TS-1 and TS-2; Jakapil covers TS-1X and TS-2X. Each pair shares its geometry.
+# Minmi is TS-2 and Jakapil is TS-2X. Drawing TS-1,1X,2,2X on p. 64 (sheet 16)
+# shows an 8 ft double crossarm at A and a 10 ft double crossarm at A+B below the top.
+# Each beam is 4-5/8 by 5-5/8 in (items 1 and 2). The upper brace lands 42 in
+# to the left with an approximate 28 in drop (note 2). Lower braces land 30 in
+# either side with 18 in drop. Each brace pair has one nominal working axis.
+# The upper shield bolt is 5 in down. The clamp offset along the line is unspecified.
+# TS-1 and TS-1X share the front dimensions but use single arms on one pole face.
+# These details were checked against the accessible scan of this bulletin, sheets 16,
+# 21 and 94 (TD-9B), pp. 64, 69 and 142. Its vertical 5-5/8 in pipe spacer runs
+# through the depth between plates. It does not give center spacing of adjacent beams.
+# https://upload.wikimedia.org/wikipedia/commons/1/1f/RUS_Bulletin_1728F-810_%2834-69kV_Specifications%29w508.pdf
+# SHA-256 3d47fab7c77a0e75b6fe9ad5d5a2cef962c2086ae30d021a944757a0cd2ba386.
 # Protoceratops and Torosaurus correspond to TH-1 and TH-1G on p. 83.
 # p. 10 (printed vi), tables 1 and 2, "Lengths of Insulator Strings": the tangent strings
 # TM-1A, TM-1B, TM-2A and TM-2B for 34.5, 46 and 69 kV, in openline.catalog.hardware.disc_string.
@@ -23,6 +34,8 @@
 # each side. The braces join each arm 60" apart and meet the pole 18" below it. No shield
 # wire is drawn. Gargoyleosaurus, Pinacosaurus, Euoplocephalus and Ankylosaurus correspond to
 # TSD-1, TSD-2, TSD-1X and TSD-2X.
+# TD-4A and TD-9A locate a single TSD-1 or TSD-1X arm and its suspension on
+# one side of a pole of unspecified size. Only the transverse positions are given.
 # Each sheet is rated for the bulletin's voltage classes, 34.5, 46 and 69 kV, up to the
 # maximum its title gives.
 
@@ -51,6 +64,7 @@ pending = [
   "p. 61, drawing TPD-5,6",
   "p. 62, drawing TPD-7,8",
   "p. 63, drawing TPS-1",
+  "p. 64, single-arm TS-1 and TS-1X variants",
   "p. 67, drawing TS-1L,1LX",
   "p. 68, drawing TS-9",
   "p. 70, drawing TSS-1,2",

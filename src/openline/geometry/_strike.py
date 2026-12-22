@@ -11,7 +11,7 @@ from openline.records import Missing, Record
 from openline.structures import Tower
 from openline.structures._spatial import Array, xyz
 from openline.structures.geometry import Point
-from openline.structures.schedule import Bolt, Cylinder, Owner, Prism, Tube
+from openline.structures.schedule import Bolt, Cylinder, Owner, Prism, Revolution, Tube
 from openline.units import Length, m, mm
 
 from ._model import Item, Segment
@@ -47,6 +47,14 @@ def _bounds(item: Item, directions: Array) -> tuple[Array, Array]:
     if isinstance(shape, Point | Segment):
         raise Missing(f"{item.mark} has no solid")
     a, b = xyz(shape.start) @ directions, xyz(shape.end) @ directions
+    if isinstance(shape, Revolution):
+        # Each profile vertex sweeps a circle. Extrema occur on a vertex circle.
+        tilt = (b - a) / shape.start.distance(shape.end)
+        radial = np.sqrt(np.maximum(0, 1 - tilt**2))
+        profile = np.array([(r.si, z.si) for r, z in shape.profile])
+        centers = a + profile[:, 1:] * tilt
+        limits = profile[:, :1] * radial
+        return (centers - limits).min(axis=0), (centers + limits).max(axis=0)
     r = shape.radius.si if isinstance(shape, Cylinder) else shape.diameter.si / 2
     return np.minimum(a, b) - r, np.maximum(a, b) + r
 

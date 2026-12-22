@@ -4,6 +4,8 @@
 # is 2B + C up and the auxiliary wire is A down. Section 3.2.4 identifies its steel arm.
 # Figure 35 (p. 78) independently lists all five wire centers for the standard 138 kV pole.
 # Figure 36 (p. 79) is the 138 kV supercompact trial with longer posts on the 69 kV framing.
+# In these elevations the pole axis is shown between phase levels. The center heights
+# specify neither a pole top nor longitudinal offsets at any of the five wire positions.
 
 title = "Modelo e estudo de sobretensões de energização e descarga atmosférica nos padrões compacto e supercompacto urbanos de linhas de distribuição de alta tensão 138 kV"
 publisher = "Universidade Tecnológica Federal do Paraná"

@@ -11,6 +11,16 @@ from unittest.mock import patch
 import numpy as np
 
 
+def disc(a: np.ndarray, b: np.ndarray, radius: float) -> list:
+    """Recover the unit datum from the two drawn shed envelope stations."""
+    pitch = 0.170
+    step = (b - a) / (0.50 - 0.27)
+    if not np.isclose(radius, 0.140) or abs(np.linalg.norm(step) - pitch) > 1e-9:
+        raise ValueError("unexpected shed envelope dimensions")
+    start = a - 0.27 * step
+    return ["disc", start, start + step, "SUSPENSION_765_35"]
+
+
 class Components:
     """Assign stable marks by item family in the pinned drawing."""
 
@@ -31,21 +41,18 @@ class Components:
 
     def solid(self, solid):
         kind, group, name, a, b, *args = solid
-        if name in ("conductor", "shield wire"):
+        if name in ("conductor", "shield wire", "string core"):
             return
         location = self.locations.get(id(solid))
+        if name == "shed envelope":
+            self.solids[id(solid)] = self.add(group, "disc", disc(a, b, *args), "STRING", location)
+            return
         owner = {
             "drilled pier": "FOUNDATION",
             "V-yoke plate": "YOKE",
             "bundle yoke": "YOKE",
-            "string core": "STRING",
-            "shed envelope": "STRING",
         }.get(name, "TOWER")
-        material = {
-            "drilled pier": "Concrete",
-            "shed envelope": "Glass",
-            "string core": None,
-        }.get(name, "Steel")
+        material = "Concrete" if name == "drilled pier" else "Steel"
         self.solids[id(solid)] = self.add(
             group, name, [kind, a, b, *args], owner, location, material
         )

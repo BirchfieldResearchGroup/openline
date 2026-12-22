@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Mapping
+from itertools import pairwise
 from typing import Any
 
 import numpy as np
@@ -10,7 +11,7 @@ from openline.materials import Material, Metal
 from openline.records import Missing, Record
 from openline.structures import Tower
 from openline.structures._spatial import section_axes, xyz
-from openline.structures.schedule import Bolt, Cylinder, Owner, Prism, Solid
+from openline.structures.schedule import Bolt, Cylinder, Owner, Prism, Revolution, Solid
 from openline.units import Density, Mass, Volume, kg, m3
 
 
@@ -28,7 +29,7 @@ class TakeoffItem(Record):
     volume: Volume
     """Sum of the modeled solids, before drilling or overlap deductions."""
     mass: Mass | None
-    """Gross mass where both material and density are known."""
+    """Published mass or gross mass from the material density."""
 
 
 class Takeoff(Record):
@@ -82,6 +83,16 @@ class Takeoff(Record):
 
 
 def _volume(shape: Solid) -> float:
+    if isinstance(shape, Revolution):
+        # Signed frusta subtract the recesses under a skirt.
+        return (
+            math.pi
+            / 3
+            * math.fsum(
+                (b.si - a.si) * (r.si**2 + r.si * s.si + s.si**2)
+                for (r, a), (s, b) in pairwise(shape.profile)
+            )
+        )
     if isinstance(shape, Prism):
         # Project the polygon's vector area onto the actual extrusion.
         points = np.array([xyz(p) for p in (*shape.first, shape.last[0])])
@@ -110,7 +121,8 @@ def takeoff(
 ) -> Takeoff:
     """How much material goes into a tower, by piece and component mark.
 
-    Count each solid in full, including overlaps. Bolts contribute their grip only.
+    A published component mass covers the whole mark. Otherwise count the
+    full volume of each solid, including overlaps, before drilling.
     Angles use their cut faces and schedule density. For other parts, give densities
     by material or use the material's unique schedule density or published density.
     """
@@ -152,7 +164,9 @@ def takeoff(
 
     for part in tower.components.values():
         volume = math.fsum(_volume(s) for s in part.shapes)
-        rho = density(part.material)
+        mass = part.mass
+        if mass is None and (rho := density(part.material)) is not None:
+            mass = kg(volume * rho.si)
         rows.append(
             TakeoffItem(
                 mark=part.mark,
@@ -160,7 +174,7 @@ def takeoff(
                 owner=part.owner,
                 material=part.material,
                 volume=m3(volume),
-                mass=kg(volume * rho.si) if rho is not None else None,
+                mass=mass,
             )
         )
     if not rows:

@@ -18,6 +18,10 @@
 # dimensions the steel tips. Its schedule lists conductor and earthwire swivel assemblies
 # without a drawing number. The crossarm plans give no dimensioned fitting pin centers.
 # Amargasaurus, Rapetosaurus and Alamosaurus correspond respectively to AD, AD90 and ADT.
+# Figure 3.4.1 dimensions the nominal square over heels at ground level. The widths in mm
+# are AD 10323, AD10 12291, AD25 14265, AD90 22507 and ADT 22507. Half the width along
+# each axis from the centerline locates each of the four heels. These ground points alone
+# establish neither the inclinations of the rear legs nor the depth of upper steelwork.
 # p. 1, Figure 3.4.1: "AS4 AD TYPE TOWER (0-2 DEG)", "AS4 AD90 TYPE TOWER
 # (55-90 DEG)", "AS4 ADT TYPE TOWER"; dimensions in mm.
 # Heights follow the printed vertical dimension chains.

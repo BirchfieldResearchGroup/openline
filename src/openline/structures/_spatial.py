@@ -27,6 +27,15 @@ def basis(axis: Array) -> Array:
     return np.column_stack((first, np.cross(axis, first), axis))
 
 
+def prism_frame(points: Array) -> tuple[Array, Array]:
+    """Use the first edge and extrusion to recognize the same profile in any orientation."""
+    local = points - points[0]
+    x = unit(local[1])
+    y = unit(np.cross(local[-1], x))
+    rotation = np.column_stack((x, y, np.cross(x, y)))
+    return local @ rotation, rotation
+
+
 def frames(path: Array, closed: bool) -> tuple[Array, Array]:
     """Parallel transport along the centerline and spread any loop twist over arc length."""
     edges = np.diff(np.vstack((path, path[0])) if closed else path, axis=0)

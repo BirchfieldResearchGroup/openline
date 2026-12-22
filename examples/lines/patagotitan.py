@@ -10,10 +10,11 @@ from openline import units as u
 from openline.catalog.conductors.astm import a475_hs
 from openline.catalog.conductors.astm.b232 import TERN
 from openline.catalog.hardware.disc_string import SUSPENSION_765_35
+from openline.catalog.hardware.spacer import SIX_381
 from openline.catalog.hardware.yoke import SIX_381_V
 from openline.catalog.structures.tower import PATAGOTITAN
 from openline.environment import Earth
-from openline.lines import Circuit, Line, Shield, Strung
+from openline.lines import At, Circuit, Line, Shield, Strung
 from openline.materials import Steel
 
 # %% Calculation
@@ -21,8 +22,9 @@ tower = PATAGOTITAN
 steel = mechanical.takeoff(tower).select(material=Steel).mass
 splice = next(j for j in tower.connections if j.name == "leg splice")
 bolts = len(splice.bolts)
+unconnected = mechanical.connectivity(tower).unconnected
 
-# Results: steel, bolts
+# Results: steel, bolts, unconnected
 
 span = u.m(426.72)
 circuit = Circuit.uniform(
@@ -33,7 +35,7 @@ circuit = Circuit.uniform(
     yoke=SIX_381_V,
     voltage=u.kv(765),
     spacers=tuple(
-        u.m(x)
+        At(u.m(x), SIX_381)
         for x in (36.576, 85.344, 158.496, 207.264, 280.416, 329.184, 402.336)
     ),
 )
@@ -41,7 +43,7 @@ shields = Shield.each(
     a475_hs.IN_1_2,
     tower.shields,
     Strung(u.kn(9.5), u.celsius(15)),
-    dampers=(u.m(0.95), u.m(1.75), span - u.m(1.75), span - u.m(0.95)),
+    dampers=tuple(At(u.m(x)) for x in (0.95, 1.75, 424.97, 425.77)),
 )
 line = Line(
     structure=tower,

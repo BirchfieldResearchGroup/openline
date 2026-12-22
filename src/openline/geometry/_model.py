@@ -32,6 +32,8 @@ class Item(Record):
     """Its solid, centerline or location."""
     axis: Segment | None = None
     """The member's working line, which can extend past its cut ends."""
+    anchor: Point | None = None
+    """The common installation point of a fitting's solids."""
     phase: str | None = None
     """Phase on a drawing, or a line's qualified phase label."""
     station: Length | None = None

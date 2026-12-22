@@ -14,11 +14,11 @@ from typing import Literal
 from openline.records import Record
 from openline.structures.geometry import Point
 from openline.structures.members import Member
-from openline.structures.schedule import Bolt, Component, Owner, Piece
+from openline.structures.schedule import AxialCapacity, Bolt, Component, Owner, Piece
 from openline.structures.supports import Support, Wire
 from openline.units import Length, m
 
-__all__ = ["BoltGroup", "Connection", "Hole", "Incidence", "Inventory"]
+__all__ = ["BoltGroup", "Connection", "Hole", "Incidence", "Inventory", "Restraint"]
 
 
 def _distance(point: Point, axis: Member) -> float:
@@ -67,6 +67,8 @@ class Incidence(Record, kw_only=False):
     """Piece mark."""
     at: Literal["start", "end", "through"]
     """Which working end participates, or ``through`` for a continuous member."""
+    capacity: AxialCapacity | None = None
+    """Axial force the attachment can transfer along this member, where specified."""
 
     def __post_init__(self) -> None:
         if not self.member.strip() or self.at not in ("start", "end", "through"):
@@ -91,6 +93,22 @@ class BoltGroup(Record):
             raise ValueError("a bolt group needs distinct marks")
 
 
+class Restraint(Record):
+    """Translations prevented at a joint, in the structure's coordinates."""
+
+    across: bool = False
+    """Restrained across the line."""
+    along: bool = False
+    """Restrained along the line."""
+    up: bool = False
+    """Restrained vertically."""
+
+    def __post_init__(self) -> None:
+        directions = self.across, self.along, self.up
+        if not all(isinstance(x, bool) for x in directions) or not any(directions):
+            raise ValueError("a restraint needs a restrained direction")
+
+
 class Connection(Record):
     """A physical joint and the items known to participate in it."""
 
@@ -108,6 +126,8 @@ class Connection(Record):
     """Bolt assignments to the members and components of this joint."""
     holes: tuple[Hole, ...] = ()
     """Drilling pattern where explicitly dimensioned."""
+    restraint: Restraint | None = None
+    """External translational restraint where specified, including at foundations."""
 
     def __post_init__(self) -> None:
         if not self.mark.strip() or not self.name.strip():
@@ -211,8 +231,8 @@ class Inventory(Record):
             if item.support >= len(supports):
                 raise ValueError(f"{item.mark} refers to an unknown support")
             wire = supports[item.support].wire
-            if (item.phase is not None or item.owner in (Owner.STRING, Owner.YOKE)) and (
-                wire is not Wire.PHASE
+            if wire is not Wire.PHASE and (
+                item.phase is not None or item.owner in (Owner.STRING, Owner.YOKE, Owner.SPACER)
             ):
                 raise ValueError(f"{item.mark} needs a phase support")
             if item.owner is Owner.SHIELD and wire is not Wire.SHIELD:

@@ -11,15 +11,16 @@ from html import escape
 from itertools import pairwise
 from typing import Any, NamedTuple
 
+from openline.geometry import Segment as Axis
 from openline.geometry._hardware import mountings
-from openline.geometry._structure import outline
+from openline.geometry._structure import davit_axis, outline, sections, shafts
 from openline.hardware import DiscString, InsulatorString, Yoke
 from openline.lines import Line
-from openline.structures import Frame, Ground, Pole, PoleTop, Structure, Tower
+from openline.structures import Frame, Ground, Pole, Structure, Tower
 from openline.structures.geometry import Face, Point, TransversePoint, apart
-from openline.structures.members import Beam, Davit, Truss
+from openline.structures.members import Bar, Beam, Davit, Truss
 from openline.structures.panels import PanelRun
-from openline.structures.schedule import Schedule
+from openline.structures.schedule import Prism, Schedule, Tube
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import Length, ft, m
 
@@ -175,6 +176,16 @@ def paths(lines: Iterable[Segment]) -> str:
 
 def beam(member: Beam[Any], face: Face) -> tuple[Segment, ...]:
     """A crossarm's outline, its depth upright; seen end on, its line."""
+    if member.face not in (None, face):
+        return ()
+    if member.spacing is not None:
+        edges: list[Segment] = []
+        for shape, _ in sections(member):
+            assert isinstance(shape, Prism)
+            first = tuple(point(p, face) for p in shape.first)
+            last = tuple(point(p, face) for p in shape.last)
+            edges.extend((*closed(first), *closed(last), *zip(first, last, strict=True)))
+        return tuple(edges)
     a, b = point(member.start, face), point(member.end, face)
     length = math.dist(a, b)
     if face is Face.LONGITUDINAL or not length:
@@ -194,7 +205,7 @@ def davit(arm: Davit, face: float, tip: XY) -> tuple[Segment, ...]:
     upper, lower = [], []
     for i in range(9):
         t = i / 8
-        x = face + t * arm.reach.si
+        x = face + t * (tip.x - face)
         y = tip.y + arm.minimum_rise.si * ((1 - t) ** 2 - 0.09)
         depth = arm.minimum_rise.si * (0.22 - 0.16 * t)
         upper.append(XY(x, y - depth / 2))
@@ -209,7 +220,11 @@ def construction(given: PanelRun | Truss[Any] | Schedule, face: Face) -> tuple[S
     if isinstance(given, PanelRun):
         return tuple((point(edge.start, face), point(edge.end, face)) for edge in outline(given))
     members = given.pieces if isinstance(given, Schedule) else given.bars
-    return tuple((point(bar.start, face), point(bar.end, face)) for bar in members)
+    return tuple(
+        (point(bar.start, face), point(bar.end, face))
+        for bar in members
+        if not isinstance(bar, Bar) or bar.face in (None, face)
+    )
 
 
 def hanging(support: Support, string: InsulatorString | None, face: Face) -> Linework:
@@ -313,12 +328,20 @@ def located(structure: Structure[Any]) -> list[Point]:
         if isinstance(part.construction, Schedule):
             found.extend(q for p in part.construction.pieces for q in (p.start, p.end))
         if isinstance(part.construction, Truss) and part.construction.face is None:
-            found.extend(part.construction.joints)
-    for arm in crossarms(structure):
-        if isinstance(arm, Beam):
-            found.extend((arm.start, arm.end))
+            found.extend(
+                p
+                for bar in part.construction.bars
+                if bar.face is None
+                for p in (bar.start, bar.end)
+            )
     if isinstance(structure, Frame | Pole):
-        found.extend(p for brace in structure.braces for p in (brace.start, brace.end))
+        for member in (*structure.crossarms, *structure.braces):
+            if isinstance(member, Davit) or member.face is not None:
+                continue
+            if isinstance(member, Beam) and member.spacing:
+                found.extend(p for _, axis in sections(member) for p in (axis.start, axis.end))
+            else:
+                found.extend((member.start, member.end))
     if isinstance(structure, Frame):
         found.extend(structure.poles)
     return found
@@ -327,6 +350,15 @@ def located(structure: Structure[Any]) -> list[Point]:
 def orientations(structure: Structure[Any]) -> tuple[Face, ...]:
     """Documented faces and the views established by spatial members and fittings."""
     selected = {part.construction.face or Face.TRANSVERSE for part in structure.parts}
+    for part in structure.parts:
+        if isinstance(part.construction, Truss):
+            selected.update(b.face for b in part.construction.bars if b.face is not None)
+    if isinstance(structure, Frame | Pole):
+        selected.update(
+            member.face
+            for member in (*structure.crossarms, *structure.braces)
+            if not isinstance(member, Davit) and member.face is not None
+        )
     if structure.supports or not isinstance(structure, Tower):
         selected.add(Face.TRANSVERSE)
     points = located(structure)
@@ -335,18 +367,31 @@ def orientations(structure: Structure[Any]) -> tuple[Face, ...]:
     return tuple(face for face in Face if face in selected)
 
 
-def poles(structure: Structure[Any], lowest: float) -> list[Segment]:
-    """A frame's or pole's poles across the line, from their tops down past the lowest thing
-    drawn: the line sets how long they are. A pole's top is its datum where its datum is the
-    pole top, or else its highest support."""
-    if isinstance(structure, Frame):
-        tops = [point(top, Face.TRANSVERSE) for top in structure.poles]
-    elif isinstance(structure, Pole):
-        highest = (point(s.point, Face.TRANSVERSE).y for s in structure.supports)
-        tops = [XY(0, 0 if isinstance(structure.datum, PoleTop) else min(highest, default=0))]
-    else:
-        return []
-    return [(top, XY(top.x, lowest)) for top in tops]
+def poles(
+    structure: Frame[Any, Any] | Pole[Any, Any], face: Face, height: Length | None
+) -> list[Segment]:
+    """The known taper and upright axes in the same limits as the spatial drawing."""
+    result = []
+    for item in shafts(structure, height):
+        if item.face not in (None, face):
+            continue
+        shape = item.shape
+        if isinstance(shape, Axis):
+            result.append((point(shape.start, face), point(shape.end, face)))
+        elif isinstance(shape, Tube):
+            top, bottom = (point(p, face) for p in shape.path)
+            a, b = (r.si for r in shape.radii)
+            result.extend(
+                closed(
+                    (
+                        XY(top.x - a, top.y),
+                        XY(top.x + a, top.y),
+                        XY(bottom.x + b, bottom.y),
+                        XY(bottom.x - b, bottom.y),
+                    )
+                )
+            )
+    return result
 
 
 def ground(structure: Structure[Any]) -> float | None:
@@ -399,7 +444,7 @@ def conductor(at: XY) -> str:
 
 
 def davits(
-    arms: tuple[Davit, ...], structure: Pole[Any, Any], shaft: Segment
+    arms: tuple[Davit, ...], structure: Pole[Any, Any], height: Length | None
 ) -> tuple[list[Segment], list[Dimension]]:
     """The upswept arms and pole faces in front elevation. The profile is schematic; only
     the reaches and suspension levels are dimensioned. A fitted mount locates its pole face."""
@@ -417,19 +462,27 @@ def davits(
         tip = XY(face + reach, level)
         tips.append(tip)
         stations[level + rise] = (-left_radius, right_radius)
-        lines.extend(davit(arm, face, tip))
+        axis = davit_axis(structure, arm, m(radius))
+        lines.extend(davit(arm, axis.start.across.si, tip))
         dimensions.append(
             Dimension(XY(face, level), tip, f"{abs(arm.reach).to(ft):g}\u202f{ft.symbol}", 32)
         )
 
-    sections = sorted(stations.items())
-    top = min(shaft[0].y, min(t.y for t in tips))
-    foot = max(shaft[1].y, sections[-1][0]) + sum(sections[-1][1])
-    top_left, top_right = sections[0][1]
-    sections = [(top, (top_left, top_right)), *sections, (foot, sections[-1][1])]
-    for edge in (0, 1):
-        lines.extend(pairwise(XY(faces[edge], y) for y, faces in sections))
-    lines.append((XY(top_left, top), XY(top_right, top)))
+    top = min(0, min(t.y for t in tips))
+    if structure.profile:
+        top_right = structure.profile.radius(m(0)).si
+        top_left = -top_right
+        lines.extend(poles(structure, Face.TRANSVERSE, height))
+    else:
+        # A local radius supplies a face at a mount, never a shaft length.
+        levels = sorted(stations.items())
+        top_left, top_right = levels[0][1]
+        levels.insert(0, (top, (top_left, top_right)))
+        if height is not None:
+            levels.append((height.si, levels[-1][1]))
+        for edge in (0, 1):
+            lines.extend(pairwise(XY(faces[edge], y) for y, faces in levels))
+        lines.append((XY(top_left, top), XY(top_right, top)))
 
     # Chain each face's levels. Opposing arms at one level share a vertical dimension.
     right = {p.y: p for p in tips if p.x > 0}
@@ -459,20 +512,17 @@ def plan(
             for brace in structure.braces:
                 if isinstance(brace, Beam):
                     lines.extend(beam(brace, face))
-                else:
+                elif brace.face in (None, face):
                     lines.append((point(brace.start, face), point(brace.end, face)))
         if fixed:
             lines.extend(strings(structure, face).lines)
         dimensions: list[Dimension] = []
-        if face is Face.TRANSVERSE:
-            held = (point(s.point, face).y for s in structure.supports)
-            lowest = max(max(held, default=0), *(p.y for line in lines for p in line), 0)
-            shafts = poles(structure, height.si if height is not None else lowest)
-            if upswept and isinstance(structure, Pole):
-                members, dimensions = davits(upswept, structure, shafts[0])
+        if isinstance(structure, Frame | Pole):
+            if face is Face.TRANSVERSE and upswept and isinstance(structure, Pole):
+                members, dimensions = davits(upswept, structure, height)
                 lines.extend(members)
             else:
-                lines.extend(shafts)
+                lines.extend(poles(structure, face, height))
         path = paths(lines)
         anchors = (
             tuple(

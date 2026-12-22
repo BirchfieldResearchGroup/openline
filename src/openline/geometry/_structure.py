@@ -5,11 +5,12 @@ from collections.abc import Iterator
 from itertools import pairwise
 from typing import Any
 
-from openline.structures import Frame, Pole, PoleTop, Structure
+from openline.materials import Steel
+from openline.structures import Frame, LowestPhase, Pole, PoleTop, Structure, Tower
 from openline.structures.geometry import Face, Point, TransversePoint
 from openline.structures.members import Beam, Davit, Truss
 from openline.structures.panels import Bracing, Edge, Panel, PanelRun
-from openline.structures.schedule import Owner, Prism, Schedule
+from openline.structures.schedule import Owner, Prism, Schedule, Tube
 from openline.units import Length, m
 
 from ._model import Item, Segment
@@ -69,12 +70,12 @@ def outline(run: PanelRun) -> Iterator[Segment]:
         start = part.edge
 
 
-def _beams(member: Beam[Any]) -> Iterator[Prism]:
-    """Rectangular sections perpendicular to the beam axis, with depth upright.
-
-    Side-by-side beams share one centerline in the catalog. Show their sections
-    adjacent, with no allowance for an unspecified gap at the pole.
-    """
+def sections(member: Beam[Any]) -> Iterator[tuple[Prism | Segment, Segment]]:
+    """Position each section with depth upright, when the individual axes are known."""
+    if member.count > 1 and member.spacing is None:
+        axis = Segment(member.start, member.end)
+        yield axis, axis
+        return
     a, b = member.start, member.end
     dx, dy, dz = (b.across - a.across).si, (b.along - a.along).si, (b.height - a.height).si
     run, length = math.hypot(dx, dy), a.distance(b)
@@ -92,54 +93,169 @@ def _beams(member: Beam[Any]) -> Iterator[Prism]:
             for w, h in ((left, -half), (right, -half), (right, half), (left, half))
         )
 
+    def center(p: Point, offset: Length) -> Point:
+        return Point(p.across - offset * y, p.along + offset * x, p.height)
+
     for j in range(member.count):
-        left = member.section.width * (j - member.count / 2)
-        yield Prism(face(a, left), face(b, left))
+        w = (member.spacing or m(0)) * (j - (member.count - 1) / 2)
+        left = w - member.section.width / 2
+        yield Prism(face(a, left), face(b, left)), Segment(center(a, w), center(b, w))
 
 
-def _poles(structure: Frame[Any, Any] | Pole[Any, Any], height: Length | None) -> Iterator[Item]:
-    tops = (
-        structure.poles
-        if isinstance(structure, Frame)
-        else ((Point(m(0), m(0), m(0)),) if isinstance(structure.datum, PoleTop) else ())
-    )
+type _Framed = Frame[Any, Any] | Pole[Any, Any]
+
+
+def _lowest(structure: _Framed, top: Point) -> Length:
+    """Lowest documented level on this pole. A framing drawing sets no grade."""
+    levels = [top.height]
+    if isinstance(structure, Pole):
+        levels.extend(s.point.height for s in structure.phases)
+    for member in (*structure.crossarms, *structure.braces):
+        if isinstance(member, Davit):
+            levels.append(member.height - member.minimum_rise)
+            continue
+        a, b = member.start, member.end
+        if a.along != top.along or b.along != top.along:
+            continue
+        if a.across == b.across:
+            if a.across == top.across:
+                levels.extend((a.height, b.height))
+            continue
+        t = (top.across - a.across).si / (b.across - a.across).si
+        if 0 <= t <= 1:
+            levels.append(between(a, b, t).height)
+    return min(levels)
+
+
+def shafts(structure: _Framed, height: Length | None) -> Iterator[Item]:
+    """Pole outlines and upright axes, limited to the known portion of each pole."""
+    if isinstance(structure, Frame):
+        tops = structure.poles
+    elif isinstance(structure.datum, PoleTop):
+        tops = (Point(m(0), m(0), m(0)),)
+    elif isinstance(structure.datum, LowestPhase) and structure.phases:
+        # Only the range between post levels is documented in this elevation.
+        levels = [s.point.height for s in structure.phases]
+        if height is not None:
+            levels.append(-height)
+        if min(levels) < max(levels):
+            yield Item(
+                mark="pole/1",
+                name="pole axis",
+                group="Poles",
+                shape=Segment(Point(m(0), m(0), min(levels)), Point(m(0), m(0), max(levels))),
+                face=Face.TRANSVERSE,
+                owner=Owner.TOWER,
+                material=structure.material,
+            )
+        return
+    else:
+        return
+    profile = structure.profile if isinstance(structure, Pole) else None
     for i, top in enumerate(tops, 1):
         mark = f"pole/{i}"
-        if height is not None and top.height > -height:
-            foot = Point(top.across, top.along, -height)
-            yield Item(mark=mark, name="pole", group="Poles", shape=Segment(foot, top))
-        else:
-            yield Item(mark=mark, name="pole top", group="Poles", shape=top)
+        if profile and (height is None or height.si > 0):
+            depth = profile.depth if height is None else min(height, profile.depth)
+            lower = top.raised(-depth)
+            yield Item(
+                mark=mark,
+                name="pole",
+                group="Poles",
+                shape=Tube((top, lower), (profile.radius(m(0)), profile.radius(depth)), False, ""),
+                axis=Segment(top, lower),
+                owner=Owner.TOWER,
+                material=structure.material,
+            )
+            # A taller installation still defines an axis below the last measurement.
+            if height is None or height <= depth:
+                continue
+            top = lower
+        bottom = -height if height is not None else _lowest(structure, top)
+        foot = Point(top.across, top.along, bottom)
+        yield Item(
+            mark=mark,
+            name="pole" if top.height > bottom else "pole top",
+            group="Poles",
+            shape=Segment(foot, top) if top.height > bottom else top,
+            owner=Owner.TOWER,
+            material=structure.material,
+        )
+
+
+def davit_axis(pole: Pole[Any, Any], arm: Davit, radius: Length) -> Segment:
+    """Schematic minimum-rise axis, with reach measured at suspension level."""
+    side = 1 if arm.reach.si > 0 else -1
+    root = arm.height - arm.minimum_rise
+    root_radius = radius
+    if pole.profile and 0 <= -root.si <= pole.profile.depth.si:
+        root_radius = pole.profile.radius(-root)
+    return Segment(
+        Point(root_radius * side, m(0), root),
+        Point(radius * side + arm.reach, m(0), arm.height),
+    )
+
+
+def _poles(structure: _Framed, height: Length | None) -> Iterator[Item]:
+    yield from shafts(structure, height)
+    radii = structure.davit_radii if isinstance(structure, Pole) else {}
     for i, member in enumerate((*structure.crossarms, *structure.braces), 1):
         if isinstance(member, Beam):
-            for j, solid in enumerate(_beams(member), 1):
+            for j, (solid, axis) in enumerate(sections(member), 1):
                 yield Item(
-                    mark=f"beam/{i}/{j}",
+                    mark=f"beam/{i}/{j}" if isinstance(solid, Prism) else f"beam/{i}",
                     name="beam",
                     group="Framing",
                     shape=solid,
-                    axis=Segment(member.start, member.end),
+                    axis=axis,
+                    face=member.face,
                     material=member.material,
                     owner=Owner.TOWER,
                 )
             continue
         if isinstance(member, Davit):
-            if not isinstance(structure, Pole) or member not in structure.davit_radii:
+            if not isinstance(structure, Pole) or member not in radii:
                 continue
-            offset = structure.davit_radii[member] * (1 if member.reach.si > 0 else -1)
-            a = Point(offset, m(0), member.height - member.minimum_rise)
-            b = Point(offset + member.reach, m(0), member.height)
+            axis = davit_axis(structure, member, radii[member])
             name = "davit"
         else:
-            a, b = member.start, member.end
+            axis = Segment(member.start, member.end)
             name = "brace"
-        yield Item(mark=f"frame/{i}", name=name, group="Framing", shape=Segment(a, b))
+        yield Item(
+            mark=f"frame/{i}",
+            name=name,
+            group="Framing",
+            shape=axis,
+            face=None if isinstance(member, Davit) else member.face,
+            owner=Owner.TOWER,
+            material=Steel if isinstance(member, Davit) else None,
+        )
+
+
+def _heels(tower: Tower[Any], height: Length | None) -> Iterator[Item]:
+    """Locate a dimensioned footprint when the legs are known in elevation only."""
+    if any(
+        isinstance(leg.construction, Schedule) or leg.construction.face is None
+        for leg in tower.legs
+    ):
+        return
+    if height is None and len(tower.bases) == 1:
+        base = tower.bases[0]
+    else:
+        level = height if height is not None else m(0)
+        matches = [b for b in tower.bases if b.height == level]
+        if len(matches) != 1:
+            return
+        base = matches[0]
+    for i, p in enumerate(base.heels, 1):
+        yield Item(mark=f"heel/{i}", name="heel", group="Bases", shape=p)
 
 
 def framing(structure: Structure[Any], height: Length | None = None) -> Iterator[Item]:
     """The actual cut faces where known, and schematic axes elsewhere."""
     if isinstance(structure, (Pole, Frame)):
         yield from _poles(structure, height)
+    elif isinstance(structure, Tower):
+        yield from _heels(structure, height)
     for i, part in enumerate(structure.parts, 1):
         built = part.construction
         if isinstance(built, Schedule):
@@ -162,14 +278,19 @@ def framing(structure: Structure[Any], height: Length | None = None) -> Iterator
                     name=bar.role.name.lower(),
                     group=group,
                     shape=Segment(bar.start, bar.end),
-                    face=built.face,
+                    face=bar.face or built.face,
                     material=built.material,
                     owner=Owner.TOWER,
                 )
         else:
             for j, segment in enumerate(outline(built), 1):
                 yield Item(
-                    mark=f"panel/{i}/{j}", name="panel", group=group, shape=segment, face=built.face
+                    mark=f"panel/{i}/{j}",
+                    name="panel",
+                    group=group,
+                    shape=segment,
+                    face=built.face,
+                    owner=Owner.TOWER,
                 )
     for k, support in enumerate(structure.supports, 1):
         yield Item(

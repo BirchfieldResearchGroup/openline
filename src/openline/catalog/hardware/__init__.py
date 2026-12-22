@@ -1,5 +1,5 @@
 """Catalog hardware."""
 
-from . import composite_string, disc_string, insulator_string, yoke
+from . import composite_string, damper, disc_string, insulator_string, spacer, yoke
 
-__all__ = ["composite_string", "disc_string", "insulator_string", "yoke"]
+__all__ = ["composite_string", "damper", "disc_string", "insulator_string", "spacer", "yoke"]

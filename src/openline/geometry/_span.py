@@ -8,13 +8,14 @@ import numpy as np
 
 from openline import mechanical
 from openline.hardware import Damper, Spacer
-from openline.lines import Line, Phase, Shield
+from openline.lines import At, Line, Phase, Shield
 from openline.structures._spatial import Array, xyz
 from openline.structures.geometry import Point
 from openline.structures.schedule import Owner, Tube
 from openline.units import Length, Temperature, m
 
 from ._model import Item, SpanWire
+from ._placement import Placement
 from ._structure import point
 
 
@@ -79,36 +80,36 @@ def _curve(wire: SpanWire, stations: tuple[Length, ...]) -> Item:
 
 
 def _accessories(
-    wires: tuple[SpanWire, ...], stations: tuple[Length, ...], key: str, selection: Phase | Shield
+    wires: tuple[SpanWire, ...], places: tuple[At[Spacer | Damper], ...], key: str
 ) -> Iterator[Item]:
     first = wires[0]
     name = "damper" if first.phase is None else "spacer"
-    if not stations:
-        return
-    size = first.conductor.diameter
-    fitting = (
-        Spacer(diameter=size, bundle=selection.bundle)
-        if isinstance(selection, Phase)
-        else Damper(diameter=size)
-    )
-    for i, distance in enumerate(stations, 1):
-        # The line gives the accessory's station but no outline. Put a spacer
-        # at its bundle center and a damper at the shield wire center.
-        pts = [wire.at(distance) for wire in wires]
+    for i, placed in enumerate(places, 1):
+        pts = [wire.at(placed.station) for wire in wires]
         center = Point(
             sum((p.across for p in pts), m(0)) / len(pts),
             pts[0].along,
             sum((p.height for p in pts), m(0)) / len(pts),
         )
-        yield Item(
-            mark=f"{key}/{name}/{i}",
-            group="Accessories",
-            name=name,
-            phase=first.phase,
-            shape=center,
-            station=distance,
-            fitting=fitting,
+        fitting = placed.fitting
+        shift = Placement(center.across, center.along, center.height)
+        shapes = (
+            tuple(shift.shape(s) for s in fitting.shapes)
+            if fitting and fitting.shapes
+            else (center,)
         )
+        for shape in shapes:
+            yield Item(
+                mark=f"{key}/{name}/{i}",
+                group="Accessories",
+                name=name,
+                owner=Owner.DAMPER if first.phase is None else Owner.SPACER,
+                phase=first.phase,
+                shape=shape,
+                anchor=center if fitting and fitting.shapes else None,
+                station=placed.station,
+                fitting=fitting,
+            )
 
 
 def span(
@@ -119,10 +120,11 @@ def span(
 
     def install(selection: Phase | Shield, label: str | None, key: str) -> None:
         bundle = _wires(line, selection, label, key, temperature)
-        stations = selection.spacers if isinstance(selection, Phase) else selection.dampers
+        places = selection.spacers if isinstance(selection, Phase) else selection.dampers
+        stations = tuple(placed.station for placed in places)
         wires.extend(bundle)
         items.extend(_curve(wire, stations) for wire in bundle)
-        items.extend(_accessories(bundle, stations, key, selection))
+        items.extend(_accessories(bundle, places, key))
 
     for label, phase in phases(line):
         install(phase, label, label)

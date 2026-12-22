@@ -6,11 +6,11 @@ import numpy as np
 
 from openline.geometry import Item, Segment, SpanWire
 from openline.geometry._span import wire_path
-from openline.structures._spatial import Array, basis, xyz
+from openline.structures._spatial import Array, basis, prism_frame, xyz
 from openline.structures.geometry import Point
-from openline.structures.schedule import Cylinder, Prism, Tube
+from openline.structures.schedule import Cylinder, Meridian, Prism, Revolution, Tube
 
-from ._primitives import Mesh, prism, sides, sweep
+from ._primitives import Mesh, prism, revolve, sides, sweep
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,8 +24,10 @@ class Mesher:
     def __init__(self, tolerance: float) -> None:
         self.tolerance = tolerance
         self.rounds: dict[int, Mesh] = {}
+        self.turned: dict[Meridian, Mesh] = {}
+        self.prisms: dict[bytes, Mesh] = {}
         self.point = Mesh(np.zeros((1, 3)))
-        self.templates: dict[tuple[str, int, type, bool], tuple[Array, Mesh]] = {}
+        self.templates: dict[tuple[str, int, type, bool], tuple[Array, Placed]] = {}
 
     def place(self, item: Item, wire: SpanWire | None, ordinal: int) -> Placed:
         shape = item.shape
@@ -49,21 +51,31 @@ class Mesher:
             # too, since a caller can supply an independently assembled span.
             key = item.mark, ordinal, type(shape), isinstance(shape, Tube) and shape.closed
             if item.station is not None and key in self.templates:
-                other, mesh = self.templates[key]
+                other, placed = self.templates[key]
                 if other.shape == profile.shape and np.allclose(profile, other, rtol=0, atol=1e-10):
-                    return Placed(mesh, origin)
+                    return Placed(placed.mesh, origin, placed.axes)
             if isinstance(shape, Prism):
-                mesh = prism(local[:-1], local[-1])
+                corners, rotation = prism_frame(points)
+                signature = np.rint(corners * 1e10).astype(np.int64).tobytes()
+                if signature not in self.prisms:
+                    self.prisms[signature] = prism(corners[:-1], corners[-1])
+                placed = Placed(self.prisms[signature], origin, rotation)
             elif isinstance(shape, Segment):
-                mesh = Mesh(local)
+                placed = Placed(Mesh(local), origin)
             else:
-                mesh = self._tube(shape, local, wire)
+                placed = Placed(self._tube(shape, local, wire), origin)
             if item.station is not None:
-                self.templates[key] = profile, mesh
-            return Placed(mesh, origin)
+                self.templates[key] = profile, placed
+            return placed
 
         origin = xyz(shape.start)
         axis = xyz(shape.end) - origin
+        if isinstance(shape, Revolution):
+            if shape.profile not in self.turned:
+                profile = np.array([(r.si, z.si) for r, z in shape.profile])
+                count = sides(float(profile[:, 0].max()), self.tolerance)
+                self.turned[shape.profile] = revolve(profile, count)
+            return Placed(self.turned[shape.profile], origin, basis(axis / np.linalg.norm(axis)))
         radius = shape.radius.si if isinstance(shape, Cylinder) else shape.diameter.si / 2
         count = sides(radius, self.tolerance)
         if count not in self.rounds:

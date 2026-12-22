@@ -5,7 +5,7 @@ from typing import Any
 from openline.catalog._group import Group
 from openline.materials import Concrete, Wood
 from openline.structures import LowestPhase, Pole, PoleTop
-from openline.structures.geometry import Point, TransversePoint
+from openline.structures.geometry import Face, Point, TransversePoint
 from openline.structures.members import Bar, Beam, Davit, PoleProfile, Rectangle, Role
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import Length, Voltage, ft, ft_in, inch, kv, m
@@ -24,42 +24,55 @@ _REFERENCE_POLE = PoleProfile(
 # A shield clamp whose bolt crosses the pole 5 in below its top.
 _TOP_SHIELD = Support(Wire.SHIELD, TransversePoint(ft(0), -inch(5)), Hold.CLAMP)
 
-# RUS 1728F-810, p. 64, drawing TS-1,1X,2,2X: "TS-1, TS-2" are drawn alike.
-MINMI = _entries["MINMI"] = Pole(
-    name="Minmi",
-    datum=PoleTop(()),
-    voltages=(kv(34.5), kv(46), kv(69)),
-    line_angles=(),
-    supports=(
-        Support(Wire.SHIELD, Point(ft_in(0, 0), ft(0), -ft_in(0, 5)), Hold.CLAMP),
-        Support(Wire.PHASE, Point(ft_in(3, 6), ft(0), -ft_in(3, 6)), Hold.SUSPENSION),
-        Support(Wire.PHASE, Point(-ft_in(4, 6), ft(0), -ft_in(9, 6)), Hold.SUSPENSION),
-        Support(Wire.PHASE, Point(ft_in(4, 6), ft(0), -ft_in(9, 6)), Hold.SUSPENSION),
-    ),
-    material=Wood,
-    crossarms=(),
-)
 
-# RUS 1728F-810, p. 64, drawing TS-1,1X,2,2X: "TS-1X, TS-2X" are drawn alike.
-JAKAPIL = _entries["JAKAPIL"] = Pole(
-    name="Jakapil",
-    datum=PoleTop(()),
-    voltages=(kv(34.5), kv(46), kv(69)),
-    line_angles=(),
-    supports=(
-        Support(Wire.SHIELD, Point(ft_in(0, 0), ft(0), -ft_in(0, 5)), Hold.CLAMP),
-        Support(Wire.PHASE, Point(ft_in(3, 6), ft(0), -ft_in(4, 6)), Hold.SUSPENSION),
-        Support(Wire.PHASE, Point(-ft_in(4, 6), ft(0), -ft_in(11, 6)), Hold.SUSPENSION),
-        Support(Wire.PHASE, Point(ft_in(4, 6), ft(0), -ft_in(11, 6)), Hold.SUSPENSION),
-    ),
-    material=Wood,
-    crossarms=(),
-)
+def _single_circuit(name: str, drop: Length, apart: Length) -> Pole[Wood, PoleTop]:
+    """The paired TS framing in RUS 1728F-810, p. 64, sheets TS-2 and TS-2X."""
+    upper, lower = -drop, -drop - apart
+    return Pole(
+        name=name,
+        datum=PoleTop(()),
+        voltages=(kv(34.5), kv(46), kv(69)),
+        line_angles=(),
+        supports=(
+            _TOP_SHIELD,
+            Support(Wire.PHASE, Point(ft_in(3, 6), ft(0), upper), Hold.SUSPENSION),
+            Support(Wire.PHASE, Point(-ft_in(4, 6), ft(0), lower), Hold.SUSPENSION),
+            Support(Wire.PHASE, Point(ft_in(4, 6), ft(0), lower), Hold.SUSPENSION),
+        ),
+        material=Wood,
+        crossarms=tuple(
+            Beam(
+                Point(-half, ft(0), level),
+                Point(half, ft(0), level),
+                material=Wood,
+                section=Rectangle(inch(4.625), inch(5.625)),
+                count=2,
+            )
+            for half, level in ((ft(4), upper), (ft(5), lower))
+        ),
+        braces=tuple(
+            Bar(
+                Point(x, ft(0), level),
+                Point(ft(0), ft(0), level - fall),
+                role=Role.DIAGONAL_BRACE,
+            )
+            for x, level, fall in (
+                (-ft_in(3, 6), upper, ft_in(2, 4)),
+                (-ft_in(2, 6), lower, ft_in(1, 6)),
+                (ft_in(2, 6), lower, ft_in(1, 6)),
+            )
+        ),
+    )
+
+
+MINMI = _entries["MINMI"] = _single_circuit("Minmi", ft_in(3, 6), ft(6))
+JAKAPIL = _entries["JAKAPIL"] = _single_circuit("Jakapil", ft_in(4, 6), ft(7))
 
 
 def _double_circuit(name: str, apart: Length, arms: int) -> Pole[Wood, PoleTop]:
     """Six suspension supports on three arms, ``apart`` one below the next, ``arms`` beams
     each; a circuit each side."""
+    face = Face.TRANSVERSE if arms == 1 else None
     levels = (-inch(9), -inch(9) - apart, -inch(9) - 2 * apart)
     reaches, lengths = (ft_in(3, 6), ft_in(4, 6), ft_in(3, 6)), (ft(8), ft(10), ft(8))
     return Pole(
@@ -68,7 +81,12 @@ def _double_circuit(name: str, apart: Length, arms: int) -> Pole[Wood, PoleTop]:
         voltages=(kv(34.5), kv(46), kv(69)),
         line_angles=(),
         supports=tuple(
-            Support(Wire.PHASE, Point(side * reach, ft(0), level), Hold.SUSPENSION, circuit=circuit)
+            Support(
+                Wire.PHASE,
+                TransversePoint(side * reach, level) if face else Point(side * reach, ft(0), level),
+                Hold.SUSPENSION,
+                circuit=circuit,
+            )
             for level, reach in zip(levels, reaches, strict=True)
             for side, circuit in ((-1, 1), (1, 2))
         ),
@@ -80,6 +98,7 @@ def _double_circuit(name: str, apart: Length, arms: int) -> Pole[Wood, PoleTop]:
                 material=Wood,
                 section=Rectangle(inch(4.625), inch(5.625)),
                 count=arms,
+                face=face,
             )
             for level, length in zip(levels, lengths, strict=True)
         ),
@@ -88,6 +107,7 @@ def _double_circuit(name: str, apart: Length, arms: int) -> Pole[Wood, PoleTop]:
                 Point(side * ft_in(2, 6), ft(0), level),
                 Point(ft(0), ft(0), level - ft_in(1, 6)),
                 role=Role.DIAGONAL_BRACE,
+                face=face,
             )
             for level in levels
             for side in (-1, 1)
@@ -314,6 +334,7 @@ CAMPTOSAURUS = _entries["CAMPTOSAURUS"] = Pole(
             material=Wood,
             section=Rectangle(inch(5.625), inch(7.375)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
         Beam(
             Point(-ft_in(7, 6), ft(0), -ft(17)),
@@ -321,6 +342,7 @@ CAMPTOSAURUS = _entries["CAMPTOSAURUS"] = Pole(
             material=Wood,
             section=Rectangle(inch(5.625), inch(7.375)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
     ),
     braces=(
@@ -328,6 +350,7 @@ CAMPTOSAURUS = _entries["CAMPTOSAURUS"] = Pole(
             Point(-ft_in(3, 6), ft(0), -ft(6)),
             Point(ft(0), ft(0), -ft_in(8, 7)),
             role=Role.DIAGONAL_BRACE,
+            face=Face.TRANSVERSE,
         ),
         Beam(
             Point(ft(0), ft(0), -ft_in(1, 9)),
@@ -335,6 +358,7 @@ CAMPTOSAURUS = _entries["CAMPTOSAURUS"] = Pole(
             material=Wood,
             section=Rectangle(inch(3.375), inch(4.375)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
         Beam(
             Point(-ft(7), ft(0), -ft(17)),
@@ -342,6 +366,7 @@ CAMPTOSAURUS = _entries["CAMPTOSAURUS"] = Pole(
             material=Wood,
             section=Rectangle(inch(3.375), inch(4.375)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
         Beam(
             Point(ft(0), ft(0), -ft(12)),
@@ -349,6 +374,7 @@ CAMPTOSAURUS = _entries["CAMPTOSAURUS"] = Pole(
             material=Wood,
             section=Rectangle(inch(3.375), inch(4.375)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
     ),
 )
@@ -407,6 +433,7 @@ TENONTOSAURUS = _entries["TENONTOSAURUS"] = Pole(
             material=Wood,
             section=Rectangle(inch(5.625), inch(7.375)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
         Beam(
             Point(-ft(8), ft(0), -ft(17)),
@@ -414,6 +441,7 @@ TENONTOSAURUS = _entries["TENONTOSAURUS"] = Pole(
             material=Wood,
             section=Rectangle(inch(5.625), inch(7.375)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
     ),
     braces=(
@@ -421,6 +449,7 @@ TENONTOSAURUS = _entries["TENONTOSAURUS"] = Pole(
             Point(-ft_in(3, 6), ft(0), -ft(6)),
             Point(ft(0), ft(0), -ft_in(8, 7)),
             role=Role.DIAGONAL_BRACE,
+            face=Face.TRANSVERSE,
         ),
         Beam(
             Point(ft(0), ft(0), -ft_in(1, 3)),
@@ -428,6 +457,7 @@ TENONTOSAURUS = _entries["TENONTOSAURUS"] = Pole(
             material=Wood,
             section=Rectangle(inch(3.375), inch(4.375)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
         Beam(
             Point(-ft_in(7, 6), ft(0), -ft(17)),
@@ -435,6 +465,7 @@ TENONTOSAURUS = _entries["TENONTOSAURUS"] = Pole(
             material=Wood,
             section=Rectangle(inch(3.375), inch(4.375)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
         Beam(
             Point(ft(0), ft(0), -ft_in(11, 6)),
@@ -442,6 +473,7 @@ TENONTOSAURUS = _entries["TENONTOSAURUS"] = Pole(
             material=Wood,
             section=Rectangle(inch(3.375), inch(4.375)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
     ),
 )
@@ -500,6 +532,7 @@ DYSALOTOSAURUS = _entries["DYSALOTOSAURUS"] = Pole(
             material=Wood,
             section=Rectangle(inch(3.625), inch(7.375)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
         Beam(
             Point(-ft_in(4, 1), ft(0), -ft_in(5, 5)),
@@ -507,6 +540,7 @@ DYSALOTOSAURUS = _entries["DYSALOTOSAURUS"] = Pole(
             material=Wood,
             section=Rectangle(inch(3.625), inch(7.375)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
         Beam(
             Point(-ft_in(8, 9), ft(0), -ft_in(17, 11)),
@@ -514,6 +548,7 @@ DYSALOTOSAURUS = _entries["DYSALOTOSAURUS"] = Pole(
             material=Wood,
             section=Rectangle(inch(3.625), inch(7.375)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
     ),
     braces=(
@@ -523,6 +558,7 @@ DYSALOTOSAURUS = _entries["DYSALOTOSAURUS"] = Pole(
             material=Wood,
             section=Rectangle(inch(2.75), inch(3.5)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
     ),
 )
@@ -596,6 +632,7 @@ RHABDODON = _entries["RHABDODON"] = Pole(
             material=Wood,
             section=Rectangle(inch(3.625), inch(7.375)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
         Beam(
             Point(-ft_in(5, 5), ft(0), -ft_in(7, 3)),
@@ -603,6 +640,7 @@ RHABDODON = _entries["RHABDODON"] = Pole(
             material=Wood,
             section=Rectangle(inch(3.625), inch(7.375)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
         Beam(
             Point(-ft_in(9, 4), ft(0), -ft_in(20, 11)),
@@ -610,6 +648,7 @@ RHABDODON = _entries["RHABDODON"] = Pole(
             material=Wood,
             section=Rectangle(inch(3.625), inch(7.375)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
     ),
     braces=(
@@ -619,6 +658,7 @@ RHABDODON = _entries["RHABDODON"] = Pole(
             material=Wood,
             section=Rectangle(inch(2.75), inch(3.5)),
             count=1,
+            face=Face.TRANSVERSE,
         ),
     ),
 )

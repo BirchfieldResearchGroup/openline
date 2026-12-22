@@ -1,5 +1,6 @@
 """Lattice tower parts represented as panel outlines or explicit bars."""
 
+import math
 from abc import ABC
 from enum import Enum, auto
 from typing import Any
@@ -118,6 +119,16 @@ class Base(Record, kw_only=False):
     """The datum's height above the ground."""
     width: Length
     """The width."""
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.height.si) or not 0 < self.width.si < math.inf:
+            raise ValueError("a base needs a finite datum height and positive finite width")
+
+    @property
+    def heels(self) -> tuple[Point, ...]:
+        """The four corners of the square over the heels, at ground level."""
+        r = self.width / 2
+        return tuple(Point(x, y, -self.height) for x, y in ((-r, -r), (r, -r), (r, r), (-r, r)))
 
     def __str__(self) -> str:
         return f"{self.width} at {self.height}"
