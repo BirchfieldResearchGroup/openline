@@ -16,6 +16,7 @@ __all__ = [
     "Fittings",
     "Hardware",
     "InsulatorString",
+    "Mounting",
     "Yoke",
     "bundled",
 ]
@@ -297,6 +298,35 @@ class Yoke(Hardware):
             return a is b
         return math.isclose(a.spacing.si, b.spacing.si, abs_tol=1e-9) and math.isclose(
             a.rise.si, b.rise.si, abs_tol=1e-9
+        )
+
+
+class Mounting(Record):
+    """The support and equipment a set of detail shapes was drawn for.
+
+    The original attachment points locate the shapes even if a new installation moves
+    the support. A line selects its own hardware independently of this drawing.
+    """
+
+    at: Support
+    """The support in the drawing's coordinates."""
+    insulator: InsulatorString | None = None
+    """The insulator string shown, where identified."""
+    yoke: Yoke | None = None
+    """The bundle yoke shown, where identified."""
+    diameter: Length | None = None
+    """Diameter of the wire the fittings are drawn around."""
+
+    def __post_init__(self) -> None:
+        if self.diameter is not None and not 0 < self.diameter.si < math.inf:
+            raise ValueError("a mounting needs a positive finite wire diameter")
+        for fitting in (self.insulator, self.yoke):
+            if fitting is not None and not fitting.fits(self.at):
+                raise ValueError(f"{fitting.title} does not fit the drawn support")
+
+    def __str__(self) -> str:
+        return ", ".join(
+            [str(self.at), *(h.title for h in (self.insulator, self.yoke) if h is not None)]
         )
 
 

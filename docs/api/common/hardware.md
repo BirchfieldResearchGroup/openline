@@ -14,5 +14,9 @@ lower_pins = support.pins
 wires = support.held(SUSPENSION_765_35, SIX_381_V)
 ```
 
+A tower can give a `Mounting` for each support to identify the equipment represented
+in its detailed drawing. The mounting keeps the drawn pin locations and wire diameter.
+An installed line selects its own string and yoke for each phase. See {doc}`geometry`.
+
 ```{openline:api} openline.hardware
 ```

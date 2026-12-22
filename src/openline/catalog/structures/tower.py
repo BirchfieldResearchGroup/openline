@@ -4,6 +4,9 @@ from dataclasses import replace
 from typing import Any
 
 from openline.catalog._group import Group
+from openline.catalog.hardware.disc_string import SUSPENSION_765_35
+from openline.catalog.hardware.yoke import SIX_381_V
+from openline.hardware import Mounting
 from openline.materials import Steel
 from openline.structures import Envelope, Ground, LineAngle, LowestCrossarm, Tower
 from openline.structures.geometry import Face, Point, TransversePoint
@@ -10717,6 +10720,8 @@ def _patagotitan() -> Tower[Ground]:
         return Support(Wire.PHASE, center, Hold.V_STRING, mounts=mounts, seat=seat)
 
     half = m(drawing["width"] / 2)
+    shields = tuple(Support(Wire.SHIELD, _drawing.point(p), Hold.CLAMP) for p in drawing["shields"])
+    phases = tuple(phase(_drawing.point(p)) for p in drawing["phases"])
     return Tower(
         name="Patagotitan",
         datum=Ground((m(0),)),
@@ -10729,11 +10734,15 @@ def _patagotitan() -> Tower[Ground]:
         head=(Head(construction=steel["Fork"]),),
         crossarms=(Crossarm(construction=steel["Bridge"]),),
         peaks=tuple(Peak(construction=s) for s in split(steel["Peaks"])),
-        supports=(
-            *(Support(Wire.SHIELD, _drawing.point(p), Hold.CLAMP) for p in drawing["shields"]),
-            *(phase(_drawing.point(p)) for p in drawing["phases"]),
+        supports=(*shields, *phases),
+        mountings=(
+            *(Mounting(at=s, diameter=mm(11.5)) for s in shields),
+            *(
+                Mounting(at=s, insulator=SUSPENSION_765_35, yoke=SIX_381_V, diameter=mm(27))
+                for s in phases
+            ),
         ),
-        details=_drawing.Details("patagotitan"),
+        inventory=_drawing.InventoryFile("patagotitan"),
     )
 
 

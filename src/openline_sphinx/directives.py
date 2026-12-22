@@ -15,6 +15,7 @@ from sphinx.util.docutils import SphinxDirective
 from sphinx.util.typing import OptionSpec
 
 from openline import catalog
+from openline.drawing import Drawing
 from openline.records import Design
 
 from . import depends, figures, plots, provenance, tables, validation
@@ -137,13 +138,28 @@ class Example(SphinxDirective):
                 ),
             )
         )
-        if drawn:
+        views = {key: value for key, value in values.items() if isinstance(value, Drawing)}
+        if drawn or views:
             key = hashlib.sha256(f"{self.env.docname}:{path}".encode()).hexdigest()[:12]
             directory = Path(self.env.doctreedir) / "plots" / key
             directory.mkdir(parents=True, exist_ok=True)
             # A download's target is relative to its page: Sphinx reads a leading "/" as the
             # documentation's root, so an absolute path on POSIX would not be found.
             page = Path(self.env.srcdir, self.env.docname).parent
+            for name, view in views.items():
+                # Large inventories can contribute thousands of elements. Keep each sheet
+                # in its own SVG so the example page stays small and the view is reusable.
+                artifact = directory / f"{Path(path).stem}-{name}.svg"
+                view.save(artifact)
+                uri = Path(os.path.relpath(artifact, page)).as_posix()
+                shown.append(nodes.image(uri=uri, alt=view.title))
+                shown.append(
+                    nodes.paragraph(
+                        "",
+                        "",
+                        addnodes.download_reference("", f"{view.title} (SVG)", reftarget=uri),
+                    )
+                )
             for index, figure in enumerate(drawn, start=1):
                 shown.append(
                     nodes.raw(

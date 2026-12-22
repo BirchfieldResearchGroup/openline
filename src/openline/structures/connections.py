@@ -1,0 +1,231 @@
+"""Physical connections in a tower drawing.
+
+A marked connection relates scheduled steel to the hardware drawn with it.
+Incidences preserve the difference between a member ending at a connection
+and a member passing through. Neither implies fixity or an analysis node.
+"""
+
+import math
+from collections.abc import Mapping
+from functools import cached_property
+from types import MappingProxyType
+from typing import Literal
+
+from openline.records import Record
+from openline.structures.geometry import Point
+from openline.structures.members import Member
+from openline.structures.schedule import Bolt, Component, Detail, Owner, Piece
+from openline.structures.supports import Support, Wire
+from openline.units import Length, m
+
+__all__ = ["BoltGroup", "Connection", "Hole", "Incidence", "Inventory"]
+
+
+def _distance(point: Point, axis: Member) -> float:
+    """Distance in meters to the finite segment, including its ends."""
+
+    def xyz(p: Point) -> tuple[float, float, float]:
+        return p.across.si, p.along.si, p.height.si
+
+    a, b, p = xyz(axis.start), xyz(axis.end), xyz(point)
+    ab = [y - x for x, y in zip(a, b, strict=True)]
+    ap = [y - x for x, y in zip(a, p, strict=True)]
+    t = min(1.0, max(0.0, math.sumprod(ab, ap) / math.sumprod(ab, ab)))
+    return math.dist(ap, [t * x for x in ab])
+
+
+class Hole(Member):
+    """A drilled bore, from face to face in one item at a connection."""
+
+    part: str
+    """Piece or component mark."""
+    diameter: Length
+    """Drilled diameter, independent of the bolt's shank diameter."""
+    bolt: str | None = None
+    """Bolt mark where a fastener is assigned."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if not 0 < self.diameter.si < math.inf:
+            raise ValueError("invalid hole diameter")
+        if not self.part.strip() or (self.bolt is not None and not self.bolt.strip()):
+            raise ValueError("a hole needs nonempty part and bolt marks")
+
+    def fits(self, bolt: Bolt) -> bool:
+        """Whether this bore is coaxial, within the grip, and large enough for the shank."""
+        return (
+            self.diameter >= bolt.diameter
+            and _distance(self.start, bolt) <= 1e-9
+            and _distance(self.end, bolt) <= 1e-9
+        )
+
+
+class Incidence(Record, kw_only=False):
+    """A scheduled member's place at one connection."""
+
+    member: str
+    """Piece mark."""
+    at: Literal["start", "end", "through"]
+    """Which working end participates, or ``through`` for a continuous member."""
+
+    def __post_init__(self) -> None:
+        if not self.member.strip() or self.at not in ("start", "end", "through"):
+            raise ValueError("an incidence needs a piece mark and a location on the piece")
+
+
+class BoltGroup(Record):
+    """Bolts assigned together to a set of members and parts within one joint."""
+
+    bolts: tuple[str, ...]
+    """Bolt marks in drawing order."""
+    members: tuple[str, ...] = ()
+    """Participating piece marks."""
+    parts: tuple[str, ...] = ()
+    """Participating component marks, such as gussets and fillers."""
+
+    def __post_init__(self) -> None:
+        if not self.bolts or not (self.members or self.parts):
+            raise ValueError("a bolt group needs bolts and their participants")
+        marks = (*self.members, *self.parts, *self.bolts)
+        if any(not mark.strip() for mark in marks) or len(set(marks)) != len(marks):
+            raise ValueError("a bolt group needs distinct marks")
+
+
+class Connection(Record):
+    """A physical joint and the items known to participate in it."""
+
+    mark: str
+    """Joint identifier on the drawing."""
+    name: str
+    """Description, such as ``leg splice`` or ``brace joint``."""
+    point: Point
+    """Joint datum. Member working points can be offset from it."""
+    members: tuple[Incidence, ...]
+    """The participating pieces, each listed once."""
+    parts: tuple[str, ...] = ()
+    """Component marks, such as the gusset, filler or splice plates."""
+    bolt_groups: tuple[BoltGroup, ...] = ()
+    """Bolt assignments to the members and components of this joint."""
+    holes: tuple[Hole, ...] = ()
+    """Drilling pattern where explicitly dimensioned."""
+
+    def __post_init__(self) -> None:
+        if not self.mark.strip() or not self.name.strip():
+            raise ValueError("a connection requires a mark and a name")
+        if len(self.members) + len(self.parts) < 2:
+            raise ValueError("a connection needs at least two pieces or parts")
+        members = tuple(end.member for end in self.members)
+        items = (*members, *self.parts)
+        marks = (*items, *self.bolts)
+        if any(not m.strip() for m in marks) or len(set(marks)) != len(marks):
+            raise ValueError("connection participants require distinct marks")
+        for group in self.bolt_groups:
+            if not set(group.members).issubset(members) or not set(group.parts).issubset(
+                self.parts
+            ):
+                raise ValueError("a bolt group must refer to its own connection")
+        assigned = {mark: group for group in self.bolt_groups for mark in group.bolts}
+        bores = set()
+        for hole in self.holes:
+            if hole.part not in items or (hole.bolt is not None and hole.bolt not in assigned):
+                raise ValueError("a hole must refer to items in its own connection")
+            if hole.bolt is not None:
+                group = assigned[hole.bolt]
+                if hole.part not in group.members and hole.part not in group.parts:
+                    raise ValueError("a hole must belong to the assigned bolt group")
+            key = hole.part, frozenset((hole.start, hole.end))
+            if key in bores:
+                raise ValueError("duplicate hole in a part")
+            bores.add(key)
+
+    @cached_property
+    def bolts(self) -> tuple[str, ...]:
+        """Bolt marks across all groups, each listed once."""
+        return tuple(mark for group in self.bolt_groups for mark in group.bolts)
+
+    def offset(self, piece: Piece) -> Length:
+        """Distance to a participating piece's working end or continuous working axis."""
+        for incidence in self.members:
+            if incidence.member == piece.mark:
+                if incidence.at == "through":
+                    return m(_distance(self.point, piece))
+                end = piece.start if incidence.at == "start" else piece.end
+                return m(self.point.distance(end))
+        raise ValueError(f"{piece.mark} does not participate in {self.mark}")
+
+
+class Inventory(Record):
+    """A tower's component schedule and the connections documented for it."""
+
+    components: tuple[Component, ...] = ()
+    """Marked items in drawing order."""
+    connections: tuple[Connection, ...] = ()
+    """Connections in drawing order."""
+
+    def __post_init__(self) -> None:
+        if len(self.components) != len(self._index):
+            raise ValueError("component marks must be unique")
+        marks = set(self._index)
+        used: set[str] = set()
+        for joint in self.connections:
+            if joint.mark in marks:
+                raise ValueError("connection marks must be unique")
+            marks.add(joint.mark)
+            fasteners: dict[str, Bolt] = {}
+            for mark in (*joint.parts, *joint.bolts):
+                item = self._index.get(mark)
+                if item is None:
+                    raise ValueError(f"{joint.mark} refers to an unknown component {mark}")
+                grips = [shape for shape in item.shapes if isinstance(shape, Bolt)]
+                if len(grips) != int(mark in joint.bolts):
+                    raise ValueError(f"{joint.mark} has an invalid bolt assignment for {mark}")
+                if grips:
+                    fasteners[mark] = grips[0]
+            for hole in joint.holes:
+                if hole.bolt is not None and not hole.fits(fasteners[hole.bolt]):
+                    raise ValueError(f"{hole.bolt} does not fit the hole in {hole.part}")
+            if used.intersection(joint.bolts):
+                raise ValueError("a bolt cannot be assigned to multiple connections")
+            used.update(joint.bolts)
+
+    @cached_property
+    def _index(self) -> dict[str, Component]:
+        return {item.mark: item for item in self.components}
+
+    @property
+    def by_mark(self) -> Mapping[str, Component]:
+        """Physical components indexed by their mark."""
+        return MappingProxyType(self._index)
+
+    @cached_property
+    def details(self) -> tuple[Detail, ...]:
+        """The drawing flattened into individual solids, preserving ownership."""
+        return tuple(Detail(c, shape) for c in self.components for shape in c.shapes)
+
+    def check(self, pieces: set[str], supports: tuple[Support, ...]) -> None:
+        """Check the drawing's references against the tower that carries it."""
+        if pieces.intersection(self._index) or any(j.mark in pieces for j in self.connections):
+            raise ValueError("piece marks cannot be reused for components or connections")
+        for joint in self.connections:
+            for end in joint.members:
+                if end.member not in pieces:
+                    raise ValueError(f"{joint.mark} refers to an unknown piece {end.member}")
+        for item in self.components:
+            if item.support is None:
+                continue
+            if item.support >= len(supports):
+                raise ValueError(f"{item.mark} refers to an unknown support")
+            wire = supports[item.support].wire
+            if (item.phase is not None or item.owner in (Owner.STRING, Owner.YOKE)) and (
+                wire is not Wire.PHASE
+            ):
+                raise ValueError(f"{item.mark} needs a phase support")
+            if item.owner is Owner.SHIELD and wire is not Wire.SHIELD:
+                raise ValueError(f"{item.mark} needs a shield support")
+
+    def __str__(self) -> str:
+        items, joints = len(self.components), len(self.connections)
+        return (
+            f"{items} component{'s' if items != 1 else ''}, "
+            f"{joints} connection{'s' if joints != 1 else ''}"
+        )

@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from openline import catalog
+from openline.drawing._elevation import Elevations
 from openline.hardware import DiscString, InsulatorString, Yoke
 from openline.records import Design
 from openline.units import Conversion, Length, kn, kv, m, mm
@@ -49,7 +50,7 @@ class HardwareFigure:
         return "Elevation"
 
     @property
-    def drawing(self) -> elevation.Elevations:
+    def drawing(self) -> Elevations:
         if isinstance(self.record, Yoke):
             return elevation.yoked(self.record)
         return elevation.hung(self.record)

@@ -9,6 +9,7 @@ Import line assemblies from `openline.lines`, weather from `openline.environment
 lookup
 conductors
 environment
+geometry
 hardware
 limits
 lines

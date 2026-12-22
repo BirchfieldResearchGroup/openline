@@ -8,7 +8,8 @@ cited_by = [
     "openline.catalog.hardware.yoke",
 ]
 pending = [
-    "Verified member incidences, load cases, connection and foundation capacities",
+    "Verification of load paths and restraints, load cases, connection and foundation capacities",
+    "Attachment of waist side struts BO025 through BO028 and individual hole patterns",
     "Shield construction, stringing temperature and earth model",
     "Independent insulation coordination and electrical verification",
 ]
@@ -28,7 +29,12 @@ datum = "nominal grade"
 density_kg_per_m3 = 7850
 working_points = "tower.py Lattice._angle, before end cuts"
 cut_faces = "tower.py Model.solids, equal angles with square corners"
-details = "Auxiliary solids, bolt grips and unmerged tube sweeps in the tower assembly"
+details = "Component solids, bolt grips, swept profiles and wire stubs in structure coordinates"
+connections = "680 physical joint groups from the lattice operations. Group membership does not specify a load path or per-bolt drilling."
+bolt_groups = "At brace joints, groups follow emitted brace, flange, gusset and through-member bolts. Elsewhere groups describe joint assemblies."
+marks = "Scheduled member marks from the drawing. Other marks use the physical item's name and order within that family."
+steps = "X-facing climbing steps use the global Y direction for the local hexagon axis because the supplied frame degenerates on those steps."
+omissions = "Render-only lettering and barbs, bolt head and thread detail, steel fillets and insulator shed profiles"
 
 [conditions.span]
 nominal_kV = 765

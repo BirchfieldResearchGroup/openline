@@ -11,6 +11,7 @@ from itertools import combinations
 from typing import Any
 
 from openline import catalog
+from openline.drawing import _elevation
 from openline.hardware import InsulatorString, Yoke, bundled
 from openline.structures import Datum, Frame, Pole, Structure, Tower
 from openline.structures.geometry import Point, TransversePoint, apart
@@ -47,11 +48,11 @@ class StructureFigure:
 
     @property
     def dimensioned(self) -> bool:
-        return elevation.plan(self.record).dimensioned
+        return _elevation.plan(self.record).dimensioned
 
     def svg(self, *, interactive: bool, occurrence: str) -> str:
         return elevation.draw(
-            elevation.plan(self.record),
+            _elevation.plan(self.record),
             interactive=interactive,
             occurrence=occurrence,
             options=elevation.options(
@@ -63,7 +64,7 @@ class StructureFigure:
 def figures(record: Structure[Any]) -> tuple[Figure, ...]:
     """Its elevations, where its parts or points draw one."""
     record = record.reference_installation
-    return (StructureFigure(record),) if elevation.plan(record).views else ()
+    return (StructureFigure(record),) if _elevation.plan(record).views else ()
 
 
 def suits(structure: Structure[Any], support: Support, string: InsulatorString) -> bool:
@@ -356,6 +357,39 @@ def angles(schedules: tuple[Schedule, ...]) -> Block:
     )
 
 
+def inventory(tower: Tower[Any]) -> list[Block]:
+    """Physical components and their shapes have different totals. Count bolts by joint."""
+    blocks = []
+    if tower.components:
+        parts = Counter(c.group for c in tower.components.values())
+        solids = Counter(d.group for d in tower.details)
+        blocks.append(
+            Block(
+                "Component inventory",
+                [("Group", ""), ("Components", ""), ("Solids", "")],
+                [[name, str(count), str(solids[name])] for name, count in parts.items()],
+                frozenset({1, 2}),
+                (),
+            )
+        )
+    if tower.connections:
+        joints = Counter(c.name for c in tower.connections)
+        bolts = Counter(c.name for c in tower.connections for _ in c.bolts)
+        blocks.append(
+            Block(
+                "Physical connections",
+                [("Type", ""), ("Joints", ""), ("Bolts", "")],
+                [
+                    [name.capitalize(), str(count), str(bolts[name])]
+                    for name, count in joints.items()
+                ],
+                frozenset({1, 2}),
+                (),
+            )
+        )
+    return blocks
+
+
 def pins(structure: Structure[Any]) -> Block | None:
     """Upper and lower attachment points of each seated V, in the tower's coordinates."""
     rows = [
@@ -460,7 +494,7 @@ def sheet(structure: Structure[Any]) -> Sheet:
     if structure.circuit_voltages:
         facts.extend((f"Circuit {i}", str(v)) for i, v in enumerate(structure.circuit_voltages, 1))
     blocks: list[Block] = []
-    drawing = elevation.plan(structure)
+    drawing = _elevation.plan(structure)
     if isinstance(structure, Tower) and drawing.views:
         blocks.append(
             Block(
@@ -508,6 +542,8 @@ def sheet(structure: Structure[Any]) -> Sheet:
             blocks.append(davits(arms))
     if isinstance(structure, Tower) and structure.schedules:
         blocks.append(angles(structure.schedules))
+    if isinstance(structure, Tower) and structure.inventory is not None:
+        blocks.extend(inventory(structure))
     if block := bars(structure.parts):
         blocks.append(block)
     return Sheet(facts, blocks)

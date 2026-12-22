@@ -65,8 +65,10 @@ can use MyST's `orphan: true` to remain searchable without appearing in the side
 leaves open in matplotlib, as inline SVG in the page's colors, light or dark; paths are
 relative to the page. A script's `# Results: diameter, mass` selects named values.
 For tabular data, `# Results: rows | Temperature | Resistance` supplies headings for tuples.
-The gallery renders those values after the code. Downloaded scripts keep the same variables
-available with `python -i script.py`. Without matplotlib, figures are skipped. `openline:api` uses autodoc in
+The gallery renders those values after the code. Each named `openline.drawing.Drawing`
+appears as a separate SVG with a download link. Downloaded scripts keep the same variables
+available with `python -i script.py`. Without matplotlib, matplotlib plots are skipped.
+`openline:api` uses autodoc in
 source order, or in the order `:order:` lists, which must name each export once; it adds tables
 for dataclass fields, enum members, class variables, and conductor stranding rules. `openline:materials` tabulates every material beneath the one it derives from,
 a metal's properties grouped electrical, thermal and mechanical, those it inherits dimmed;
@@ -155,14 +157,12 @@ any width; it needs nothing beyond Sphinx. A doctree holds a figure's reference 
   once for its layer and placed at each pass; a band of trapezoidal wires shows its outside,
   closed, each wire a ribbon between its seams. Drawn where openline has every ring's lay and
   hand.
-- `figures/elevation.py`: a structure's front and side, at one scale, from its parts and
-  points. Nominal ground follows a ground datum or the lowest tower legs; upper-only pole and
-  frame drawings do not invent an installation height. Discs are ellipses that hide their
-  string's line; `hung` draws a string alone, its discs as on a structure, and `yoked` a yoke.
-  A figure's options nest: each bundle is drawn inside each string at the wires that string
-  holds, where `Support.held` places it, its yoke a plate from the string's end to its top row,
-  or, at a strain support, a frame through its conductors.
-- `figures/svg.py`: the svg element, its title and description, numbers and dimensions.
+- `openline/drawing/_elevation.py` lays out the front and side views at one scale for
+  both standalone drawings and the catalog. `figures/elevation.py` adds interactive
+  controls and draws standalone strings and yokes. A bundle nests inside the option
+  for its string, at the conductor positions returned by `Support.held`.
+- `openline/drawing/_svg.py` supplies common coordinates and dimensions.
+  `figures/svg.py` wraps interactive content in a responsive SVG with an accessible title.
 - `figures/metals.py`: a part's classes, from its material's class and its bases
   (`ol-Aluminum1350H19 ol-HardDrawnAluminum ol-Aluminum ol-Metal`), and its shading.
 

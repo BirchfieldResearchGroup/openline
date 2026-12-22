@@ -1,14 +1,15 @@
 """Build a 765 kV line on Patagotitan
 
-Inspect the steel schedule and calculate midspan clearance for a 426.72 m span.
+Inspect the connections, calculate midspan clearance and draw a 426.72 m span.
 The drawing specifies the wire weights, diameters and horizontal tensions.
-For the electrical calculation, use catalog Tern and a half-inch A475 shield wire.
+For the installed line, use catalog Tern and a half-inch A475 shield wire.
 The shield selection, 15 °C stringing temperature and 100 ohm meter earth are
-illustrative inputs to that calculation.
+illustrative. The selected shield wire weighs 7.42 N/m compared with the drawing's
+3.90 N/m, so the profile shows greater shield sag.
 """
 
 # %% Setup
-from openline import electrical, mechanical
+from openline import drawing, electrical, geometry, mechanical
 from openline import units as u
 from openline.catalog.conductors.astm import a475_hs
 from openline.catalog.conductors.astm.b232 import TERN
@@ -17,15 +18,18 @@ from openline.catalog.hardware.yoke import SIX_381_V
 from openline.catalog.structures.tower import PATAGOTITAN
 from openline.environment import Earth
 from openline.lines import Circuit, Line, Shield, Strung
-from openline.structures.schedule import Bolt
 
 # %% Calculation
 tower = PATAGOTITAN
-angles = sum(len(s.pieces) for s in tower.schedules)
+angles = len(tower.pieces)
 angle_mass = sum((s.mass for s in tower.schedules), u.kg(0))
-bolts = sum(isinstance(item.shape, Bolt) for item in tower.details)
+connections = len(tower.connections)
+bolts = len({mark for joint in tower.connections for mark in joint.bolts})
+splice = next(j for j in tower.connections if j.name == "leg splice")
+splice_plates = [tower.components[mark] for mark in splice.parts]
+plates_at_first_splice = len(splice_plates)
 
-# Results: angles, angle_mass, bolts
+# Results: angles, angle_mass, connections, bolts, plates_at_first_splice
 
 span = u.m(426.72)
 phase_tension = u.kn(17.7)
@@ -74,3 +78,14 @@ positive_sequence = electrical.parameters(
 ).positive.impedance
 
 # Results: wire_count, positive_sequence
+
+assembly = geometry.assemble(line, temperature=temperature)
+installed_phase_sag = assembly.wires[0].sag
+installed_shield_sag = assembly.wires[-1].sag
+
+# Results: installed_phase_sag, installed_shield_sag
+
+# %% Plot
+structure_view = drawing.isometric(tower)
+span_view = drawing.profile(assembly)
+# To save a view locally, call span_view.save("span.svg").

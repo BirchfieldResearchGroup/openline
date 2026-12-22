@@ -7,16 +7,20 @@ Coordinates run across the line, along it, and up from the structure datum.
 import math
 import re
 from abc import ABC
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import replace
+from functools import cached_property
+from types import MappingProxyType
 from typing import Self
 
+from openline import hardware
 from openline.materials import Concrete, Steel, Wood
 from openline.records import Design, Missing, Record
+from openline.structures.connections import Connection, Inventory
 from openline.structures.geometry import Point
 from openline.structures.members import Bar, Beam, Davit, PoleProfile
 from openline.structures.panels import Base, Body, Crossarm, Head, Leg, Part, Peak
-from openline.structures.schedule import Component, Schedule
+from openline.structures.schedule import Component, Detail, Piece, Schedule
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import Angle, Length, Voltage
 
@@ -222,14 +226,56 @@ class Tower[D: Datum](Structure[D]):
     """Its crossarms."""
     peaks: tuple[Peak, ...]
     """Its peaks, holding its shield wires."""
-    details: Sequence[Component] = ()
-    """Additional component geometry in drawing order, where available."""
+    mountings: tuple["hardware.Mounting", ...] = ()
+    """Equipment in the detail drawing, in support order where supplied."""
+    inventory: Inventory | Callable[[], Inventory] | None = None
+    """Additional components and connections, optionally loaded on demand."""
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        marks = [piece.mark for s in self.schedules for piece in s.pieces]
-        if len(marks) != len(set(marks)):
+        if len(self.pieces) != sum(len(s.pieces) for s in self.schedules):
             raise ValueError("piece marks must be unique across tower parts")
+        if self.mountings and (
+            len(self.mountings) != len(self.supports)
+            or any(
+                a.at.wire is not b.wire for a, b in zip(self.mountings, self.supports, strict=True)
+            )
+        ):
+            raise ValueError("mountings must match the tower's supports in order")
+        if isinstance(self.inventory, Inventory):
+            self.inventory.check(set(self.pieces), self.supports)
+
+    @cached_property
+    def _pieces(self) -> dict[str, Piece]:
+        return {p.mark: p for s in self.schedules for p in s.pieces}
+
+    @property
+    def pieces(self) -> Mapping[str, Piece]:
+        """Scheduled angles indexed by the piece marks used in connection incidences."""
+        return MappingProxyType(self._pieces)
+
+    @cached_property
+    def _inventory(self) -> Inventory:
+        if callable(self.inventory):
+            inventory = self.inventory()
+            inventory.check(set(self.pieces), self.supports)
+            return inventory
+        return self.inventory or Inventory()
+
+    @property
+    def components(self) -> Mapping[str, Component]:
+        """Physical items in the drawing indexed by mark, separate from scheduled angles."""
+        return self._inventory.by_mark
+
+    @property
+    def connections(self) -> tuple[Connection, ...]:
+        """Documented physical connections, in drawing order."""
+        return self._inventory.connections
+
+    @property
+    def details(self) -> tuple[Detail, ...]:
+        """Individual solids of the components, each linked to its physical item."""
+        return self._inventory.details
 
     @property
     def schedules(self) -> tuple[Schedule, ...]:

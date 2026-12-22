@@ -30,6 +30,8 @@ from openline.catalog.structures.tower import (
     RAPETOSAURUS,
 )
 from openline.catalog.structures.tower import TYRANNOSAURUS as LCRA
+from openline.drawing import _elevation as schematic
+from openline.drawing._svg import XY
 from openline.hardware import DiscString
 from openline.materials import Steel
 from openline.structures import Frame, Pole, Structure, Tower
@@ -39,7 +41,6 @@ from openline.structures.panels import Body, PanelRun
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import ft, ft_in, inch, kv, m
 from openline_sphinx.figures import elevation
-from openline_sphinx.figures.svg import XY
 from openline_sphinx.presentation import Choice
 from openline_sphinx.presentation import structures as pages
 
@@ -62,7 +63,7 @@ def barred() -> Tower[Any]:
 
 
 def test_bars_are_drawn_in_both_planes() -> None:
-    drawing = elevation.plan(barred())
+    drawing = schematic.plan(barred())
     assert [view.name for view in drawing.views] == ["Front", "Side"]
     assert drawing.views[0].path == "M0,0L2,-10"
     assert drawing.views[1].path == "M0,0L1,-10"
@@ -72,12 +73,12 @@ def test_bars_are_drawn_in_both_planes() -> None:
 
 def test_scheduled_tower_draws_the_envelope_and_both_pins_of_every_leg() -> None:
     tower = PATAGOTITAN
-    front, side = elevation.plan(tower).views
+    front, side = schematic.plan(tower).views
     assert front.bounds.width == pytest.approx(36.53045930182)
     assert front.bounds.height == side.bounds.height == pytest.approx(47.414)
     assert front.ground == side.ground == 0
     for face in Face:
-        lines = [edge for s in tower.schedules for edge in elevation.construction(s, face)]
+        lines = [edge for s in tower.schedules for edge in schematic.construction(s, face)]
         assert len(lines) == 580
 
     strings = pages.string_choices(tower)
@@ -88,14 +89,14 @@ def test_scheduled_tower_draws_the_envelope_and_both_pins_of_every_leg() -> None
     (bundle,) = front_option.within
     assert len(bundle.conductors) == 18
     assert bundle.conductors == tuple(
-        elevation.point(p, Face.TRANSVERSE)
+        schematic.point(p, Face.TRANSVERSE)
         for support in tower.phases
         for p in support.held(SUSPENSION_765_35, SIX_381_V)
     )
 
     for support in tower.phases:
         for mount, pin in zip(support.mounts, support.pins, strict=True):
-            a, b = (elevation.point(p, Face.TRANSVERSE) for p in (mount, pin))
+            a, b = (schematic.point(p, Face.TRANSVERSE) for p in (mount, pin))
             assert (a, b) in front_option.lines
     (view,) = elevation.hung(SUSPENSION_765_35).views
     assert view.discs[0].center.y == pytest.approx(6.94 - 0.27 - 0.085)
@@ -114,17 +115,23 @@ def test_schedule_totals_group_the_four_legs_and_two_peaks_once() -> None:
     ]
     assert len(blocks["V-string pins"].rows) == 6
     assert len(blocks["Bundle centers"].rows) == 3
+    parts = blocks["Component inventory"].rows
+    assert sum(int(row[1]) for row in parts) == len(PATAGOTITAN.components)
+    assert sum(int(row[2]) for row in parts) == len(PATAGOTITAN.details)
+    joints = blocks["Physical connections"].rows
+    assert sum(int(row[1]) for row in joints) == len(PATAGOTITAN.connections)
+    assert sum(int(row[2]) for row in joints) == 4600
 
 
 def test_independently_documented_truss_faces_keep_their_own_members() -> None:
-    (front,) = elevation.plan(CAMARASAURUS).views
+    (front,) = schematic.plan(CAMARASAURUS).views
     chord = Bar(Point(m(0), m(-1), m(0)), Point(m(0), m(1), m(3)), role=Role.CHORD)
     side = Body(construction=Truss(material=Steel, members=(chord,), face=Face.LONGITUDINAL))
     side_only = replace(CAMARASAURUS, body=(side,), crossarms=(), peaks=(), legs=(), supports=())
-    (alone,) = elevation.plan(side_only).views
+    (alone,) = schematic.plan(side_only).views
     assert (alone.name, alone.path) == ("Side", "M-1,0L1,-3")
     mixed = replace(CAMARASAURUS, body=(*CAMARASAURUS.body, side))
-    assert elevation.plan(mixed).views == (front, alone)
+    assert schematic.plan(mixed).views == (front, alone)
 
 
 @pytest.mark.parametrize("discs", [False, True])
@@ -135,9 +142,9 @@ def test_a_strain_string_runs_along_the_line_and_is_seen_end_on_across_it(discs:
         if discs
         else replace(STRAIN_380_6500, design_length=m(9))
     )
-    side = elevation.hanging(pin, string, Face.LONGITUDINAL)
+    side = schematic.hanging(pin, string, Face.LONGITUDINAL)
     assert side.lines == [(XY(0, -5), XY(9, -5))]
-    front = elevation.hanging(pin, string, Face.TRANSVERSE)
+    front = schematic.hanging(pin, string, Face.TRANSVERSE)
     xs = [p.x for line in front.lines for p in line]
     xs += [corner.x for disc in front.discs for corner in disc.corners]
     assert max(xs) - min(xs) == pytest.approx(0.25 if discs else 0)
@@ -145,7 +152,7 @@ def test_a_strain_string_runs_along_the_line_and_is_seen_end_on_across_it(discs:
 
 
 def test_a_frame_is_drawn_from_its_pole_tops_down() -> None:
-    (view,) = elevation.plan(TRICERATOPS).views
+    (view,) = schematic.plan(TRICERATOPS).views
     assert view.bounds.left == pytest.approx(-ft_in(20, 0).si)
     assert view.bounds.right == pytest.approx(ft_in(20, 0).si)
     assert view.bounds.top == pytest.approx(0)
@@ -164,7 +171,7 @@ def test_a_frame_is_drawn_from_its_pole_tops_down() -> None:
 def test_davit_dimensions_start_at_the_face_and_share_repeated_levels(
     pole: Pole[Any, Any], reaches: list[int], drops: list[float]
 ) -> None:
-    (front,) = elevation.plan(pole).views
+    (front,) = schematic.plan(pole).views
     assert front.ground is None
     assert [a.wire for a in front.anchors] == ["shield"]
     assert [d.label for d in front.dimensions] == [f"{v:g}\u202fft" for v in (*reaches, *drops)]
@@ -181,9 +188,9 @@ def test_a_fitted_davit_reaches_its_string_mount_in_a_pole_with_beams(
     arms = [a for a in design.crossarms if isinstance(a, Davit)]
     mounts = tuple(a.mount(face_radius=inch(6 + i)) for i, a in enumerate(arms))
     pole = replace(design, crossarms=(*arms, *TRICERATOPS.crossarms), supports=mounts)
-    (front,) = elevation.plan(pole).views
+    (front,) = schematic.plan(pole).views
     for dim, mount in zip(front.dimensions[:3], mounts, strict=True):
-        assert dim.end == elevation.point(mount.point, Face.TRANSVERSE)
+        assert dim.end == schematic.point(mount.point, Face.TRANSVERSE)
     assert [a.wire for a in front.anchors] == ["mount"] * 3
     blocks = {b.title: b for b in pages.sheet(pole).blocks}
     assert {"Crossarms", "Steel davits", "Supports", "Insulators"} <= blocks.keys()
@@ -244,13 +251,13 @@ def test_each_string_has_selectable_phase_markers_matching_its_table_rows(
 
 
 def test_ground_follows_the_datum_or_tower_feet_without_inventing_pole_heights() -> None:
-    assert elevation.ground(RAPETOSAURUS) == 0
-    assert elevation.ground(LCRA) == pytest.approx(ft_in(154, 9).si)
-    assert elevation.ground(TRICERATOPS) is None
-    assert elevation.ground(barred()) is None
+    assert schematic.ground(RAPETOSAURUS) == 0
+    assert schematic.ground(LCRA) == pytest.approx(ft_in(154, 9).si)
+    assert schematic.ground(TRICERATOPS) is None
+    assert schematic.ground(barred()) is None
     for structure in (LCRA, RAPETOSAURUS, DEINONYCHUS):
-        drawing = elevation.plan(structure)
-        assert all(view.ground == elevation.ground(structure) for view in drawing.views)
+        drawing = schematic.plan(structure)
+        assert all(view.ground == schematic.ground(structure) for view in drawing.views)
         for interactive in (False, True):
             root = ET.fromstring(elevation.draw(drawing, interactive=interactive, occurrence=""))
             ground = [node for node in root.iter() if node.get("class") == "ol-ground"]
@@ -258,7 +265,7 @@ def test_ground_follows_the_datum_or_tower_feet_without_inventing_pole_heights()
             assert all("Nominal ground" in "".join(node.itertext()) for node in ground)
             assert all(node.get("tabindex") is None for group in ground for node in group.iter())
     root = ET.fromstring(
-        elevation.draw(elevation.plan(TRICERATOPS), interactive=False, occurrence="")
+        elevation.draw(schematic.plan(TRICERATOPS), interactive=False, occurrence="")
     )
     assert not any(node.get("class") == "ol-ground" for node in root.iter())
 
@@ -330,10 +337,10 @@ def test_structure_tables_order_by_lowest_voltage_then_name_with_unknown_last() 
 
 @pytest.mark.parametrize("tower", DRAWN, ids=[tower.name for tower in DRAWN])
 def test_a_tower_s_elevations_keep_every_support_and_draw_as_svg(tower: Tower[Any]) -> None:
-    drawing = elevation.plan(tower)
+    drawing = schematic.plan(tower)
     anchors = [a for view in drawing.views if view.name == "Front" for a in view.anchors]
     assert [(a.key, a.point, a.wire) for a in anchors] == [
-        (str(i), elevation.point(support.point, Face.TRANSVERSE), elevation.role(support))
+        (str(i), schematic.point(support.point, Face.TRANSVERSE), schematic.role(support))
         for i, support in enumerate(tower.supports)
     ]
     for view in drawing.views:
@@ -353,15 +360,15 @@ def test_a_fitting_offset_from_the_steel_has_one_location_in_its_table_and_eleva
     tower = replace(barred(), supports=(mount,))
     (block,) = (block for block in pages.sheet(tower).blocks if block.title == "Supports")
     assert block.rows == [["phase", "strain", "1.5", "0.3", "8.75"]]
-    front, side = elevation.plan(tower).views
+    front, side = schematic.plan(tower).views
     (anchor,) = front.anchors
     assert (anchor.key,) == block.keys
-    assert anchor.point == elevation.point(mount.point, Face.TRANSVERSE)
+    assert anchor.point == schematic.point(mount.point, Face.TRANSVERSE)
     assert not side.anchors
 
 
 def test_side_view_uses_the_same_physical_scale() -> None:
-    drawing = elevation.plan(DEINONYCHUS)
+    drawing = schematic.plan(DEINONYCHUS)
     assert [view.name for view in drawing.views] == ["Front", "Side"]
     root = ET.fromstring(elevation.draw(drawing, interactive=False, occurrence=""))
     scales = [
@@ -388,7 +395,7 @@ def test_changing_a_panel_changes_generated_members_without_source_files() -> No
             *RAPETOSAURUS.body[1:],
         ),
     )
-    assert elevation.plan(changed).views[0].path != elevation.plan(RAPETOSAURUS).views[0].path
+    assert schematic.plan(changed).views[0].path != schematic.plan(RAPETOSAURUS).views[0].path
 
 
 def test_every_structure_with_a_drawing_has_a_figure() -> None:
@@ -420,8 +427,8 @@ def test_rus_tangent_framing_and_each_string_offered(
         assert all(isinstance(a, Beam) and a.count == count for a in pole.crossarms)
         assert len(pole.braces) == (4 if len(pole.crossarms) == 2 else 1)
         assert (
-            elevation.plan(pole).views[0].path
-            != elevation.plan(replace(pole, braces=())).views[0].path
+            schematic.plan(pole).views[0].path
+            != schematic.plan(replace(pole, braces=())).views[0].path
         )
         assert len(pole.shields) == 1
         assert len(pages.offered(pole)) == 4 * len(pole.voltages)  # TM-1A to TM-2B of each
@@ -502,9 +509,9 @@ def test_a_bundle_s_conductors_are_drawn_where_the_line_places_them() -> None:
         tower, (TM_1A_69,), [(Choice("Bundle", "twin", "twin"), (Y2TT050S1800,))]
     )
     assert option.conductors == tuple(
-        elevation.point(p, Face.TRANSVERSE) for p in hung.held(TM_1A_69, Y2TT050S1800)
+        schematic.point(p, Face.TRANSVERSE) for p in hung.held(TM_1A_69, Y2TT050S1800)
     )
-    end = elevation.point(hung.end(TM_1A_69), Face.TRANSVERSE)
+    end = schematic.point(hung.end(TM_1A_69), Face.TRANSVERSE)
     left, right = sorted(option.conductors)
     assert option.lines == ((end, left), (end, right), (left, right))  # the plate
 
@@ -512,7 +519,7 @@ def test_a_bundle_s_conductors_are_drawn_where_the_line_places_them() -> None:
 def test_a_strain_yoke_is_a_frame_through_its_conductors() -> None:
     end = XY(0.0, 0.0)
     held = [XY(-0.2, 0.0), XY(0.2, 0.0)]
-    frame = elevation.plate(end, held, hangs=False)
+    frame = schematic.plate(end, held, hangs=False)
     assert {frozenset(line) for line in frame} == {frozenset(held)}  # end to end, closed
     pin = Support(Wire.PHASE, Point(m(0), m(0), m(0)), Hold.STRAIN)
     across = sorted(round(p.across.si, 9) for p in pin.held(None, Y2DT060S1800))
@@ -520,7 +527,7 @@ def test_a_strain_yoke_is_a_frame_through_its_conductors() -> None:
 
 
 def test_a_mount_a_phase_hangs_from_is_marked_as_a_mount() -> None:
-    (view,) = elevation.plan(TRICERATOPS).views
+    (view,) = schematic.plan(TRICERATOPS).views
     held = TRICERATOPS.supports
     marked = [(a.hangs, anc.wire) for a, anc in zip(held, view.anchors, strict=True)]
     assert {wire for hangs, wire in marked if hangs} == {"mount"}

@@ -5,22 +5,23 @@ module only decodes the larger drawing tables kept alongside those declarations.
 """
 
 import json
-from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import cached_property
 from importlib.resources import files
-from typing import Any, overload
+from typing import Any
 
-from openline.materials import Steel
+from openline.materials import Aluminum, Concrete, Copper, Glass, Steel
+from openline.structures.connections import BoltGroup, Connection, Incidence, Inventory
 from openline.structures.geometry import Point
 from openline.structures.schedule import (
     Bolt,
     Component,
     Cylinder,
     EqualAngle,
+    Owner,
     Piece,
     Prism,
     Schedule,
+    Solid,
     Tube,
 )
 from openline.units import Density, m
@@ -66,42 +67,60 @@ def steel(name: str, *, density: Density) -> tuple[dict[str, Any], dict[str, Sch
     return drawing, groups
 
 
-@dataclass(frozen=True)
-class Details(Sequence[Component]):
-    """Load components on first access. Looking up a tower only needs its framing."""
+def _solid(row: list[Any]) -> Solid:
+    kind, a, b, *sizes = row
+    match kind:
+        case "prism":
+            return _prism(a, b)
+        case "bolt":
+            return Bolt(point(a), point(b), diameter=m(sizes[0]))
+        case "cyl":
+            return Cylinder(point(a), point(b), radius=m(sizes[0]))
+        case "tube":
+            closed, finish = sizes
+            return Tube(tuple(map(point, a)), tuple(map(m, b)), closed, finish)
+        case _:
+            raise ValueError(f"unknown component geometry {kind!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class InventoryFile:
+    """Defer loading the complete drawing until a tower's details are requested."""
 
     name: str
 
-    @cached_property
-    def _items(self) -> tuple[Component, ...]:
+    def __call__(self) -> Inventory:
         data = json.loads((_DATA / self.name / "details.json").read_text(encoding="utf8"))
-        items = []
-        for group, name, phase, kind, a, b, *sizes in data:
-            shape: Prism | Bolt | Cylinder | Tube
-            match kind:
-                case "prism":
-                    shape = _prism(a, b)
-                case "bolt":
-                    shape = Bolt(point(a), point(b), diameter=m(sizes[0]))
-                case "cyl":
-                    shape = Cylinder(point(a), point(b), radius=m(sizes[0]))
-                case "tube":
-                    closed, finish = sizes
-                    shape = Tube(tuple(map(point, a)), tuple(map(m, b)), closed, finish)
-                case _:
-                    raise ValueError(f"unknown component geometry {kind!r}")
-            items.append(Component(group, name, shape, phase=phase))
-        return tuple(items)
-
-    def __len__(self) -> int:
-        return len(self._items)
-
-    @overload
-    def __getitem__(self, index: int) -> Component: ...
-    @overload
-    def __getitem__(self, index: slice) -> tuple[Component, ...]: ...
-    def __getitem__(self, index: int | slice) -> Component | tuple[Component, ...]:
-        return self._items[index]
+        materials = {c.__name__: c for c in (Aluminum, Concrete, Copper, Glass, Steel)}
+        return Inventory(
+            components=tuple(
+                Component(
+                    mark=mark,
+                    name=name,
+                    group=group,
+                    owner=Owner[owner],
+                    support=support,
+                    phase=phase,
+                    material=materials[material] if material else None,
+                    shapes=tuple(map(_solid, shapes)),
+                )
+                for mark, group, name, owner, support, phase, material, shapes in data["components"]
+            ),
+            connections=tuple(
+                Connection(
+                    mark=mark,
+                    name=name,
+                    point=point(at),
+                    members=tuple(Incidence(member, end) for member, end in members),
+                    parts=tuple(parts),
+                    bolt_groups=tuple(
+                        BoltGroup(bolts=tuple(marks), members=tuple(pieces), parts=tuple(items))
+                        for marks, pieces, items in assignments
+                    ),
+                )
+                for mark, name, at, members, parts, assignments in data["connections"]
+            ),
+        )
 
     def __str__(self) -> str:
-        return "Component geometry"
+        return "Component and connection drawing"

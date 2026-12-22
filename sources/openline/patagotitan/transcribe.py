@@ -13,9 +13,9 @@ import sys
 import tomllib
 from collections import defaultdict
 from pathlib import Path
-from unittest.mock import patch
 
-import numpy as np
+from components import Components, build
+from joints import Joints, lattice
 
 REPO = Path(__file__).resolve().parents[3]
 DATA = REPO / "src/openline/catalog/structures/_data/patagotitan"
@@ -33,53 +33,6 @@ def source_files(directory: Path):
             raise ValueError(f"review the changed source before transcribing {path.name}")
         paths.append(path)
     return paths
-
-
-def survey(source):
-    """Record unrounded sections, grip endpoints and paths before mesh tessellation."""
-    traces = {}
-    phases = {}
-    sweep = source.sweep
-    assembly = source.phase_assembly
-
-    class Survey(source.Lattice):
-        def __init__(self, model):
-            super().__init__(model)
-            model.fasteners = self.bolts
-
-        def _angle(self, q0, q1, u, v, b, t, group, role, wp):
-            super()._angle(q0, q1, u, v, b, t, group, role, wp)
-            self.m.members[-1]["dimensions"] = [b, t]
-
-    def trace(path, radius, *args, **kwargs):
-        mesh = sweep(path, radius, *args, **kwargs)
-        radii = np.broadcast_to(radius, len(path))
-        # Keep a reference to the original mesh until the model has finished merging.
-        traces[id(mesh)] = (mesh, path, radii, kwargs.get("closed", False))
-        return mesh
-
-    def phase(model, params, x):
-        # Tag only geometry emitted by this call. Proximity alone cannot identify
-        # an assembly or tell whether a particular fitting is energized.
-        label = {-params.phase_spacing: "A", 0: "B", params.phase_spacing: "C"}[x]
-        first = len(model.solids)
-        starts = {key: len(items) for key, items in model.buf.items()}
-        center = assembly(model, params, x)
-        for solid in model.solids[first:]:
-            phases[id(solid)] = label
-        for key, items in model.buf.items():
-            for mesh in items[starts.get(key, 0) :]:
-                phases[id(mesh)] = label
-        return center
-
-    with (
-        patch.object(source, "Lattice", Survey),
-        patch.object(source, "sweep", trace),
-        patch.object(source, "phase_assembly", phase),
-        patch.object(source, "signs", lambda *args: None),  # render-only lettering
-    ):
-        model = source.build_tower()
-    return model, traces, phases
 
 
 def verify(model, table, spec):
@@ -116,28 +69,11 @@ def verify(model, table, spec):
     return members
 
 
-def sweep_name(group, finish, radii, closed):
-    if closed:
-        return {0.030: "grading ring", 0.028: "bundle shield ring"}[float(radii[0])]
-    if group == "Conductors" and finish == "alu":
-        return "armour rod"
-    if finish == "conductor":
-        return "wire stub"
-    if group == "Hardware" and len(set(radii)) > 1:
-        return "clamp"
-    if group == "ShieldWires" and len(set(radii)) > 1:
-        return "shield clamp"
-    if group == "ShieldWires" and radii[0] == 0.006:
-        return "damper cable"
-    return "sweep"
-
-
-def geometry(model, members, traces, phases):
+def geometry(model, members, parts):
     """Separate scheduled angles and optional details, retaining the source order."""
     groups = defaultdict(list)
-    details = []
     for solid in model.solids:
-        kind, group, name, a, b, *args = solid
+        kind, group, name, a, b, *_ = solid
         mark = name.split()[0]
         if mark in members:
             row = members.pop(mark)
@@ -155,22 +91,14 @@ def geometry(model, members, traces, phases):
                 ]
             )
         else:
-            details.append([group, name, phases.get(id(solid)), kind, a, b, *args])
+            parts.solid(solid)
 
-    for p, normal, outer, inner, diameter in model.fasteners:
-        details.append(
-            ["Bolts", "bolt", None, "bolt", p + normal * outer, p - normal * inner, diameter]
-        )
-
-    for (group, finish), meshes in model.buf.items():
-        for mesh in meshes:
-            if id(mesh) not in traces:
-                continue
-            _, path, radii, closed = traces[id(mesh)]
-            name = sweep_name(group, finish, radii, closed)
-            details.append([group, name, phases.get(id(mesh)), "tube", path, radii, closed, finish])
-
-    if members or sum(map(len, groups.values())) != 580 or len(details) != 5884:
+    for i, (p, normal, outer, inner, diameter) in enumerate(model.fasteners):
+        shape = ["bolt", p + normal * outer, p - normal * inner, diameter]
+        owner = "FOUNDATION" if i in model.footing_bolts else "TOWER"
+        parts.add("Bolts", "bolt", shape, owner, material="Steel")
+    parts.fittings(model)
+    if members or sum(map(len, groups.values())) != 580:
         raise ValueError("incomplete transcription")
     info = model.info
     drawing = dict(
@@ -181,7 +109,7 @@ def geometry(model, members, traces, phases):
         shields=info["shield"],
         pins={key: info["hang"][key] for key in ("hx", "z_hang", "ear", "drop")},
     )
-    return drawing, groups, details
+    return drawing, groups
 
 
 def encode(data):
@@ -204,12 +132,16 @@ def main():
     sys.path.insert(0, str(archive) + "/pylon765")
     import tower
 
-    model, traces, phases = survey(tower)
+    parts, joints = Components(), Joints()
+    model = build(tower, lattice(tower, joints), parts)
     members = verify(model, table, json.loads(spec.read_text("utf8")))
-    drawing, groups, details = geometry(model, members, traces, phases)
+    drawing, groups = geometry(model, members, parts)
+    hardware = records(parts.components)
+    connections = records(joints.records(parts))
+    details = '{"components":' + hardware + ',\n"connections":' + connections + "}"
     tables = ",\n".join(f"{encode(name)}:{records(rows)}" for name, rows in groups.items())
     steel = encode(drawing)[:-1] + ',\n"groups":{\n' + tables + "\n}}"
-    for filename, data in (("steel.json", steel), ("details.json", records(details))):
+    for filename, data in (("steel.json", steel), ("details.json", details)):
         path = DATA / filename
         if args.check:
             if path.read_text("utf8") != data + "\n":

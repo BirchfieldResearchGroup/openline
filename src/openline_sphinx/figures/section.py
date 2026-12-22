@@ -7,12 +7,12 @@ import math
 
 from openline.conductors import Conductor
 from openline.conductors.strands import Band, Layer, Ring, Round, Strand, layout
+from openline.drawing._svg import XY, dimension, number
 from openline.materials import Metal
 from openline.records import Missing
 from openline.units import mm, mm2
 
 from . import metals, svg
-from .svg import XY, number
 
 RADIUS = 100.0  # the conductor's, in drawing units
 GAP = 0.8  # drawing units between trapezoidal wires, and between their layers
@@ -113,7 +113,7 @@ def section(record: Conductor, title: str, *, interactive: bool, occurrence: str
         box = (-110.0, -110.0, 220.0, 220.0)
     else:
         diameter = f"Ø {record.diameter.to(mm):.4g} {mm.symbol}"
-        body += svg.dimension(XY(-RADIUS, 0), XY(RADIUS, 0), diameter, RADIUS + 14)
+        body += dimension(XY(-RADIUS, 0), XY(RADIUS, 0), diameter, RADIUS + 14)
         box = (-110.0, -140.0, 220.0, 250.0)
     return svg.svg(
         "section",

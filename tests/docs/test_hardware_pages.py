@@ -13,6 +13,7 @@ from openline import catalog
 from openline.catalog.hardware import disc_string, yoke
 from openline.catalog.structures.frame import TRICERATOPS
 from openline.catalog.structures.tower import BRACHIOSAURUS
+from openline.drawing import _elevation as schematic
 from openline.hardware import DiscString, Yoke
 from openline.structures.geometry import Face, Point
 from openline.structures.supports import Hold, Support, Wire
@@ -141,8 +142,8 @@ def test_a_string_is_drawn_alone_as_it_is_on_a_structure() -> None:
     string = disc_string.TM_1A_230_12
     support = Support(Wire.PHASE, Point(m(0), m(0), m(0)), Hold.SUSPENSION)
     (view,) = elevation.hung(string).views
-    drawn = elevation.hanging(support, string, Face.TRANSVERSE)
-    assert view.path == elevation.paths(drawn.lines)
+    drawn = schematic.hanging(support, string, Face.TRANSVERSE)
+    assert view.path == schematic.paths(drawn.lines)
     assert view.discs == tuple(drawn.discs)
 
 

@@ -17,10 +17,11 @@ from openline.environment import Earth
 from openline.hardware import bundled
 from openline.lines import Circuit, Line, Phase, Shield, Strung
 from openline.matching import candidates
-from openline.materials import Glass, Steel
+from openline.materials import Concrete, Glass, Steel
 from openline.records import Missing
 from openline.structures import Tower
-from openline.structures.schedule import Bolt, Cylinder, Prism, Tube
+from openline.structures.connections import Incidence
+from openline.structures.schedule import Bolt, Cylinder, Owner, Prism, Schedule, Tube
 from openline.structures.supports import Hold, VSeat
 
 
@@ -68,26 +69,37 @@ def test_the_angle_schedule_uses_unrounded_sections_and_cut_faces() -> None:
 
 def test_detail_inventory_distinguishes_geometry_from_parts() -> None:
     items = PATAGOTITAN.details
-    assert len(items) == 5884
+    components = PATAGOTITAN.components
+    assert len(items) == 6699
+    assert len(components) == 6135
     assert items[0] is PATAGOTITAN.details[0]
+    assert all(components[i.mark] is i.component and i.shape in i.component.shapes for i in items)
     assert Counter(type(i.shape) for i in items) == {
         Bolt: 4600,
-        Prism: 661,
-        Cylinder: 260,
-        Tube: 363,
+        Prism: 1290,
+        Cylinder: 418,
+        Tube: 391,
     }
-    names = Counter(i.name for i in items)
+    names = Counter(i.name for i in components.values())
     assert names["drilled pier"] == 4
+    assert names["step bolt"] == 162
+    assert names["guard arm"] == 8
     assert names["gusset"] == 500
     assert names["shed envelope"] == 210
     assert names["clamp"] == 18
     assert names["armour rod"] == 216
     assert names["grading ring"] == names["bundle shield ring"] == 6
     assert names["damper cable"] == 8
-    for phase in "ABC":
-        assembly = Counter(i.name for i in items if i.phase == phase)
-        assert assembly.total() == 194
-        assert assembly["bundle yoke"] == 1
+    assert names["damper weight"] == 16
+    assert names["wire stub"] == 20
+    assert all(len(c.shapes) == 5 for c in components.values() if c.name == "clamp")
+    for index, phase in enumerate("ABC", start=2):
+        installed = [c for c in components.values() if c.phase == phase]
+        assert {c.support for c in installed} == {index}
+        assembly = Counter(i.name for i in installed)
+        assert assembly.total() == 195
+        assert assembly["bundle yoke"] == assembly["yoke neck"] == 1
+        assert assembly["socket clevis"] == assembly["socket barrel"] == 2
         assert assembly["grading ring"] == assembly["bundle shield ring"] == 2
         assert assembly["clamp"] == assembly["wire stub"] == 6
         assert assembly["shed envelope"] == 70
@@ -103,6 +115,58 @@ def test_detail_inventory_distinguishes_geometry_from_parts() -> None:
         20: 1652,
         22: 648,
     }
+
+
+def test_joint_inventory_retains_documented_incidences_and_unique_bolt_groups() -> None:
+    tower = PATAGOTITAN
+    joints = tower.connections
+    assert len(joints) == 680
+    pieces = {p.mark: p for s in tower.schedules for p in s.pieces}
+    participants = {i.member for j in joints for i in j.members}
+    # The four side struts at the waist have no documented connections.
+    assert set(pieces) - participants == {"BO025", "BO026", "BO027", "BO028"}
+    bolts = [mark for j in joints for mark in j.bolts]
+    assert len(bolts) == len(set(bolts)) == 4600
+    assert set(bolts) == {d.mark for d in tower.details if isinstance(d.shape, Bolt)}
+    assert not any(j.holes for j in joints)
+    # Six bolts fasten this brace to its gusset. The first three also pass
+    # through the flange. Fourteen other bolts belong to the gusset and leg.
+    first = next(j for j in joints if "gusset-1" in j.parts)
+    assert [g.members for g in first.bolt_groups] == [("BO030", "LE003"), ("BO030",), ("LE003",)]
+    assert [len(g.bolts) for g in first.bolt_groups] == [3, 3, 14]
+    assert all(g.parts == ("gusset-1",) for g in first.bolt_groups)
+    splice = next(j for j in joints if j.name == "leg splice")
+    assert splice.members == (Incidence("LE001", "end"), Incidence("LE002", "start"))
+    assert len(splice.bolts) == 24
+    assert [tower.components[p].name for p in splice.parts] == ["splice plate"] * 4
+    for member in splice.members:
+        assert splice.offset(pieces[member.member]).to(u.mm) == pytest.approx(2.059, abs=0.001)
+    crossings = [j for j in joints if j.name == "crossing"]
+    assert len(crossings) == 36
+    for joint in crossings:
+        assert [i.at for i in joint.members] == ["through", "through"]
+        assert all(joint.offset(pieces[i.member]).si < 1e-9 for i in joint.members)
+        assert len(joint.bolts) == 1
+        assert tower.components[joint.parts[0]].name == "ring filler"
+
+
+def test_each_footing_and_its_ground_bond_are_attached_to_one_leg() -> None:
+    tower = PATAGOTITAN
+    footings = [j for j in tower.connections if j.name == "footing"]
+    bonds = [j for j in tower.connections if j.name == "leg bond"]
+    assert len(footings) == len(bonds) == 4
+    for leg, footing, bond in zip(tower.legs, footings, bonds, strict=True):
+        assert isinstance(leg.construction, Schedule)
+        start = leg.construction.pieces[0].mark
+        assert footing.members == (Incidence(start, "start"),)
+        assert bond.members == (Incidence(start, "through"),)
+        pier = tower.components[footing.parts[0]]
+        assert pier.owner is Owner.FOUNDATION
+        assert pier.material is Concrete
+        assert len(bond.bolts) == 2
+        assert all(
+            tower.components[mark].owner is Owner.FOUNDATION for mark in (*bond.parts, *bond.bolts)
+        )
 
 
 def test_string_legs_terminate_at_their_own_pins() -> None:

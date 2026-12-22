@@ -21,13 +21,13 @@ from collections.abc import Iterator
 
 from openline.conductors import Conductor
 from openline.conductors.strands import Band, Hand, HelicalBand, Helix, Layer, Ring, Strand
+from openline.drawing._svg import XY, dimension, number
 from openline.materials import Metal
 from openline.records import Missing
 from openline.units import mm
 
 from . import metals, svg
 from .section import wire
-from .svg import XY, number
 
 DIAMETER = 100.0  # the conductor's, in drawing units
 OUTER, STEP = 1.6, 0.8  # how far its outer layer runs, and each within it further, in diameters
@@ -292,7 +292,7 @@ def cutback(record: Conductor, title: str, *, interactive: bool, occurrence: str
             )
     half = DIAMETER / 2
     diameter = f"Ø {record.diameter.to(mm):.4g} {mm.symbol}"
-    body = f"<defs>{''.join(defs)}</defs>{''.join(groups)}" + svg.dimension(
+    body = f"<defs>{''.join(defs)}</defs>{''.join(groups)}" + dimension(
         XY(0, -half), XY(0, half), diameter, -14
     )
     return svg.svg(

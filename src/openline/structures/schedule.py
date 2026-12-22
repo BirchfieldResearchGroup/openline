@@ -5,16 +5,29 @@ even at one connection, so a schedule implies no analysis joints.
 """
 
 import math
+from enum import Enum, auto
 from itertools import pairwise
 from typing import ClassVar, Literal
 
-from openline.materials import Steel
+from openline.materials import Material, Steel
 from openline.records import Record
 from openline.structures.geometry import Point
 from openline.structures.members import Member
 from openline.units import Area, Density, Length, Mass, kg, m, m2
 
-__all__ = ["Bolt", "Component", "Cylinder", "EqualAngle", "Piece", "Prism", "Schedule", "Tube"]
+__all__ = [
+    "Bolt",
+    "Component",
+    "Cylinder",
+    "Detail",
+    "EqualAngle",
+    "Owner",
+    "Piece",
+    "Prism",
+    "Schedule",
+    "Solid",
+    "Tube",
+]
 
 
 class EqualAngle(Record, kw_only=False):
@@ -186,14 +199,103 @@ class Tube(Record, kw_only=False):
             raise ValueError("invalid tube radius")
 
 
-class Component(Record, kw_only=False):
-    """One geometric detail. Several details can describe the same physical item."""
+type Solid = Prism | Cylinder | Bolt | Tube
 
+
+class Owner(Enum):
+    """What supplies a component in an installed line."""
+
+    TOWER = auto()
+    """Permanent framing, plates, bolts and fittings."""
+    FOUNDATION = auto()
+    """Footings and their grounding hardware."""
+    STRING = auto()
+    """The insulator string and its end fittings."""
+    YOKE = auto()
+    """The yoke assembly, including its clamps."""
+    CONDUCTOR = auto()
+    """A length of phase or shield wire shown in the drawing."""
+    ARMOUR = auto()
+    """Rods protecting a wire at a clamp."""
+    SHIELD = auto()
+    """The clamp at a shield support."""
+    DAMPER = auto()
+    """Vibration damper hardware."""
+
+
+class Component(Record):
+    """One marked physical item, which may require several shapes to describe."""
+
+    mark: str
+    """Unique identifier within the drawing."""
     group: str
     """Drawing group."""
     name: str
-    """Item description, repeated for like details."""
-    shape: Prism | Cylinder | Bolt | Tube
-    """The geometry in structure coordinates."""
+    """Description, repeated for like items."""
+    shapes: tuple[Solid, ...]
+    """Solids in structure coordinates, in drawing order."""
+    owner: Owner = Owner.TOWER
+    """The part of the installation this belongs to."""
+    support: int | None = None
+    """Zero-based index into the structure's supports for installed hardware and wires."""
     phase: str | None = None
-    """Phase assembly that owns this detail, where known. This says nothing about voltage."""
+    """Phase label on the drawing, where given. This says nothing about voltage."""
+    material: type[Material] | None = None
+    """Material where specified, including its grade where known."""
+
+    def __post_init__(self) -> None:
+        if not all(v.strip() for v in (self.mark, self.name, self.group)) or not self.shapes:
+            raise ValueError("a component requires a mark, name, group and geometry")
+        if not all(isinstance(shape, Prism | Cylinder | Bolt | Tube) for shape in self.shapes):
+            raise ValueError("invalid solid in component geometry")
+        if not isinstance(self.owner, Owner):
+            raise ValueError("unknown component owner")
+        if self.support is not None and (type(self.support) is not int or self.support < 0):
+            raise ValueError("a support index must be a nonnegative integer")
+        if self.owner not in (Owner.TOWER, Owner.FOUNDATION) and self.support is None:
+            raise ValueError("installed hardware needs a support")
+        if self.phase is not None and (not self.phase.strip() or self.support is None):
+            raise ValueError("a phase label needs a support")
+
+
+class Detail(Record, kw_only=False):
+    """One solid of a component, as returned by a tower's ``details``."""
+
+    component: Component
+    """The physical item."""
+    shape: Solid
+    """Its geometry in structure coordinates."""
+
+    def __post_init__(self) -> None:
+        if self.shape not in self.component.shapes:
+            raise ValueError("the solid is not part of this component")
+
+    @property
+    def mark(self) -> str:
+        """The physical item's identifier, shared by its solids."""
+        return self.component.mark
+
+    @property
+    def name(self) -> str:
+        """Item description."""
+        return self.component.name
+
+    @property
+    def group(self) -> str:
+        """Drawing group."""
+        return self.component.group
+
+    @property
+    def owner(self) -> Owner:
+        """What supplies the item when installed."""
+        return self.component.owner
+
+    @property
+    def support(self) -> int | None:
+        """The item's support index, if any."""
+        return self.component.support
+
+    @property
+    def phase(self) -> str | None:
+        """Phase label, if any."""
+        return self.component.phase
