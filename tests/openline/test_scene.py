@@ -67,10 +67,10 @@ def test_span_reuses_shapes_but_separates_stations(installed_span: geometry.Asse
     assert not first
     wire = installed_span.wires[0]
     assert wire.phase
-    phase = unpack(view.isolate(phase=wire.phase, group="Conductors").glb())
+    phase = unpack(view.select(phase=wire.phase, group="Conductors").glb())
     assert len(occurrences(phase)) == 6
-    near = view.isolate(connection="J0001", station=u.m(0))
-    far = view.isolate(station=wire.span).isolate(connection="J0001")
+    near = view.select(connection="J0001", station=u.m(0))
+    far = view.select(station=wire.span).select(connection="J0001")
     for scene, station in ((near, 0.0), (far, wire.span.si)):
         subset = unpack(scene.glb())
         assert len(occurrences(subset)) == 30
@@ -138,7 +138,7 @@ def test_all_fasteners_and_connections_retain_identity(tower_scene: drawing.Scen
 def test_selection_intersects_without_mutating_or_dangling_links(
     tower_scene: drawing.Scene,
 ) -> None:
-    data = unpack(tower_scene.isolate(connection="J0001").glb())
+    data = unpack(tower_scene.select(connection="J0001").glb())
     parts = occurrences(data)
     assert len(parts) == 30
     (joint,) = [j for j in connections(data) if not j.get("partial")]
@@ -150,16 +150,16 @@ def test_selection_intersects_without_mutating_or_dangling_links(
         assert set(j["parts"]) <= parts.keys()
         for group in j["boltGroups"]:
             assert set(group["members"] + group["parts"] + group["bolts"]) <= parts.keys()
-    selected = tower_scene.isolate(connection="J0001").isolate(group="Bolts")
+    selected = tower_scene.select(connection="J0001").select(group="Bolts")
     assert len(occurrences(unpack(selected.glb()))) == 24
     with pytest.raises(Missing):
-        selected.isolate(mark="LE001")
-    assert len(occurrences(unpack(tower_scene.isolate(group="Bolts").glb()))) == 4600
+        selected.select(mark="LE001")
+    assert len(occurrences(unpack(tower_scene.select(group="Bolts").glb()))) == 4600
     assert (
-        tower_scene.isolate(mark="BR001").glb()
-        == drawing.scene(PATAGOTITAN).isolate(mark="BR001").glb()
+        tower_scene.select(mark="BR001").glb()
+        == drawing.scene(PATAGOTITAN).select(mark="BR001").glb()
     )
-    assert len(connections(unpack(tower_scene.isolate(mark="BR001").glb()))) == 26
+    assert len(connections(unpack(tower_scene.select(mark="BR001").glb()))) == 26
 
 
 def test_supplied_material_and_owners_reach_the_assembly() -> None:
@@ -175,7 +175,7 @@ def test_supplied_material_and_owners_reach_the_assembly() -> None:
 
 
 def test_save_writes_the_selected_glb(tower_scene: drawing.Scene, tmp_path: Path) -> None:
-    part = tower_scene.isolate(mark="LE001")
+    part = tower_scene.select(mark="LE001")
     target = tmp_path / "leg.glb"
     part.save(target)
     assert target.read_bytes() == part.glb()

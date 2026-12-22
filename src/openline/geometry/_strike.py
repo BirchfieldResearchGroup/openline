@@ -18,7 +18,7 @@ from ._model import Item, Segment
 
 
 class Strike(Record):
-    """Nearest modeled surfaces for a phase at one tower, in drawing coordinates."""
+    """Where a phase comes closest to the tower steel."""
 
     phase: str
     """Phase label on the tower drawing."""
@@ -88,11 +88,10 @@ def _separation(tube: Tube, solid: Prism | Bolt | Cylinder) -> float:
 
 
 def strike(tower: Tower[Any], phase: str) -> Strike:
-    """Find a static line-end to steel gap for the selected drawing phase.
+    """Shortest gap in still air from a phase to the tower steel.
 
-    Uses documented conductors, armour, yoke assemblies and field control
-    rings against permanent steel. Excludes insulation, string internals and
-    unclassified surfaces. Requires the Open CASCADE bindings in openline[step].
+    Includes the conductors, armour, yoke fittings and rings shown on the tower.
+    Excludes the string interiors. Requires ``openline[step]``.
     """
     from . import assemble
 

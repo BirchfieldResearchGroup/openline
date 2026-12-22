@@ -5,6 +5,7 @@ import math
 from collections.abc import Iterable, Sequence
 from typing import Literal
 
+from openline.conductors import Conductor
 from openline.materials import Glass, Porcelain
 from openline.records import Design, Record
 from openline.structures.supports import Hold, Support, VSeat
@@ -68,18 +69,14 @@ class Bundle(Record, kw_only=False):
 
 
 class WireFitting(Record):
-    """A fitting selected for one nominal wire diameter."""
+    """A fitting around a wire."""
 
     diameter: Length
-    """Diameter of the wire it fits."""
+    """Nominal wire diameter in the drawing."""
 
     def __post_init__(self) -> None:
         if not isinstance(self.diameter, Length) or not 0 < self.diameter.si < math.inf:
             raise ValueError("wire diameter must be a positive finite length")
-
-    def fits(self, diameter: Length) -> bool:
-        """Whether the wire has the specified nominal size."""
-        return math.isclose(self.diameter.si, diameter.si, rel_tol=0, abs_tol=1e-9)
 
 
 class Clamp(WireFitting):
@@ -375,31 +372,30 @@ class Yoke(Hardware):
 
 
 class Mounting(Record):
-    """The support and equipment a set of detail shapes was drawn for.
-
-    The original attachment points locate the shapes even if a new installation moves
-    the support. A line selects its own hardware independently of this drawing.
-    """
+    """What the drawing shows at a support."""
 
     at: Support
-    """The support in the drawing's coordinates."""
+    """The support where it was drawn."""
+    conductor: Conductor | None = None
+    """The conductor, where the drawing identifies it."""
     insulator: InsulatorString | None = None
     """The insulator string shown, where identified."""
     yoke: Yoke | None = None
     """The bundle yoke shown, where identified."""
-    diameter: Length | None = None
-    """Diameter of the wire the fittings are drawn around."""
 
     def __post_init__(self) -> None:
-        if self.diameter is not None and not 0 < self.diameter.si < math.inf:
-            raise ValueError("a mounting needs a positive finite wire diameter")
+        if self.conductor is not None and not isinstance(self.conductor, Conductor):
+            raise TypeError("expected a conductor at the support")
         for fitting in (self.insulator, self.yoke):
             if fitting is not None and not fitting.fits(self.at):
                 raise ValueError(f"{fitting.title} does not fit the drawn support")
 
     def __str__(self) -> str:
         return ", ".join(
-            [str(self.at), *(h.title for h in (self.insulator, self.yoke) if h is not None)]
+            [
+                str(self.at),
+                *(h.title for h in (self.conductor, self.insulator, self.yoke) if h is not None),
+            ]
         )
 
 

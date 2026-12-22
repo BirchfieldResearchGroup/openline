@@ -20,7 +20,7 @@ from openline.structures.connections import Connection, Inventory
 from openline.structures.geometry import Point
 from openline.structures.members import Bar, Beam, Davit, PoleProfile
 from openline.structures.panels import Base, Body, Crossarm, Head, Leg, Part, Peak
-from openline.structures.schedule import Component, Detail, Piece, Schedule
+from openline.structures.schedule import Component, Piece, Schedule
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import Angle, Length, Voltage
 
@@ -251,7 +251,7 @@ class Tower[D: Datum](Structure[D]):
 
     @property
     def pieces(self) -> Mapping[str, Piece]:
-        """Scheduled angles indexed by the piece marks used in connection incidences."""
+        """Its angles by piece mark."""
         return MappingProxyType(self._pieces)
 
     @cached_property
@@ -264,18 +264,13 @@ class Tower[D: Datum](Structure[D]):
 
     @property
     def components(self) -> Mapping[str, Component]:
-        """Physical items in the drawing indexed by mark, separate from scheduled angles."""
+        """Its other parts by mark."""
         return self._inventory.by_mark
 
     @property
     def connections(self) -> tuple[Connection, ...]:
-        """Documented physical connections, in drawing order."""
+        """Its connections in drawing order."""
         return self._inventory.connections
-
-    @property
-    def details(self) -> tuple[Detail, ...]:
-        """Individual solids of the components, each linked to its physical item."""
-        return self._inventory.details
 
     @property
     def schedules(self) -> tuple[Schedule, ...]:

@@ -20,7 +20,6 @@ __all__ = [
     "Bolt",
     "Component",
     "Cylinder",
-    "Detail",
     "EqualAngle",
     "Owner",
     "Piece",
@@ -225,7 +224,7 @@ class Owner(Enum):
 
 
 class Component(Record):
-    """One marked physical item, which may require several shapes to describe."""
+    """A part with one mark and one or more solids."""
 
     mark: str
     """Unique identifier within the drawing."""
@@ -263,46 +262,3 @@ class Component(Record):
             raise ValueError("installed hardware needs a support")
         if self.phase is not None and (not self.phase.strip() or self.support is None):
             raise ValueError("a phase label needs a support")
-
-
-class Detail(Record, kw_only=False):
-    """One solid of a component, as returned by a tower's ``details``."""
-
-    component: Component
-    """The physical item."""
-    shape: Solid
-    """Its geometry in structure coordinates."""
-
-    def __post_init__(self) -> None:
-        if self.shape not in self.component.shapes:
-            raise ValueError("the solid is not part of this component")
-
-    @property
-    def mark(self) -> str:
-        """The physical item's identifier, shared by its solids."""
-        return self.component.mark
-
-    @property
-    def name(self) -> str:
-        """Item description."""
-        return self.component.name
-
-    @property
-    def group(self) -> str:
-        """Drawing group."""
-        return self.component.group
-
-    @property
-    def owner(self) -> Owner:
-        """What supplies the item when installed."""
-        return self.component.owner
-
-    @property
-    def support(self) -> int | None:
-        """The item's support index, if any."""
-        return self.component.support
-
-    @property
-    def phase(self) -> str | None:
-        """Phase label, if any."""
-        return self.component.phase

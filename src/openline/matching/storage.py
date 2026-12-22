@@ -134,8 +134,6 @@ def write(directory: Path, voltage: Voltage) -> None:
         shield = None
         if table.shields:
             wire = table.shields[0]
-            if not isinstance(wire.conductor, Conductor):
-                raise ValueError("matching tables require catalog shield conductors")
             shield = (catalog.reference(wire.conductor), wire.strung.tension.si)
         records.append(
             dict(structure=catalog.reference(table.structure), rows=len(table.way), shield=shield)

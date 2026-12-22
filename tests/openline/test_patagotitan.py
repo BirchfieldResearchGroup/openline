@@ -67,14 +67,13 @@ def test_the_angle_schedule_uses_unrounded_sections_and_cut_faces() -> None:
     assert len(brace.solid.first) == len(brace.solid.last) == 6
 
 
-def test_detail_inventory_distinguishes_geometry_from_parts() -> None:
-    items = PATAGOTITAN.details
+def test_component_marks_and_shapes() -> None:
     components = PATAGOTITAN.components
-    assert len(items) == 6699
+    shapes = [shape for part in components.values() for shape in part.shapes]
     assert len(components) == 6135
-    assert items[0] is PATAGOTITAN.details[0]
-    assert all(components[i.mark] is i.component and i.shape in i.component.shapes for i in items)
-    assert Counter(type(i.shape) for i in items) == {
+    assert all(mark == part.mark for mark, part in components.items())
+    assert len(shapes) == 6699
+    assert Counter(map(type, shapes)) == {
         Bolt: 4600,
         Prism: 1290,
         Cylinder: 418,
@@ -103,10 +102,10 @@ def test_detail_inventory_distinguishes_geometry_from_parts() -> None:
         assert assembly["grading ring"] == assembly["bundle shield ring"] == 2
         assert assembly["clamp"] == assembly["wire stub"] == 6
         assert assembly["shed envelope"] == 70
-    rings = [s for item in items if isinstance(s := item.shape, Tube) and s.closed]
+    rings = [s for s in shapes if isinstance(s, Tube) and s.closed]
     assert len(rings) == 12
     assert {s.radii[0] for s in rings} == {u.mm(28), u.mm(30)}
-    bolts = [i.shape for i in items if isinstance(i.shape, Bolt)]
+    bolts = [s for s in shapes if isinstance(s, Bolt)]
     assert all(b.grip.si > 0 for b in bolts)
     assert Counter(round(b.diameter.to(u.mm)) for b in bolts) == {
         12: 8,
@@ -127,7 +126,9 @@ def test_joint_inventory_retains_documented_incidences_and_unique_bolt_groups() 
     assert set(pieces) - participants == {"BO025", "BO026", "BO027", "BO028"}
     bolts = [mark for j in joints for mark in j.bolts]
     assert len(bolts) == len(set(bolts)) == 4600
-    assert set(bolts) == {d.mark for d in tower.details if isinstance(d.shape, Bolt)}
+    assert set(bolts) == {
+        c.mark for c in tower.components.values() if any(isinstance(s, Bolt) for s in c.shapes)
+    }
     assert not any(j.holes for j in joints)
     # Six bolts fasten this brace to its gusset. The first three also pass
     # through the flange. Fourteen other bolts belong to the gusset and leg.
@@ -219,16 +220,14 @@ def test_incompatible_assemblies_cannot_be_strung_or_matched() -> None:
         candidates.held_with(tower, (SUSPENSION_765_34,), (SIX_381_V,))
 
 
-def test_midspan_clearance_at_the_specified_unit_weights() -> None:
-    span = u.m(426.72)
-    sag = mechanical.catenary(u.n_per_m(13.07), u.kn(17.7), span)
-    assert sag.si == pytest.approx(16.8421088805)
-    assert mechanical.catenary(u.n_per_m(3.9), u.kn(9.5), span).si == pytest.approx(9.3500654786)
+def test_tern_midspan_clearance() -> None:
+    strung = Strung(u.kn(17.7), u.celsius(15))
+    sag = mechanical.sag(TERN, strung, u.m(426.72), strung.temperature)
+    assert sag.si == pytest.approx(16.8592839842)
     held = [p for s in PATAGOTITAN.phases for p in s.held(SUSPENSION_765_35, SIX_381_V)]
     assert len(held) == 18
-    lowest = min(p.height for p in held)
-    clearance = lowest - sag - u.mm(27) / 2
-    assert clearance.si == pytest.approx(15.499857499682)
+    clearance = min(p.height for p in held) - sag - TERN.diameter / 2
+    assert clearance.si == pytest.approx(15.4826797560)
 
 
 def test_line_chooses_conductors_and_accessories_independently_of_the_tower() -> None:

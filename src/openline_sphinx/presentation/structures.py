@@ -362,7 +362,7 @@ def inventory(tower: Tower[Any]) -> list[Block]:
     blocks = []
     if tower.components:
         parts = Counter(c.group for c in tower.components.values())
-        solids = Counter(d.group for d in tower.details)
+        solids = Counter(c.group for c in tower.components.values() for _ in c.shapes)
         blocks.append(
             Block(
                 "Component inventory",

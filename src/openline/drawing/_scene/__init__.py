@@ -1,4 +1,4 @@
-"""Immutable spatial selections for 3D exchange."""
+"""Three-dimensional drawings and their parts."""
 
 import math
 from dataclasses import dataclass, field, replace
@@ -16,7 +16,7 @@ from ._selection import Index, Key
 
 @dataclass(frozen=True)
 class Scene:
-    """A spatial view created by ``drawing.scene``. Isolating parts leaves this view intact."""
+    """A structure or span in three dimensions."""
 
     title: str
     """Structure name."""
@@ -32,7 +32,7 @@ class Scene:
         index = Index(assembly)
         return cls(index.title, tolerance, index, tuple(index.parts))
 
-    def isolate(
+    def select(
         self,
         *,
         mark: str | None = None,
@@ -42,11 +42,10 @@ class Scene:
         connection: str | None = None,
         fitting: type[Fitting] | None = None,
     ) -> "Scene":
-        """Keep occurrences matching every supplied filter within this view.
+        """A new scene with the parts that meet all the given conditions.
 
-        Pass a fitting type such as ``Ring`` to select all components of that kind.
-        A connection includes its participating members, plates and fasteners. Without
-        a station both ends of a span are included. An empty selection raises Missing.
+        A connection includes its members, plates and bolts. Give a station
+        to choose one end of a span. Raises ``Missing`` if no parts match.
         """
         filters = self._index.select(mark, group, phase, station, connection, fitting)
         selected = set(self._keys).intersection(*filters)
@@ -65,9 +64,10 @@ class Scene:
         return self._binary
 
     def save(self, path: str | PathLike[str]) -> None:
-        """Write GLB geometry, a STEP assembly or DXF working lines by file extension.
+        """Save a GLB scene in meters, or a STEP assembly or DXF working lines in millimeters.
 
-        STEP and DXF require the corresponding ``openline[step]`` or ``openline[dxf]`` extra.
+        The extension chooses the format. STEP and DXF take X across the line, Y along it
+        and Z up. DXF uses the members' working lines and STEP their cut faces.
         """
         target = Path(path)
         match target.suffix.lower():

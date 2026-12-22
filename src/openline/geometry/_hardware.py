@@ -8,7 +8,7 @@ from openline.hardware import DiscString, Mounting, WireFitting
 from openline.lines import Line
 from openline.structures import Structure, Tower
 from openline.structures.geometry import Face, TransversePoint, apart
-from openline.structures.schedule import Cylinder, Detail, Owner
+from openline.structures.schedule import Component, Cylinder, Owner
 from openline.structures.supports import Support
 
 from ._model import Item, Segment
@@ -44,12 +44,12 @@ def mountings(
                     at=support,
                     insulator=phase.insulator,
                     yoke=phase.yoke,
-                    diameter=phase.conductor.diameter,
+                    conductor=phase.conductor,
                 ),
                 label,
             )
     for shield in design.shields:
-        add(Mounting(at=shield.support, diameter=shield.conductor.diameter), None)
+        add(Mounting(at=shield.support, conductor=shield.conductor), None)
     return found
 
 
@@ -66,29 +66,33 @@ def _aligned(at: Support, to: Support, shift: Placement) -> bool:
     )
 
 
-def _matches(owner: Owner, drawn: Mounting, selected: Mounting) -> bool:
-    if owner is Owner.STRING:
+def _matches(part: Component, drawn: Mounting, selected: Mounting) -> bool:
+    # A nominal diameter alone cannot identify the conductor a clamp was drawn for.
+    same_wire = drawn.conductor is not None and drawn.conductor == selected.conductor
+    if part.owner is Owner.SHIELD:
+        return same_wire
+    if isinstance(part.fitting, WireFitting) and not same_wire:
+        return False
+    if part.owner is Owner.STRING:
         return drawn.insulator is not None and drawn.insulator == selected.insulator
-    if owner is Owner.YOKE:
+    if part.owner is Owner.YOKE:
         return drawn.yoke is not None and drawn.yoke == selected.yoke
-    if owner is Owner.SHIELD:
-        return drawn.diameter == selected.diameter
-    # A complete span supplies its own wires and accessory locations. Stub
-    # curves, armour and damper shapes in a drawing follow the original wire.
+    # The span supplies its own wires and accessories in place of the drawn stubs.
     return False
 
 
-def _item(detail: Detail) -> Item:
-    return Item(
-        mark=detail.mark,
-        group=detail.group,
-        name=detail.name,
-        shape=detail.shape,
-        phase=detail.phase,
-        material=detail.component.material,
-        owner=detail.owner,
-        fitting=detail.component.fitting,
-    )
+def _shapes(part: Component, phase: str | None, shift: Placement | None = None) -> Iterator[Item]:
+    for shape in part.shapes:
+        yield Item(
+            mark=part.mark,
+            group=part.group,
+            name=part.name,
+            shape=shift.shape(shape) if shift else shape,
+            phase=phase,
+            material=part.material,
+            owner=part.owner,
+            fitting=part.fitting,
+        )
 
 
 def _strings(index: int, unit: Mounting, phase: str | None) -> Iterator[Item]:
@@ -163,30 +167,25 @@ def fittings(structure: Structure[Any], line: Line | None = None) -> Iterator[It
     selected = mountings(line if line is not None else structure)
     covered: set[tuple[int, Owner]] = set()
     if isinstance(structure, Tower):
-        for detail in structure.details:
-            index = detail.support
-            if detail.owner in (Owner.TOWER, Owner.FOUNDATION) or index is None:
-                yield _item(detail)
+        for part in structure.components.values():
+            index = part.support
+            if part.owner in (Owner.TOWER, Owner.FOUNDATION) or index is None:
+                yield from _shapes(part, part.phase)
                 continue
             support = structure.supports[index]
             original = drawn[index] if drawn else Mounting(at=support)
             shift = Placement.between(point(original.at.point), point(support.point))
             if not _aligned(original.at, support, shift):
                 continue
-            label = detail.phase
+            label = part.phase
             if line is not None:
                 if index not in selected:
                     continue
                 choice, label = selected[index]
-                if not _matches(detail.owner, original, choice):
+                if not _matches(part, original, choice):
                     continue
-                fitting = detail.component.fitting
-                if isinstance(fitting, WireFitting) and (
-                    choice.diameter is None or not fitting.fits(choice.diameter)
-                ):
-                    continue
-            yield replace(_item(detail), shape=shift.shape(detail.shape), phase=label)
-            covered.add((index, detail.owner))
+            yield from _shapes(part, label, shift)
+            covered.add((index, part.owner))
 
     for index, (unit, label) in selected.items():
         if (index, Owner.STRING) not in covered:

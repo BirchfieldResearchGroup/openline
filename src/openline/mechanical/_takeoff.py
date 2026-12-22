@@ -15,7 +15,7 @@ from openline.units import Density, Mass, Volume, kg, m3
 
 
 class TakeoffItem(Record):
-    """Gross modeled quantities for one marked item."""
+    """The volume and mass of one marked part."""
 
     mark: str
     """Piece or component mark."""
@@ -44,7 +44,7 @@ class Takeoff(Record):
         group: str | None = None,
         owner: Owner | None = None,
     ) -> "Takeoff":
-        """Restrict to a material family, drawing group or owner, intersecting filters."""
+        """A new takeoff with the parts that meet all the given conditions."""
         return Takeoff(
             items=tuple(
                 item
@@ -75,14 +75,13 @@ class Takeoff(Record):
 
     @property
     def mass(self) -> Mass:
-        """Gross mass. Raise Missing if a single row lacks mass information."""
+        """Gross mass. Raises ``Missing`` if any part lacks a mass."""
         if marks := self.unresolved:
             raise Missing(f"missing mass for {len(marks)} items, starting with {marks[0]}")
         return self.known_mass
 
 
 def _volume(shape: Solid) -> float:
-
     if isinstance(shape, Prism):
         # Project the polygon's vector area onto the actual extrusion.
         points = np.array([xyz(p) for p in (*shape.first, shape.last[0])])
@@ -109,13 +108,11 @@ def _volume(shape: Solid) -> float:
 def takeoff(
     tower: Tower[Any], *, densities: Mapping[type[Material], Density] | None = None
 ) -> Takeoff:
-    """Tabulate scheduled cut steel and the gross geometry of individual fittings.
+    """How much material goes into a tower, by piece and component mark.
 
-    A schedule always uses its specified density. Components use an explicit
-    density, then an unambiguous schedule density for that material, then a
-    documented metal density. Sweeps use the same ruled sections as STEP.
-    Bolt cylinders cover the grip only. Envelopes and overlapping solids
-    contribute their full modeled volume.
+    Count each solid in full, including overlaps. Bolts contribute their grip only.
+    Angles use their cut faces and schedule density. For other parts, give densities
+    by material or use the material's unique schedule density or published density.
     """
     supplied = densities or {}
     for value in supplied.values():

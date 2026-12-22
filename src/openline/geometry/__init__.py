@@ -1,4 +1,4 @@
-"""Resolve a structure drawing or an installed level span in across, along and up coordinates."""
+"""Where the parts of a structure or span lie across, along and above the line."""
 
 import math
 from typing import Any
@@ -22,11 +22,10 @@ def assemble(
     *,
     temperature: Temperature | None = None,
 ) -> Assembly:
-    """Locate a design's parts or a line's two structures, equipment and sagging wires.
+    """Place the parts of a structure or span.
 
-    A standalone drawing uses structure coordinates and the hardware drawn with it.
-    A line uses heights above ground and the selected circuits and shields. Each wire
-    hangs at its own stringing condition unless a common temperature is requested.
+    Heights are above the structure datum for a structure and above ground for a line.
+    Wires hang as strung unless you give a temperature for the span.
     """
     if isinstance(design, Structure):
         if temperature is not None:

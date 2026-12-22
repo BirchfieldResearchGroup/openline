@@ -48,9 +48,9 @@ def test_user_inventory_and_holes_resolve_to_one_physical_item_each() -> None:
     assert tower.connections == (joint,)
     assert tower.components["P"] is plate
     assert tower.components["B"] is bolt
-    assert [d.shape for d in tower.details] == [plate.shapes[0], bolt.shapes[0]]
+    assert tuple(tower.components.values()) == (plate, bolt)
     assert "2 components, 1 connection" in str(tower)
-    assert not replace(tower, inventory=None).details
+    assert not replace(tower, inventory=None).components
     with pytest.raises(ValueError, match="participate"):
         joint.offset(tower.schedules[0].pieces[0])
 

@@ -34,8 +34,8 @@ mass = mechanical.mass(DRAKE)  # 1.63 kg/m
 | `catalog` | Shipped designs, exact references, lookup by type and name |
 | `conductors`, `structures`, `hardware` | Construction rules, geometry and fittings |
 | `lines` | Line assembly, circuits, shield wires and stringing conditions |
-| `geometry` | Locate structural parts, installed hardware and sagging wires along a span |
-| `drawing` | SVG and PNG diagrams, GLB scenes, STEP assemblies and DXF working lines |
+| `geometry` | Structures and their installed spans |
+| `drawing` | Structure diagrams and 3D drawings |
 | `matching` | Fit catalog lines to a branch equivalent |
 | `electrical` | Line impedance and admittance, sequence values, wave propagation, and conductor resistance |
 | `ratings` | Ampacity and conductor temperature, steady or transient, by IEEE Std 738-2023 |
@@ -46,13 +46,7 @@ mass = mechanical.mass(DRAKE)  # 1.63 kg/m
 | `records` | Designs and records, and the `Missing` error |
 | `units` | Typed quantities and scalar, complex, or matrix unit conversion |
 
-See the [765 kV example](examples/lines/patagotitan.py) to inspect a tower's connections
-and draw its installed span. SVG and GLB work with the base install. Install
-`openline[drawing]` for PNG or `openline[step,dxf]` for both CAD formats.
-The [geometry and drawing guide](docs/api/common/geometry.md) shows how to export
-a structure, installed span or individual connection.
-
-Calculations take a conductor's construction, its materials and its standard alone; the catalog
+Calculations take a conductor's construction, its materials and its standard alone. The catalog
 holds no reported values. The
 [validation results](https://openline.readthedocs.io/en/latest/development/validation.html)
 compare each calculation with what manufacturers and standards report.
@@ -60,8 +54,9 @@ compare each calculation with what manufacturers and standards report.
 ## Author
 
 [Luke Lowery](https://lukelowry.github.io/), PhD student in the
-[Birchfield Research Group](https://birchfield.engr.tamu.edu/) at Texas A&M University ·
-[Google Scholar](https://scholar.google.com/citations?user=CTynuRMAAAAJ&hl=en) ·
+[Birchfield Research Group](https://birchfield.engr.tamu.edu/) at Texas A&M University.
+
+[Google Scholar](https://scholar.google.com/citations?user=CTynuRMAAAAJ&hl=en) and
 [ORCID](https://orcid.org/0009-0000-0029-3403)
 
 Also by the author: [pyvectorfit](https://github.com/BirchfieldResearchGroup/pyvectorfit), vector

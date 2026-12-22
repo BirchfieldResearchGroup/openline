@@ -44,7 +44,6 @@ def _wires(
 ) -> tuple[SpanWire, ...]:
     conductor, strung = selection.conductor, selection.strung
     condition = strung.temperature if temperature is None else temperature
-    force = mechanical.tension(conductor, strung, line.span, condition)
     starts = (
         _starts(selection)
         if isinstance(selection, Phase)
@@ -56,7 +55,8 @@ def _wires(
             phase=label,
             start=p.raised(line.height),
             span=line.span,
-            tension=force,
+            strung=strung,
+            temperature=condition,
             conductor=conductor,
         )
         for i, p in enumerate(starts, 1)

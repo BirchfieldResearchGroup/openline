@@ -117,7 +117,9 @@ def test_schedule_totals_group_the_four_legs_and_two_peaks_once() -> None:
     assert len(blocks["Bundle centers"].rows) == 3
     parts = blocks["Component inventory"].rows
     assert sum(int(row[1]) for row in parts) == len(PATAGOTITAN.components)
-    assert sum(int(row[2]) for row in parts) == len(PATAGOTITAN.details)
+    assert sum(int(row[2]) for row in parts) == sum(
+        len(c.shapes) for c in PATAGOTITAN.components.values()
+    )
     joints = blocks["Physical connections"].rows
     assert sum(int(row[1]) for row in joints) == len(PATAGOTITAN.connections)
     assert sum(int(row[2]) for row in joints) == 4600

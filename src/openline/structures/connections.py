@@ -14,7 +14,7 @@ from typing import Literal
 from openline.records import Record
 from openline.structures.geometry import Point
 from openline.structures.members import Member
-from openline.structures.schedule import Bolt, Component, Detail, Owner, Piece
+from openline.structures.schedule import Bolt, Component, Owner, Piece
 from openline.structures.supports import Support, Wire
 from openline.units import Length, m
 
@@ -196,11 +196,6 @@ class Inventory(Record):
     def by_mark(self) -> Mapping[str, Component]:
         """Physical components indexed by their mark."""
         return MappingProxyType(self._index)
-
-    @cached_property
-    def details(self) -> tuple[Detail, ...]:
-        """The drawing flattened into individual solids, preserving ownership."""
-        return tuple(Detail(c, shape) for c in self.components for shape in c.shapes)
 
     def check(self, pieces: set[str], supports: tuple[Support, ...]) -> None:
         """Check the drawing's references against the tower that carries it."""

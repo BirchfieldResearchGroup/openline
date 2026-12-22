@@ -1,19 +1,18 @@
 """Shapes and analytic wires in one resolved coordinate system."""
 
-import math
 from typing import Any
 
 from openline import mechanical
-from openline.conductors import Conductor, WireSpec
+from openline.conductors import Conductor
 from openline.hardware import Fitting
-from openline.lines import Line
+from openline.lines import Line, Strung
 from openline.materials import Material
 from openline.records import Record
 from openline.structures import Structure
 from openline.structures.geometry import Face, Point
 from openline.structures.members import Member
 from openline.structures.schedule import Owner, Solid
-from openline.units import Force, Length
+from openline.units import Force, Length, Temperature
 
 
 class Segment(Member):
@@ -21,51 +20,54 @@ class Segment(Member):
 
 
 class Item(Record):
-    """One shape in a drawing or installation, identified by its part mark and station."""
+    """A part of a structure or span, where it stands."""
 
     mark: str
-    """The physical part's mark, shared by its shapes, or a local key for diagram elements."""
+    """The mark shared by all shapes of the part."""
     group: str
     """The part's drawing group."""
     name: str
     """What the shape represents."""
     shape: Solid | Segment | Point
-    """Solid, schematic line or point location, in assembly coordinates."""
+    """Its solid, centerline or location."""
     axis: Segment | None = None
-    """Structural working line, independent of a solid's cut faces when specified."""
+    """The member's working line, which can extend past its cut ends."""
     phase: str | None = None
     """Phase on a drawing, or a line's qualified phase label."""
     station: Length | None = None
-    """Structure or accessory distance from the span origin. None on a continuous wire."""
+    """Distance from the first structure, where the part has a station."""
     face: Face | None = None
-    """Restrict to this view when one coordinate is unknown and stored as zero."""
+    """The one elevation in which the part is known, if only one."""
     material: type[Material] | None = None
     """Specified material of the physical part, when known."""
     owner: Owner | None = None
     """Which part of the installation supplies this shape."""
     fitting: Fitting | None = None
-    """Fitting definition retained through placement and selection."""
+    """The fitting shown, where identified."""
 
 
 class SpanWire(Record):
-    """One subconductor or shield wire in a level span at the resolved tension."""
+    """A wire hanging between two structures."""
 
     mark: str
-    """Key of the corresponding swept wire in the assembly."""
-    conductor: Conductor | WireSpec
-    """The selected wire construction."""
+    """Its mark in the drawing."""
+    conductor: Conductor
+    """What it is strung with."""
     phase: str | None
     """The circuit and phase label, or None for a shield wire."""
     start: Point
     """Wire center at the first suspension or attachment."""
     span: Length
     """Horizontal span length."""
-    tension: Force
-    """Resolved horizontal tension per wire."""
+    strung: Strung
+    """How the wire was strung."""
+    temperature: Temperature
+    """Its temperature in this span."""
 
-    def __post_init__(self) -> None:
-        if not (0 < self.span.si < math.inf and 0 < self.tension.si < math.inf):
-            raise ValueError("wire span and tension must be positive and finite")
+    @property
+    def tension(self) -> Force:
+        """Horizontal tension at this temperature."""
+        return mechanical.tension(self.conductor, self.strung, self.span, self.temperature)
 
     @property
     def radius(self) -> Length:
@@ -75,21 +77,19 @@ class SpanWire(Record):
     @property
     def sag(self) -> Length:
         """Vertical drop of the wire center at midspan."""
-        return self._drop(0.5)
-
-    def _drop(self, fraction: float) -> Length:
-        return mechanical.catenary(
-            mechanical.weight(self.conductor), self.tension, self.span, at=fraction
-        )
+        return mechanical.sag(self.conductor, self.strung, self.span, self.temperature)
 
     def at(self, distance: Length) -> Point:
-        """Wire center a horizontal distance from its start, on the exact catenary."""
+        """Wire center a horizontal distance along the span."""
         if not 0 <= distance.si <= self.span.si:
             raise ValueError("wire station must lie within the span")
+        drop = mechanical.sag(
+            self.conductor, self.strung, self.span, self.temperature, at=distance.si / self.span.si
+        )
         return Point(
             self.start.across,
             self.start.along + distance,
-            self.start.height - self._drop(distance.si / self.span.si),
+            self.start.height - drop,
         )
 
 
@@ -101,4 +101,4 @@ class Assembly(Record):
     items: tuple[Item, ...]
     """Located shapes. The two structures on a line share marks and differ by station."""
     wires: tuple[SpanWire, ...] = ()
-    """Analytic wires in circuit and bundle order, then shields. Empty for a structure."""
+    """The phase conductors in circuit and bundle order, then the shield wires."""

@@ -5,16 +5,16 @@ from dataclasses import replace
 
 import pytest
 
-from openline import catalog, geometry, mechanical
+from openline import catalog, electrical, geometry, mechanical
 from openline import units as u
 from openline.catalog.conductors.astm import a475_hs
-from openline.catalog.conductors.astm.b232 import DRAKE, TERN
+from openline.catalog.conductors.astm.b232 import DRAKE, MM2_50_12_7, TERN
 from openline.catalog.hardware.disc_string import SUSPENSION_765_35, TM_1A_230_12
 from openline.catalog.hardware.yoke import SIX_381_V
 from openline.catalog.structures.frame import TRICERATOPS
 from openline.catalog.structures.tower import CAMARASAURUS, DEINONYCHUS, PATAGOTITAN
 from openline.environment import Earth
-from openline.hardware import Bundle, Mounting
+from openline.hardware import Bundle, Clamp, Damper, Mounting, Spacer
 from openline.lines import Circuit, Line, Shield, Strung
 from openline.structures import Structure
 from openline.structures.geometry import Face, Point
@@ -71,7 +71,7 @@ def test_issued_shapes_and_component_marks() -> None:
     scheduled = {mark: p.solid for mark, p in tower.pieces.items()}
     assert {i.mark: i.shape for i in assembly.items if i.mark in scheduled} == scheduled
     assert [i.mark for i in assembly.items if i.mark in tower.components] == [
-        d.mark for d in tower.details
+        part.mark for part in tower.components.values() for _ in part.shapes
     ]
     assert sum(isinstance(i.shape, Bolt) for i in assembly.items) == 4600
 
@@ -126,6 +126,63 @@ def test_span_places_the_correct_equipment_at_both_ends() -> None:
 
         p, q = origin(first), origin(last)
         assert q == Point(p.across, p.along + line.span, p.height)
+
+
+def test_the_example_uses_the_same_conductors_for_geometry_and_parameters(
+    installed_span: geometry.Assembly,
+) -> None:
+    line = installed_span.design
+    assert isinstance(line, Line)
+    temperature = u.celsius(35)
+    wires = electrical.wires(line, temperature)
+    assert len(wires) == len(installed_span.wires) == 20
+    for hanging, wire in zip(wires, installed_span.wires, strict=True):
+        expected = TERN if wire.phase else a475_hs.IN_1_2
+        assert hanging.conductor is wire.conductor is expected
+        assert hanging.phase == wire.phase
+        assert hanging.placed.radius == wire.radius == expected.diameter / 2
+        assert wire.temperature == temperature
+        assert wire.sag == mechanical.sag(expected, wire.strung, line.span, temperature)
+        assert wire.tension == mechanical.tension(expected, wire.strung, line.span, temperature)
+    parameters = electrical.parameters(line, temperature, u.hz(60))
+    assert parameters.positive.impedance.resistance.si > 0
+    assert parameters.zero.impedance != parameters.positive.impedance
+    assert sum(isinstance(i.fitting, Spacer) for i in installed_span.items) == 21
+    assert sum(isinstance(i.fitting, Damper) for i in installed_span.items) == 8
+
+
+def test_clamps_follow_the_conductor_identified_by_the_drawing() -> None:
+    line = tower_line()
+    assert all(m.conductor is TERN for m in PATAGOTITAN.mountings[2:])
+    assert all(m.conductor is None for m in PATAGOTITAN.mountings[:2])
+    assert TERN.diameter != u.mm(27)
+    clamps = {
+        (i.mark, i.station, i.phase)
+        for i in geometry.assemble(line).items
+        if isinstance(i.fitting, Clamp)
+    }
+    assert Counter(station for _, station, _ in clamps) == {u.m(0): 18, line.span: 18}
+    assert Counter(phase for _, _, phase in clamps) == dict.fromkeys(line.labels, 12)
+
+    (circuit,) = line.circuits
+    phase, *others = circuit.phases
+    changed = replace(circuit, phases=(replace(phase, conductor=DRAKE), *others))
+    parts = geometry.assemble(replace(line, circuits=(changed,))).items
+    assert {(i.mark, i.station, i.phase) for i in parts if isinstance(i.fitting, Clamp)} == {
+        clamp for clamp in clamps if clamp[2] != line.labels[0]
+    }
+    assert any(i.name == "bundle yoke" and i.phase == line.labels[0] for i in parts)
+
+
+def test_a_diameter_alone_does_not_identify_a_shield_clamp() -> None:
+    wire = MM2_50_12_7
+    clamp = PATAGOTITAN.components["shield-clamp-1"].fitting
+    assert isinstance(clamp, Clamp)
+    assert wire.diameter == clamp.diameter
+    line = tower_line()
+    shields = Shield.each(wire, PATAGOTITAN.shields, line.shields[0].strung)
+    span = geometry.assemble(replace(line, shields=shields))
+    assert all(i.owner is not Owner.SHIELD for i in span.items)
 
 
 def test_accessories_lie_on_the_resolved_catenaries() -> None:
@@ -227,5 +284,3 @@ def test_invalid_placements() -> None:
         replace(PATAGOTITAN, mountings=PATAGOTITAN.mountings[:1])
     with pytest.raises(ValueError, match="fit"):
         Mounting(at=PATAGOTITAN.shields[0], insulator=SUSPENSION_765_35)
-    with pytest.raises(ValueError, match="diameter"):
-        Mounting(at=PATAGOTITAN.shields[0], diameter=u.m(0))

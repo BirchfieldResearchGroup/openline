@@ -92,14 +92,13 @@ class _Frame:
 
 
 class Suspension(Record):
-    """A square tapered body, two fork legs, a box bridge and two shield peaks.
+    """A suspension tower with a square base, two forks and a bridge.
 
-    Dimensions locate working lines above grade. Each generated member has a
-    square-cut equal-angle section. The panel joints identify common endpoints.
-    Crossing braces pass through independently. No bolts or plates are inferred.
+    Give the waist, bridge and peaks by their heights above grade. The angles
+    meet at panel ends. Crossing braces pass each other without a joint.
     """
 
-    base: Length
+    base_width: Length
     """Width across leg centerlines at grade."""
     waist: Length
     """Elevation of the top of the tapered body."""
@@ -107,12 +106,12 @@ class Suspension(Record):
     """Width of the square waist."""
     bridge: Length
     """Elevation of the lower bridge chords."""
-    width: Length
-    """Full span of the bridge across the line."""
-    depth: Length
+    bridge_span: Length
+    """Length of the bridge across the line."""
+    bridge_depth: Length
     """Vertical depth of the box bridge."""
-    breadth: Length
-    """Width of the box bridge along the line."""
+    bridge_width: Length
+    """Width of the bridge along the line."""
     fork_spacing: Length
     """Transverse separation of the two forks at the bridge."""
     peak: Length
@@ -134,13 +133,13 @@ class Suspension(Record):
 
     def __post_init__(self) -> None:
         sizes = (
-            self.base,
+            self.base_width,
             self.waist,
             self.waist_width,
             self.bridge,
-            self.depth,
-            self.width,
-            self.breadth,
+            self.bridge_depth,
+            self.bridge_span,
+            self.bridge_width,
             self.peak,
             self.fork_spacing,
             self.shield_spacing,
@@ -155,12 +154,12 @@ class Suspension(Record):
             raise ValueError("attachment drops must be nonnegative finite lengths")
         if not (
             self.waist < self.bridge - self.hanger_drop
-            and self.bridge + self.depth < self.peak - self.shield_drop
+            and self.bridge + self.bridge_depth < self.peak - self.shield_drop
         ):
             raise ValueError("waist, hangers, bridge and shield attachments must be ordered")
         if not (
-            self.waist_width <= self.base
-            and self.waist_width < self.fork_spacing < self.shield_spacing < self.width
+            self.waist_width <= self.base_width
+            and self.waist_width < self.fork_spacing < self.shield_spacing < self.bridge_span
         ):
             raise ValueError("invalid waist, base, fork or peak spacing")
         if not isinstance(self.v_angle, Angle) or not 0 < self.v_angle.si < math.pi:
@@ -179,7 +178,7 @@ class Suspension(Record):
         density: Density,
         voltage: Voltage | None = None,
     ) -> Tower[Ground]:
-        """Build a regular tower with the requested sections, V assemblies and voltage class."""
+        """Frame the tower with square-cut angles and hang its V strings."""
         if not name.strip() or (voltage is not None and not 0 < voltage.si < math.inf):
             raise ValueError("a tower requires a name and any voltage must be positive and finite")
         seat = yoke.seat
@@ -188,7 +187,7 @@ class Suspension(Record):
         half = self.v_angle.si / 2
         reach = seat.spacing.si / 2 + insulator.span.si * math.sin(half)
         centers = (-self.phase_spacing.si, 0.0, self.phase_spacing.si)
-        if 2 * reach >= self.phase_spacing.si or centers[-1] + reach > self.width.si / 2:
+        if 2 * reach >= self.phase_spacing.si or centers[-1] + reach > self.bridge_span.si / 2:
             raise ValueError("phase hangers must be separate and within the bridge")
         pin = self.bridge.si - self.hanger_drop.si
         height = pin - insulator.span.si * math.cos(half) - seat.rise.si
@@ -220,7 +219,7 @@ class Suspension(Record):
             datum=Ground((m(0),)),
             voltages=() if voltage is None else (voltage,),
             line_angles=(),
-            bases=(Base(m(0), self.base),),
+            bases=(Base(m(0), self.base_width),),
             envelope=frame.envelope(),
             legs=tuple(Leg(construction=frame.schedule(f"L{i}", "Legs")) for i in range(4)),
             body=(Body(construction=frame.schedule("B", "BodyBracing")),),
@@ -243,10 +242,10 @@ class Suspension(Record):
                 for x, y in ((-1, -1), (-1, 1), (1, 1), (1, -1))
             ]
 
-        row = square(self.base.si, 0)
+        row = square(self.base_width.si, 0)
         for level in range(1, self.body_panels + 1):
             t = level / self.body_panels
-            top = square((1 - t) * self.base.si + t * self.waist_width.si, t * self.waist.si)
+            top = square((1 - t) * self.base_width.si + t * self.waist_width.si, t * self.waist.si)
             for i in range(4):
                 j = (i + 1) % 4
                 frame.bar(f"L{i}", "chord", row[i], top[i])
@@ -258,7 +257,7 @@ class Suspension(Record):
             for level in range(1, self.fork_panels + 1):
                 t = level / self.fork_panels
                 x = side * ((1 - t) * self.waist_width.si + t * self.fork_spacing.si) / 2
-                y = ((1 - t) * self.waist_width.si + t * self.breadth.si) / 2
+                y = ((1 - t) * self.waist_width.si + t * self.bridge_width.si) / 2
                 z = (1 - t) * self.waist.si + t * self.bridge.si
                 end = [_point(x, -y, z), _point(x, y, z)]
                 for a, b in zip(start, end, strict=True):
@@ -269,16 +268,16 @@ class Suspension(Record):
                 start = end
 
     def _bridge(self, frame: _Frame, hangers: set[float]) -> None:
-        z, y = self.bridge.si, self.breadth.si / 2
-        limits = (self.width.si / 2, self.fork_spacing.si / 2, self.shield_spacing.si / 2)
+        z, y = self.bridge.si, self.bridge_width.si / 2
+        limits = (self.bridge_span.si / 2, self.fork_spacing.si / 2, self.shield_spacing.si / 2)
         stations = sorted(hangers | {s * x for x in limits for s in (-1, 1)})
         rows: dict[float, tuple[Point, ...]] = {}
         for x in stations:
             row = (
                 _point(x, -y, z),
                 _point(x, y, z),
-                _point(x, -y, z + self.depth.si),
-                _point(x, y, z + self.depth.si),
+                _point(x, -y, z + self.bridge_depth.si),
+                _point(x, y, z + self.bridge_depth.si),
             )
             rows[x] = row
             if x in hangers:

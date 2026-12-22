@@ -1,10 +1,6 @@
-"""Generate a suspension tower
+"""Raise a suspension tower
 
-Set the working dimensions and section sizes explicitly. Regenerate the tower
-when the waist, bridge or shield elevations change. The two towers share a
-string and yoke selection, each with a new schedule and joint inventory.
-This is a framing study. Section capacities and connection design are outside
-the generated geometry.
+Raise the waist, bridge and peaks. How much steel does the taller tower take?
 """
 
 # %% Setup
@@ -20,13 +16,13 @@ from openline.structures.schedule import EqualAngle
 
 # %% Calculation
 layout = Suspension(
-    base=u.m(11.2),
+    base_width=u.m(11.2),
     waist=u.m(22.5),
     waist_width=u.m(3.4),
     bridge=u.m(39.4),
-    depth=u.m(2.6),
-    breadth=u.m(2.3),
-    width=u.m(36.51),
+    bridge_span=u.m(36.51),
+    bridge_depth=u.m(2.6),
+    bridge_width=u.m(2.3),
     fork_spacing=u.m(13.8),
     peak=u.m(47.4),
     shield_spacing=u.m(22),

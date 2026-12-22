@@ -3,25 +3,22 @@ r"""Sag and tension in a level span, accounting for conductor weight, stiffness,
 import math
 from functools import lru_cache
 
-from openline.conductors import Conductor, WireSpec
+from openline.conductors import Conductor
 from openline.limits.rules import TensionLimit
 from openline.lines import Strung
 from openline.materials import Steel
-from openline.records import Missing
-from openline.units import Force, ForcePerLength, Length, Temperature, celsius, m, n
+from openline.units import Force, Length, Temperature, celsius, m, n
 
 from ._properties import stiffness, strength, weight
 
-__all__ = ["catenary", "sag", "strung", "tension"]
+__all__ = ["sag", "strung", "tension"]
 
 # The ratio wS/2H at which a catenary's tension at its supports, H cosh(wS/2H), is least: the
 # root of u tanh u = 1.
 _RATIO_AT_LEAST_SUPPORT_TENSION = 1.199678640257734
 
 
-def tension(
-    conductor: Conductor | WireSpec, strung: Strung, span: Length, temperature: Temperature
-) -> Force:
+def tension(conductor: Conductor, strung: Strung, span: Length, temperature: Temperature) -> Force:
     r"""Horizontal tension :math:`H` in a level span :math:`S` at ``temperature``.
 
     With weight per unit length :math:`w` and catenary constant :math:`c = H/w`, the conductor
@@ -39,15 +36,15 @@ def tension(
     with :math:`L_0` the unstressed length at the stringing temperature :math:`T_0`, where the
     strands share one strain. When the aluminum goes slack, the core carries the load. The
     stringing tension includes creep and permanent set, which are not modeled apart."""
+    if not (0 < span.si < math.inf and 0 < strung.tension.si < math.inf):
+        raise ValueError("span and stringing tension must be positive and finite")
     if temperature == strung.temperature:
         return strung.tension
-    if isinstance(conductor, WireSpec):
-        raise Missing(f"{conductor.title} needs strand properties to change temperature")
     return n(_tension(conductor, span, strung, temperature))
 
 
 def sag(
-    conductor: Conductor | WireSpec,
+    conductor: Conductor,
     strung: Strung,
     span: Length,
     temperature: Temperature,
@@ -60,28 +57,16 @@ def sag(
     .. math::  y(u) = c\left[\cosh\frac{S}{2c} - \cosh\frac{(u - \tfrac12)S}{c}\right]
 
     with :math:`c = H/w` from :func:`tension` and :func:`weight`."""
-    horizontal = tension(conductor, strung, span, temperature)
-    return catenary(weight(conductor), horizontal, span, at=at)
-
-
-def catenary(weight: ForcePerLength, tension: Force, span: Length, *, at: float = 0.5) -> Length:
-    """Drop below level supports for a known unit weight and horizontal tension.
-
-    ``at`` is the fraction of the span from the first structure. Use :func:`sag`
-    when the conductor and its stringing condition determine the tension.
-    """
-    if not all(0 < v.si < math.inf for v in (weight, tension, span)):
-        raise ValueError("weight, horizontal tension and span must be positive and finite")
     if not 0 <= at <= 1:
         raise ValueError("expected a span fraction between zero and one")
-    c = tension.si / weight.si
+    c = tension(conductor, strung, span, temperature).si / weight(conductor).si
     # The product avoids subtracting nearly equal hyperbolic cosines near a support.
     a = span.si / (2 * c)
     return m(2 * c * math.sinh(a * at) * math.sinh(a * (1 - at)))
 
 
 def strung(
-    conductor: Conductor | WireSpec,
+    conductor: Conductor,
     limit: TensionLimit,
     span: Length,
     *,

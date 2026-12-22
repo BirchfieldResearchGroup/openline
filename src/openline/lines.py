@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from itertools import pairwise
 from typing import Any
 
-from openline.conductors import Conductor, WireSpec
+from openline.conductors import Conductor
 from openline.environment import Earth
 from openline.hardware import Bundle, InsulatorString, Yoke
 from openline.records import Record
@@ -52,7 +52,7 @@ class Hanging(Record):
     :func:`~openline.electrical.wires`: the geometry of :func:`~openline.electrical.impedance`
     and :func:`~openline.electrical.admittance`."""
 
-    conductor: Conductor | WireSpec
+    conductor: Conductor
     """What it is strung with: a phase's subconductor, or a shield wire."""
     phase: str | None
     """Its phase's label, such as ``main.A``; none for a shield wire."""
@@ -64,7 +64,7 @@ class Phase(Record):
     """A phase's conductors, the supports that hold them and the hardware they are held with,
     and how each conductor is strung."""
 
-    conductor: Conductor | WireSpec
+    conductor: Conductor
     """Each of its conductors."""
     supports: tuple[Support, ...]
     """Its supports: one, or a strain structure's two, the wire midway between them."""
@@ -146,7 +146,7 @@ class Circuit(Record):
     @classmethod
     def uniform(
         cls,
-        conductor: Conductor | WireSpec,
+        conductor: Conductor,
         at: Iterable[Support | tuple[Support, ...]],
         strung: Strung,
         *,
@@ -181,7 +181,7 @@ class Circuit(Record):
 class Shield(Record):
     """A shield wire, grounded at the structure."""
 
-    conductor: Conductor | WireSpec
+    conductor: Conductor
     """What it is strung with."""
     support: Support
     """Its support."""
@@ -194,7 +194,7 @@ class Shield(Record):
     @classmethod
     def each(
         cls,
-        conductor: Conductor | WireSpec,
+        conductor: Conductor,
         at: Iterable[Support],
         strung: Strung,
         *,

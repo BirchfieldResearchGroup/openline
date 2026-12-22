@@ -57,7 +57,7 @@ def test_splice_uses_station_and_only_complete_datums(
     installed_span: geometry.Assembly, tmp_path: Path
 ) -> None:
     distance = installed_span.wires[0].span
-    view = drawing.scene(installed_span).isolate(connection="J0001", station=distance)
+    view = drawing.scene(installed_span).select(connection="J0001", station=distance)
     space = modelspace(view, tmp_path / "splice.dxf")
     assert len(space) == 3
     entities = {e.get_xdata("OPENLINE")[0].value: e for e in space}
@@ -68,11 +68,11 @@ def test_splice_uses_station_and_only_complete_datums(
     assert tuple(entities["J0001"].dxf.location) == pytest.approx((x, y + distance.to(u.mm), z))
     x, y, z = mm(PATAGOTITAN.pieces["LE001"].start)
     assert tuple(entities["LE001"].dxf.start) == pytest.approx((x, y + distance.to(u.mm), z))
-    one = modelspace(view.isolate(mark="LE001"), tmp_path / "leg.dxf")
+    one = modelspace(view.select(mark="LE001"), tmp_path / "leg.dxf")
     assert [e.dxftype() for e in one] == ["LINE"]
     target = tmp_path / "bolts.dxf"
     with pytest.raises(Missing, match="working line"):
-        view.isolate(group="Bolts").save(target)
+        view.select(group="Bolts").save(target)
     assert not target.exists()
 
 
@@ -80,7 +80,7 @@ def test_wires_follow_analytic_span_and_keep_knots(
     installed_span: geometry.Assembly, tmp_path: Path
 ) -> None:
     wire = installed_span.wires[0]
-    view = drawing.scene(installed_span, tolerance=u.mm(0.2)).isolate(mark=wire.mark)
+    view = drawing.scene(installed_span, tolerance=u.mm(0.2)).select(mark=wire.mark)
     (polyline,) = modelspace(view, tmp_path / "wire.dxf")
     assert isinstance(polyline, Polyline)
     assert polyline.is_3d_polyline

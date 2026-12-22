@@ -41,7 +41,6 @@ from openline.materials import (
     SteelS3A,
 )
 from openline.mechanical import (
-    catenary,
     expansion,
     mass,
     modulus,
@@ -128,22 +127,21 @@ def test_at_its_stringing_temperature_a_span_holds_its_strung_tension() -> None:
     assert held.si == pytest.approx(STRUNG.tension.si, rel=1e-9)
 
 
-def test_fixed_weight_and_tension_give_the_same_catenary_as_a_strung_conductor() -> None:
-    temperature = celsius(15)
-    horizontal = tension(DRAKE, STRUNG, SPAN, temperature)
+def test_sag_follows_the_catenary_to_both_supports() -> None:
+    c = STRUNG.tension.si / weight(DRAKE).si
     for at in (0, 0.25, 0.5, 0.75, 1):
-        assert catenary(weight(DRAKE), horizontal, SPAN, at=at) == sag(
-            DRAKE, STRUNG, SPAN, temperature, at=at
-        )
+        expected = c * (math.cosh(SPAN.si / (2 * c)) - math.cosh((at - 0.5) * SPAN.si / c))
+        assert sag(DRAKE, STRUNG, SPAN, STRUNG.temperature, at=at).si == pytest.approx(expected)
+    assert sag(DRAKE, STRUNG, SPAN, STRUNG.temperature, at=1e-15).si > 0
 
 
-def test_catenary_requires_positive_inputs_and_a_position_on_the_span() -> None:
+def test_sag_requires_positive_inputs_and_a_position_on_the_span() -> None:
     with pytest.raises(ValueError, match="positive"):
-        catenary(weight(DRAKE), kn(0), SPAN)
+        sag(DRAKE, Strung(kn(0), celsius(15)), SPAN, celsius(35))
     with pytest.raises(ValueError, match="positive"):
-        catenary(weight(DRAKE), kn(28), m(float("inf")))
+        sag(DRAKE, STRUNG, m(float("inf")), STRUNG.temperature)
     with pytest.raises(ValueError, match="fraction"):
-        catenary(weight(DRAKE), kn(28), SPAN, at=1.001)
+        sag(DRAKE, STRUNG, SPAN, STRUNG.temperature, at=1.001)
 
 
 def test_a_taut_span_sags_as_a_parabola() -> None:  # w S² / 8H

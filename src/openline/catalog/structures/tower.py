@@ -4,6 +4,7 @@ from dataclasses import replace
 from typing import Any
 
 from openline.catalog._group import Group
+from openline.catalog.conductors.astm.b232 import TERN
 from openline.catalog.hardware.disc_string import SUSPENSION_765_35
 from openline.catalog.hardware.yoke import SIX_381_V
 from openline.hardware import Mounting
@@ -10736,9 +10737,9 @@ def _patagotitan() -> Tower[Ground]:
         peaks=tuple(Peak(construction=s) for s in split(steel["Peaks"])),
         supports=(*shields, *phases),
         mountings=(
-            *(Mounting(at=s, diameter=mm(11.5)) for s in shields),
+            *(Mounting(at=s) for s in shields),
             *(
-                Mounting(at=s, insulator=SUSPENSION_765_35, yoke=SIX_381_V, diameter=mm(27))
+                Mounting(at=s, conductor=TERN, insulator=SUSPENSION_765_35, yoke=SIX_381_V)
                 for s in phases
             ),
         ),

@@ -62,7 +62,7 @@ def test_variants_regenerate_steel_and_attachments(layout: Suspension) -> None:
         assert not joint.bolts
         assert not joint.holes
         assert all(joint.offset(tall.pieces[m.member]).si < 1e-9 for m in joint.members)
-    assert drawing.scene(geometry.assemble(tall)).isolate(connection="J0001").glb()
+    assert drawing.scene(geometry.assemble(tall)).select(connection="J0001").glb()
     with pytest.raises(Missing):
         geometry.strike(tall, "A")
 

@@ -1,8 +1,4 @@
-"""Standalone diagrams and spatial scenes of structures and their installed spans.
-
-SVG and GLB output need only OpenLine.
-Install ``openline[drawing]`` for PNG, ``openline[step]`` for STEP or ``openline[dxf]`` for DXF.
-"""
+"""Draw a structure or a span."""
 
 from typing import Any
 
@@ -22,11 +18,9 @@ _TOLERANCE = mm(0.5)
 
 
 def elevation(design: Structure[Any] | Line) -> Drawing:
-    """Dimensioned working lines, supports and schematic hardware at the structure.
+    """Front and side views at the same scale, where both are known.
 
-    Draw front and side at a common scale where both views are documented.
-    A line shows the hardware selected for its circuits and its installed height.
-    A tower alone shows its documented mountings.
+    A structure shows its own hardware. A line shows what you hung on it.
     """
     layout = _elevation.installed(design)
     name = design.structure.name if isinstance(design, Line) else design.name
@@ -54,10 +48,10 @@ def scene(
     temperature: Temperature | None = None,
     tolerance: Length = _TOLERANCE,
 ) -> Scene:
-    """Prepare a structure or installed span for selection and GLB, STEP or DXF export.
+    """A structure or span in three dimensions.
 
-    The default chord tolerance is 0.5 mm. Only shapes located in space are included.
-    Pass a line to select a temperature or an assembly to reuse its resolved geometry.
+    Only parts located in all three coordinates appear. The tolerance limits
+    the chord error on circular sections and span wires, by default 0.5 mm.
     """
     return Scene._build(_resolve(design, temperature), tolerance)
 
@@ -65,30 +59,19 @@ def scene(
 def plan(
     design: Structure[Any] | Line | Assembly, *, temperature: Temperature | None = None
 ) -> Drawing:
-    """Look down on a structure or span, showing parts located in space.
-
-    Across the line runs to the right on a structure plan. A span runs to the right on
-    a line plan. The wire temperature may be set when drawing directly from a line.
-    """
+    """Look down on the structure or along the span from above."""
     return render(_resolve(design, temperature), View.PLAN)
 
 
 def isometric(
     design: Structure[Any] | Line | Assembly, *, temperature: Temperature | None = None
 ) -> Drawing:
-    """A three-axis view of the spatial parts, with equal foreshortening on all axes.
-
-    Pass a line with an optional wire temperature, a structure, or an assembled model.
-    """
+    """An isometric view of the structure or span."""
     return render(_resolve(design, temperature), View.ISOMETRIC)
 
 
 def profile(line: Line | Assembly, *, temperature: Temperature | None = None) -> Drawing:
-    """Side view of one level span, with wire sag, dimensions and accessory stations.
-
-    Wires hang at their stringing conditions unless given a common temperature.
-    A resolved assembly already fixes each wire's tension.
-    """
+    """A span from the side, showing the sag of its wires."""
     resolved = _resolve(line, temperature)
     if not isinstance(resolved.design, Line):
         raise TypeError("a profile requires a line or its assembly")

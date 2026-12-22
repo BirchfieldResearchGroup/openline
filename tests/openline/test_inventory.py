@@ -25,12 +25,11 @@ def test_marked_fittings_keep_engineering_properties(tower_scene: drawing.Scene)
     assert {r.tube_diameter for r in rings} == {u.mm(60), u.mm(56)}
     assert {r.purpose for r in rings} == {"grading", "shielding"}
     armour = next(a for a in fittings if isinstance(a, Armour))
-    assert armour.fits(u.mm(27))
-    assert not armour.fits(u.mm(11.5))
+    assert armour.diameter == u.mm(27)
     assert armour.rod_diameter == u.mm(8.6)
-    assert tower_scene.isolate(fitting=Clamp, phase="B").glb()
+    assert tower_scene.select(fitting=Clamp, phase="B").glb()
     with pytest.raises(Missing):
-        tower_scene.isolate(fitting=Ring, mark="bolt-1")
+        tower_scene.select(fitting=Ring, mark="bolt-1")
     with pytest.raises(ValueError, match="rod diameter"):
         replace(armour, rod_diameter=u.mm(-1))
 

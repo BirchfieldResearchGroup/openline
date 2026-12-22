@@ -6,7 +6,7 @@ from functools import lru_cache
 import numpy as np
 from numpy.typing import NDArray
 
-from openline.conductors import Conductor, WireSpec
+from openline.conductors import Conductor
 from openline.conductors.strands import Center, Hand, HelicalBand, Helix
 from openline.electrical import _earth, _line, _wires
 from openline.electrical.matrices import Phases, impedance_matrix, impedance_value
@@ -97,7 +97,7 @@ def _impedances(
 
 
 def internal_impedance(
-    conductor: Conductor | WireSpec,
+    conductor: Conductor,
     temperature: Temperature,
     frequency: Frequency,
 ) -> Impedance:
@@ -115,20 +115,14 @@ def internal_impedance(
     helical layer makes included. Resistivity and steel's permeability follow temperature, not
     current. A steel core under an odd number of aluminum layers also carries an axial field
     that rises with current, which is not modeled (IEEE 738-2023, 4.4.6.3). Raises ``Missing``
-    without the lay or its direction. A wire specified by measured properties
-    requires internal impedance at the requested temperature and frequency."""
-    if isinstance(conductor, WireSpec):
-        for point in conductor.internal:
-            if point.frequency == frequency and point.temperature == temperature:
-                return point.impedance
-        raise Missing(f"{conductor.title} has no internal impedance at {temperature}, {frequency}")
+    without the lay or its direction."""
     within = _internal(conductor, temperature, frequency)
     outside = frequency.si * MU_0 * math.log(2 / conductor.diameter.si)
     return impedance_value(within - 1j * outside)
 
 
 def resistance(
-    conductor: Conductor | WireSpec, temperature: Temperature, frequency: Frequency
+    conductor: Conductor, temperature: Temperature, frequency: Frequency
 ) -> ResistancePerLength:
     """Resistance per unit length of a conductor: the real part of its
     :func:`internal_impedance`."""
@@ -153,7 +147,7 @@ def earth(a: Placed, b: Placed, frequency: Frequency, earth: Earth) -> Impedance
     return impedance_value(z)
 
 
-def gmr(conductor: Conductor | WireSpec, temperature: Temperature, frequency: Frequency) -> Length:
+def gmr(conductor: Conductor, temperature: Temperature, frequency: Frequency) -> Length:
     r"""Geometric mean radius of a conductor at a positive frequency,
 
     .. math::  r\,e^{-2\pi\,\mathrm{Im}\,z/\omega\mu_0}

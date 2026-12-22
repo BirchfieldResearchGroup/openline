@@ -11,8 +11,7 @@ Model overhead transmission lines in Python.
 :::
 
 Calculate line impedance and admittance, conductor ampacity, sag, and tension.
-The catalog includes conductors, structures and line hardware. See the
-{doc}`Patagotitan example <examples/lines/patagotitan>` to build a 765 kV line.
+The included catalog has conductor, structure and hardware data from standards and manufacturers.
 
 ```{figure} images/banner.webp
 :figclass: home-banner

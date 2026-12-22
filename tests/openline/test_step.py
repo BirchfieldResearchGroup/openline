@@ -85,7 +85,7 @@ def volumes(doc: TDocStd_Document) -> list[float]:
 
 
 def test_splice_components_and_shared_fasteners(tower_scene: drawing.Scene, tmp_path: Path) -> None:
-    doc = read(tower_scene.isolate(connection="J0001"), tmp_path / "splice.stp")
+    doc = read(tower_scene.select(connection="J0001"), tmp_path / "splice.stp")
     assert name(root(doc)) == PATAGOTITAN.name
     groups = components(root(doc))
     assert {k: len(components(v)) for k, v in groups.items()} == {
@@ -109,7 +109,7 @@ def test_splice_components_and_shared_fasteners(tower_scene: drawing.Scene, tmp_
 def test_cut_section_and_installed_occurrences(
     installed_span: geometry.Assembly, tmp_path: Path
 ) -> None:
-    scene = drawing.scene(installed_span).isolate(mark="BO001")
+    scene = drawing.scene(installed_span).select(mark="BO001")
     doc = read(scene, tmp_path / "brace.STEP")
     stations = components(root(doc))
     assert set(stations) == {"Structure at 0 m", "Structure at 426.72 m"}
@@ -131,12 +131,12 @@ def test_cut_section_and_installed_occurrences(
 def test_closed_helical_and_varying_sections(
     tower_scene: drawing.Scene, tmp_path: Path, mark: str
 ) -> None:
-    doc = read(tower_scene.isolate(mark=mark), tmp_path / "tube.step")
+    doc = read(tower_scene.select(mark=mark), tmp_path / "tube.step")
     assert len(volumes(doc)) == 1
 
 
 def test_multisolid_part_keeps_its_mark(tower_scene: drawing.Scene, tmp_path: Path) -> None:
-    doc = read(tower_scene.isolate(mark="step-bolt-1"), tmp_path / "step.step")
+    doc = read(tower_scene.select(mark="step-bolt-1"), tmp_path / "step.step")
     parts = components(components(root(doc))["StepBolts"])
     assert set(parts) == {"step-bolt-1"}
     assert len(components(parts["step-bolt-1"])) == len(volumes(doc)) == 4
@@ -146,7 +146,7 @@ def test_wire_uses_resolved_sag_and_radius(
     installed_span: geometry.Assembly, tmp_path: Path
 ) -> None:
     wire = installed_span.wires[0]
-    doc = read(drawing.scene(installed_span).isolate(mark=wire.mark), tmp_path / "wire.step")
+    doc = read(drawing.scene(installed_span).select(mark=wire.mark), tmp_path / "wire.step")
     assert len(volumes(doc)) == 1
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(XCAFDoc_ShapeTool.GetShape_s(root(doc)), box, False, False)
