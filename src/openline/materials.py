@@ -22,6 +22,7 @@ from openline.units import (
     Stress,
     Temperature,
     celsius,
+    gpa,
     inch,
     j_per_kg_k,
     kg_per_m3,
@@ -91,6 +92,7 @@ __all__ = [
     "SteelS2A",
     "SteelS2B",
     "SteelS3A",
+    "StructuralSteel",
     "Wood",
     "ZincCoatedSteel",
 ]
@@ -172,6 +174,25 @@ class Material(metaclass=_Named):
 
     name: ClassVar[str]
     """Its name as documents give it: ``Aluminum 1350-H19``."""
+    density: ClassVar[Density]
+    """Mass per unit volume."""
+    modulus: ClassVar[Stress]
+    """Young's modulus in the member direction, final modulus for wire."""
+    expansion: ClassVar[PerKelvin]
+    """Coefficient of linear thermal expansion."""
+    poisson: ClassVar[float]
+    """Poisson's ratio for an isotropic material."""
+    yield_strength: ClassVar[Stress]
+    """Yield stress for the structural product and thickness."""
+    ultimate_strength: ClassVar[Stress]
+    """Ultimate tensile stress for the structural product and thickness."""
+
+    @classmethod
+    def shear_modulus(cls) -> Stress:
+        """Elastic shear modulus of an isotropic material."""
+        if not -1 < cls.poisson < 0.5:
+            raise ValueError("Poisson's ratio must lie between -1 and 0.5")
+        return cls.modulus / (2 * (1 + cls.poisson))
 
 
 class Metal(Material):
@@ -185,16 +206,10 @@ class Metal(Material):
     Homogeneous copper and aluminum grades share their base metal's slope under the adopted
     Matthiessen approximation unless their standard specifies a coefficient. Clad materials
     require their own documented slope or temperature coefficient."""
-    density: ClassVar[Density]
-    """Density at 20 °C."""
     specific_heat: ClassVar[SpecificHeat]
     """Heat capacity per mass."""
     relative_permeability: ClassVar[float | ByTemperature]
     """Its magnetic permeability over the vacuum's: a number, or measured values by temperature."""
-    modulus: ClassVar[Stress]
-    """Its modulus of elasticity, a wire's, final."""
-    expansion: ClassVar[PerKelvin]
-    """Its coefficient of linear thermal expansion."""
     tensile_strength: ClassVar[ByDiameter]
     """Its wires' tensile strength for conductor rating, by diameter; each grade cites its basis
     (a lot average or an individual minimum)."""
@@ -467,6 +482,20 @@ class Steel(Metal):
     )
     extension_stress: ClassVar[ByDiameter]
     """Its wires' least stress at 1% extension, by diameter, as its wire standard gives it."""
+
+
+class StructuralSteel(Steel):
+    """Isotropic structural steel. EN 1993-1-1, 3.2.6. Density and modulus
+    from bauforumstahl, Structural Steel Sections and Plates, EPD (2018), p. 3.
+
+    Choose a product grade separately for strength checks.
+    """
+
+    name = "Structural steel"
+    modulus = gpa(210)
+    poisson = 0.3
+    expansion = per_kelvin(12e-6)
+    density = kg_per_m3(7850)
 
 
 class CoatedSteel(Steel):

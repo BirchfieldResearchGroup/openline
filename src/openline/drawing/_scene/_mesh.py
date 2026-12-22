@@ -72,7 +72,7 @@ class Mesher:
         axis = xyz(shape.end) - origin
         if isinstance(shape, Revolution):
             if shape.profile not in self.turned:
-                profile = np.array([(r.si, z.si) for r, z in shape.profile])
+                profile = np.array([(r.si, z.si) for r, z in shape.boundary])
                 count = sides(float(profile[:, 0].max()), self.tolerance)
                 self.turned[shape.profile] = revolve(profile, count)
             return Placed(self.turned[shape.profile], origin, basis(axis / np.linalg.norm(axis)))

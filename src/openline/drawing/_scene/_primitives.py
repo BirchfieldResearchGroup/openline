@@ -94,8 +94,8 @@ def revolve(profile: Array, count: int) -> Mesh:
     a = np.arange(len(dr) * count, dtype=np.int64).reshape(-1, count)
     a += np.arange(len(dr), dtype=np.int64)[:, None] * count
     b = np.roll(a, -1, axis=1)
-    first = np.stack((a, b, b + count), axis=2)[1:]
-    second = np.stack((a, b + count, a + count), axis=2)[:-1]
+    first = np.stack((a, b, b + count), axis=2)[profile[:-1, 0] > 0]
+    second = np.stack((a, b + count, a + count), axis=2)[profile[1:, 0] > 0]
     return Mesh(
         points.reshape(-1, 3),
         np.repeat(normals, 2, axis=0).reshape(-1, 3),

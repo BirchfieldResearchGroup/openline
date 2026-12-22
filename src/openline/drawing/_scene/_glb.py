@@ -11,6 +11,7 @@ from openline.geometry import Item
 from openline.hardware import Armour, Ring, Spacer
 from openline.structures._spatial import Array, xyz
 from openline.structures.schedule import Bolt, Cylinder, Tube
+from openline.structures.sections import EqualAngle
 
 from ._materials import Finish, finish
 from ._mesh import Mesher, Placed
@@ -178,12 +179,9 @@ def _properties(index: Index, items: tuple[Item, ...]) -> Object:
     piece = index.pieces.get(first.mark)
     shape = first.shape
     if piece is not None:
-        info.update(
-            leg=piece.section.leg.si,
-            thickness=piece.section.thickness.si,
-            cut=piece.cut.si,
-            working=piece.working_length.si,
-        )
+        info.update(cut=piece.cut.si, working=piece.working_length.si)
+        if isinstance(piece.section, EqualAngle):
+            info.update(leg=piece.section.leg.si, thickness=piece.section.thickness.si)
     elif isinstance(shape, Bolt):
         info.update(diameter=shape.diameter.si, grip=shape.grip.si)
     elif len(items) == 1:
@@ -227,7 +225,9 @@ def _joint(placed: Joint, nodes: dict[Key, int]) -> Object:
     return record
 
 
-def encode(index: Index, keys: tuple[Key, ...], tolerance: float) -> bytes:
+def encode(
+    index: Index, keys: tuple[Key, ...], tolerance: float, colors: dict[str, int] | None
+) -> bytes:
     asset = _Asset()
     mesher = Mesher(tolerance)
     # One right-handed rotation maps (across, along, up) to (across, up, -along).
@@ -252,7 +252,10 @@ def encode(index: Index, keys: tuple[Key, ...], tolerance: float) -> bytes:
             if len(items) > 1:
                 target = asset.node({"name": f"{item.mark}/{i + 1}"}, node)
             placement = mesher.place(part, index.wires.get(part.mark), i)
-            asset.attach(target, placement, finish(part))
+            style = finish(part)
+            if colors and part.mark in colors:
+                style = Finish("Axial utilization", colors[part.mark], 0.0, 0.6)
+            asset.attach(target, placement, style)
 
     metadata: Object = {
         "connections": [

@@ -1,6 +1,7 @@
 """Raise a suspension tower
 
 Raise the waist, bridge and peaks. How much steel does the taller tower take?
+Study the steel alone with rigid panel joints and pinned foundations.
 """
 
 # %% Setup
@@ -10,9 +11,12 @@ from openline import drawing, mechanical
 from openline import units as u
 from openline.catalog.hardware.disc_string import SUSPENSION_765_35
 from openline.catalog.hardware.yoke import SIX_381_V
+from openline.materials import StructuralSteel
 from openline.structures import Ground, Tower
+from openline.structures.connections import Attachment, Restraint
 from openline.structures.lattice import Suspension
-from openline.structures.schedule import EqualAngle
+from openline.structures.members import Behavior
+from openline.structures.sections import EqualAngle
 
 # %% Calculation
 layout = Suspension(
@@ -42,7 +46,10 @@ def build(name: str, dimensions: Suspension) -> Tower[Ground]:
         yoke=SIX_381_V,
         chord=EqualAngle(u.mm(152), u.mm(16)),
         brace=EqualAngle(u.mm(76), u.mm(6.4)),
-        density=u.kg_per_m3(7850),
+        material=StructuralSteel,
+        behavior=Behavior.FLEXURAL,
+        attachment=Attachment.RIGID,
+        restraint=Restraint(across=True, along=True, up=True),
         voltage=u.kv(765),
     )
 
@@ -56,5 +63,16 @@ lift = tall.phases[0].point.height - standard.phases[0].point.height
 
 # Results: standard_mass, tall_mass, lift
 
+dead = mechanical.LoadCase(name="Steel weight", loads=(mechanical.SelfWeight(),))
+response = mechanical.analyze(standard, dead)
+base = response.reaction("J0001").up
+# An elastic factor below one flags instability under this idealization.
+stability = mechanical.buckling(response, count=1)
+factor = stability.factors[0]
+
+# Results: base, factor
+
 # %% Plot
 frame = drawing.isometric(tall)
+forces = drawing.axial(response)
+shape = drawing.mode(stability.modes[0])

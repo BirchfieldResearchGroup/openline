@@ -8,13 +8,19 @@ import pytest
 
 from openline import drawing, geometry, mechanical
 from openline import units as u
+from openline.catalog.conductors.astm.b232 import TERN
 from openline.catalog.hardware.disc_string import SUSPENSION_765_35
 from openline.catalog.hardware.yoke import SIX_381_V, Y2DT060S1800
 from openline.catalog.structures.tower import PATAGOTITAN
+from openline.environment import Earth
+from openline.lines import Circuit, Line, Strung
+from openline.materials import StructuralSteel
 from openline.records import Missing
 from openline.structures import Ground, Tower
+from openline.structures.connections import Attachment, Restraint
 from openline.structures.lattice import Suspension
-from openline.structures.schedule import EqualAngle
+from openline.structures.members import Behavior
+from openline.structures.sections import EqualAngle
 
 
 @pytest.fixture(scope="module")
@@ -22,6 +28,96 @@ def layout(root: Path) -> Suspension:
     value = runpy.run_path(str(root / "examples/lines/lattice.py"))["layout"]
     assert isinstance(value, Suspension)
     return value
+
+
+def test_pinned_and_rigid_suspension_towers(layout: Suspension) -> None:
+    def build(behavior: Behavior, attachment: Attachment) -> Tower[Ground]:
+        return layout.build(
+            "Study",
+            insulator=SUSPENSION_765_35,
+            yoke=SIX_381_V,
+            chord=EqualAngle(u.mm(152), u.mm(16)),
+            brace=EqualAngle(u.mm(76), u.mm(6.4)),
+            material=StructuralSteel,
+            behavior=behavior,
+            attachment=attachment,
+            restraint=Restraint(across=True, along=True, up=True),
+            voltage=u.kv(765),
+        )
+
+    pinned = build(Behavior.AXIAL, Attachment.PINNED)
+    dead = mechanical.LoadCase(name="Steel", loads=(mechanical.SelfWeight(),))
+    assert not mechanical.connectivity(pinned).open_ends
+    assert len(mechanical.readiness(pinned).mechanisms) == 41
+    with pytest.raises(mechanical.Instability):
+        mechanical.analyze(pinned, dead)
+    tower = build(Behavior.FLEXURAL, Attachment.RIGID)
+    assert mechanical.readiness(tower).ready
+    r = mechanical.analyze(tower, dead)
+    weight = mechanical.takeoff(tower).mass.si * u.GRAVITY
+    assert sum(j.up.si for j in r.reactions) == pytest.approx(weight, rel=1e-9)
+    assert abs(sum(j.across.si for j in r.reactions)) < 1e-6
+    assert r.residual < 1e-9
+    buckling = mechanical.buckling(r, count=1)
+    assert 0 < buckling.factors[0] < 1
+    assert "<svg" in drawing.mode(buckling.modes[0]).svg()
+    with pytest.raises(mechanical.Instability):
+        mechanical.analyze(tower, dead, order=2)
+    circuit = Circuit.uniform(
+        TERN,
+        tower.phases,
+        Strung(u.kn(17.7), u.celsius(15)),
+        insulator=SUSPENSION_765_35,
+        yoke=SIX_381_V,
+        voltage=u.kv(765),
+    )
+    line = Line(
+        structure=tower,
+        height=u.m(0),
+        span=u.m(426.72),
+        circuits=(circuit,),
+        shields=(),
+        earth=Earth(u.ohm_m(100), 10),
+    )
+    start = mechanical.SpanLoad(line, "start", u.celsius(15))
+    assert start.pulls[0].up.si == pytest.approx(-16818.198853891852)
+    assert start.pulls[0].along.si == pytest.approx(106200)
+    wind = mechanical.Wind(
+        speed=u.m_per_s(25), direction=u.degrees(90), density=u.kg_per_m3(1.2), drag=1.1
+    )
+    ice = mechanical.Ice(thickness=u.mm(10), density=u.kg_per_m3(900))
+    loaded = replace(start, wind=wind, ice=ice).pulls[0]
+    reversed_wind = replace(wind, direction=u.degrees(-90))
+    reversed_pull = replace(start, wind=reversed_wind, ice=ice).pulls[0]
+    assert loaded.across == -reversed_pull.across
+    assert loaded.up == reversed_pull.up
+    assert loaded.up < start.pulls[0].up
+    assert loaded.along > start.pulls[0].along
+    assert loaded.across.si > 0
+    single = mechanical.LoadCase(name="One span", loads=(start,))
+    with pytest.raises(Missing, match="string geometry"):
+        mechanical.analyze(tower, single)
+    balanced = mechanical.LoadCase(name="Adjacent", loads=(start, replace(start, end="end")))
+    result = mechanical.analyze(tower, balanced)
+    assert sum(j.up.si for j in result.reactions) == pytest.approx(6 * 16818.198853891852)
+    assert abs(sum(j.along.si for j in result.reactions)) < 1e-6
+
+
+def test_catalog_readiness_distinguishes_geometry_and_engineering() -> None:
+    case = mechanical.LoadCase(name="Gravity", loads=(mechanical.SelfWeight(),))
+    report = mechanical.readiness(PATAGOTITAN, case)
+    assert not report.ready
+    for message in (
+        "76 open ends",
+        "J0123",
+        "68 installed profiles",
+        "foundation",
+        "mass",
+        "modulus",
+    ):
+        assert any(message in issue for issue in report.issues)
+    with pytest.raises(Missing):
+        mechanical.analyze(PATAGOTITAN, case)
 
 
 def test_variants_regenerate_steel_and_attachments(layout: Suspension) -> None:

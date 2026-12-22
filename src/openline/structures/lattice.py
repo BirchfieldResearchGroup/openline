@@ -2,22 +2,22 @@
 
 import math
 from collections import defaultdict
+from dataclasses import replace
 from itertools import pairwise
 from typing import Literal
-
-import numpy as np
 
 from openline.hardware import InsulatorString, Mounting, Yoke
 from openline.materials import Steel
 from openline.records import Record
-from openline.structures._spatial import basis, unit, xyz
+from openline.structures.sections import EqualAngle
 from openline.units import Angle, Density, Length, Voltage, m
 
 from . import Envelope, Ground, Tower
-from .connections import Connection, Incidence, Inventory
+from .connections import Attachment, Connection, Incidence, Inventory, Restraint
 from .geometry import Point
+from .members import Behavior
 from .panels import Base, Body, Crossarm, Head, Leg, Peak
-from .schedule import EqualAngle, Piece, Prism, Schedule
+from .schedule import Piece, Prism, Schedule
 from .supports import Hold, Support, Wire
 
 __all__ = ["Suspension"]
@@ -29,23 +29,23 @@ def _point(x: float, y: float, z: float) -> Point:
     return Point(m(x), m(y), m(z))
 
 
-def _angle(start: Point, end: Point, section: EqualAngle) -> Prism:
-    """Place the section centroid on the working line, with square end cuts."""
-
-    a, b = xyz(start), xyz(end)
-    axes = basis(unit(b - a))
-    leg, t = section.leg.si, section.thickness.si
-    # First moment of the two legs less the doubly counted heel.
-    offset = (leg**2 + leg * t - t**2) / (2 * (2 * leg - t))
-    corners = np.array([(0, 0), (leg, 0), (leg, t), (t, t), (t, leg), (0, leg)])
-    profile = (corners - offset) @ axes[:, :2].T
-    return Prism(tuple(_point(*p) for p in a + profile), tuple(_point(*p) for p in b + profile))
-
-
 class _Frame:
     """Generate one schedule per part, sharing joint datums across parts."""
 
-    def __init__(self, chord: EqualAngle, brace: EqualAngle, density: Density) -> None:
+    def __init__(
+        self,
+        chord: EqualAngle,
+        brace: EqualAngle,
+        density: Density,
+        material: type[Steel],
+        behavior: Behavior | None,
+        attachment: Attachment | None,
+        restraint: Restraint | None,
+    ) -> None:
+        self.material = material
+        self.behavior = behavior
+        self.attachment = attachment
+        self.restraint = restraint
         self.chord = chord
         self.brace = brace
         self.density = density
@@ -55,10 +55,10 @@ class _Frame:
     def bar(self, part: str, role: _Role, a: Point, b: Point) -> None:
         section = self.chord if role == "chord" else self.brace
         mark = f"{part}-{len(self.members[part]) + 1:03}"
-        piece = Piece(a, b, mark=mark, role=role, section=section, solid=_angle(a, b, section))
+        piece = Piece.straight(a, b, mark=mark, role=role, section=section, behavior=self.behavior)
         self.members[part].append(piece)
-        self.joints[a].append(Incidence(mark, "start"))
-        self.joints[b].append(Incidence(mark, "end"))
+        self.joints[a].append(Incidence(mark, "start", attachment=self.attachment))
+        self.joints[b].append(Incidence(mark, "end", attachment=self.attachment))
 
     def cross(self, part: str, a: Point, b: Point, c: Point, d: Point) -> None:
         self.bar(part, "brace", a, d)
@@ -66,14 +66,23 @@ class _Frame:
 
     def schedule(self, part: str, group: str) -> Schedule:
         return Schedule(
-            group=group, material=Steel, density=self.density, pieces=tuple(self.members[part])
+            group=group,
+            material=self.material,
+            density=self.density,
+            pieces=tuple(self.members[part]),
         )
 
     def inventory(self) -> Inventory:
         joints = tuple(
-            Connection(mark=f"J{i:04}", name="panel joint", point=p, members=tuple(ends))
+            Connection(
+                mark=f"J{i:04}",
+                name="panel joint",
+                point=p,
+                members=tuple(ends),
+                restraint=self.restraint if p.height.si == 0 else None,
+            )
             for i, (p, ends) in enumerate(self.joints.items(), 1)
-            if len(ends) > 1
+            if len(ends) > 1 or self.attachment is not None
         )
         return Inventory(connections=joints)
 
@@ -82,6 +91,7 @@ class _Frame:
             p
             for members in self.members.values()
             for piece in members
+            if isinstance(piece.solid, Prism)
             for p in (*piece.solid.first, *piece.solid.last)
         ]
         return Envelope(
@@ -175,7 +185,11 @@ class Suspension(Record):
         yoke: Yoke,
         chord: EqualAngle,
         brace: EqualAngle,
-        density: Density,
+        density: Density | None = None,
+        material: type[Steel] = Steel,
+        behavior: Behavior | None = None,
+        attachment: Attachment | None = None,
+        restraint: Restraint | None = None,
         voltage: Voltage | None = None,
     ) -> Tower[Ground]:
         """Frame the tower with square-cut angles and hang its V strings."""
@@ -211,9 +225,27 @@ class Suspension(Record):
             )
             for side in (-1, 1)
         )
-        frame = _Frame(chord, brace, density)
+        frame = _Frame(
+            chord,
+            brace,
+            material.density if density is None else density,
+            material,
+            behavior,
+            attachment,
+            restraint,
+        )
         self._body(frame)
         self._bridge(frame, {p.across.si for s in phases for p in s.mounts})
+        inventory = frame.inventory()
+        marks = {joint.point: joint.mark for joint in inventory.connections}
+
+        def connected(s: Support) -> Support:
+            points = s.mounts or (s.point,)
+            joints = tuple(marks[p] for p in points if isinstance(p, Point) and p in marks)
+            return replace(s, joints=joints) if len(joints) == len(points) else s
+
+        phases = tuple(map(connected, phases))
+        shields = tuple(map(connected, shields))
         return Tower(
             name=name,
             datum=Ground((m(0),)),
@@ -231,7 +263,7 @@ class Suspension(Record):
                 *(Mounting(at=s) for s in shields),
                 *(Mounting(at=s, insulator=insulator, yoke=yoke) for s in phases),
             ),
-            inventory=frame.inventory(),
+            inventory=inventory,
         )
 
     def _body(self, frame: _Frame) -> None:

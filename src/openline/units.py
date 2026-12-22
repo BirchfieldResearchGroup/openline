@@ -46,9 +46,13 @@ __all__ = [
     "Mass",
     "MassPerLength",
     "Meter",
+    "MeterFourth",
     "MeterPerFarad",
     "MeterPerSecond",
+    "Moment",
     "Newton",
+    "NewtonMeter",
+    "NewtonMeterPerRadian",
     "NewtonPerMeter",
     "Ohm",
     "OhmMeter",
@@ -70,7 +74,10 @@ __all__ = [
     "ResistancePerLength",
     "Resistivity",
     "ResistivityPerKelvin",
+    "RotationalStiffness",
     "Second",
+    "SecondMoment",
+    "SectionModulus",
     "Siemens",
     "SiemensPerMeter",
     "SpecificHeat",
@@ -114,6 +121,10 @@ __all__ = [
     "km",
     "km_per_uf",
     "kn",
+    "kn_m",
+    "kn_m_per_rad",
+    "kn_per_m",
+    "kpa",
     "ksi",
     "kv",
     "lb_per_ft",
@@ -122,14 +133,19 @@ __all__ = [
     "m",
     "m2",
     "m3",
+    "m4",
     "m_per_f",
     "m_per_s",
     "mi",
     "microseconds",
     "mm",
     "mm2",
+    "mm3",
+    "mm4",
     "mpa",
     "n",
+    "n_m",
+    "n_m_per_rad",
     "n_per_m",
     "ohm_cmil_per_ft",
     "ohm_m",
@@ -187,6 +203,24 @@ class CubicMeter(Unit):
     """The cubic meter."""
 
     symbol = "m³"
+
+
+class MeterFourth(Unit):
+    """Meter to the fourth power."""
+
+    symbol = "m⁴"
+
+
+class NewtonMeter(Unit):
+    """Newton meter."""
+
+    symbol = "N m"
+
+
+class NewtonMeterPerRadian(Unit):
+    """Newton meter per radian."""
+
+    symbol = "N m/rad"
 
 
 class Kilogram(Unit):
@@ -534,6 +568,27 @@ class Volume(Quantity[CubicMeter]):
 m3 = Conversion(Volume, "m³", "Cubic meters")
 
 
+class SectionModulus(Quantity[CubicMeter]):
+    """Second moment divided by extreme fiber distance."""
+
+    def _shown(self) -> Conversion[Quantity[CubicMeter]]:
+        return mm3
+
+
+mm3 = Conversion(SectionModulus, "mm³", "Cubic millimeters", 1e-9)
+
+
+class SecondMoment(Quantity[MeterFourth]):
+    """Second moment of area or torsion constant."""
+
+    def _shown(self) -> Conversion[Quantity[MeterFourth]]:
+        return mm4
+
+
+m4 = Conversion(SecondMoment, "m⁴", "Meters to the fourth power")
+mm4 = Conversion(SecondMoment, "mm⁴", "Millimeters to the fourth power", 1e-12)
+
+
 class Mass(Quantity[Kilogram]):
     """Mass in kilograms."""
 
@@ -567,6 +622,29 @@ class ForcePerLength(Quantity[NewtonPerMeter]):
 
 
 n_per_m = Conversion(ForcePerLength, "N/m", "Newtons per meter")
+kn_per_m = Conversion(ForcePerLength, "kN/m", "Kilonewtons per meter", 1000)
+
+
+class Moment(Quantity[NewtonMeter]):
+    """Moment of a force."""
+
+    def _shown(self) -> Conversion[Quantity[NewtonMeter]]:
+        return kn_m
+
+
+n_m = Conversion(Moment, "N m", "Newton meters")
+kn_m = Conversion(Moment, "kN m", "Kilonewton meters", 1000)
+
+
+class RotationalStiffness(Quantity[NewtonMeterPerRadian]):
+    """Moment per unit rotation."""
+
+    def _shown(self) -> Conversion[Quantity[NewtonMeterPerRadian]]:
+        return kn_m_per_rad
+
+
+n_m_per_rad = Conversion(RotationalStiffness, "N m/rad", "Newton meters per radian")
+kn_m_per_rad = Conversion(RotationalStiffness, "kN m/rad", "Kilonewton meters per radian", 1000)
 
 
 class Force(Quantity[Newton]):
@@ -589,9 +667,10 @@ class Stress(Quantity[Pascal]):
     """A stress, or a modulus of elasticity: 68 GPa."""
 
     def _shown(self) -> Conversion[Quantity[Pascal]]:
-        return gpa
+        return kpa if 0 < abs(self.si) < 1e5 else gpa
 
 
+kpa = Conversion(Stress, "kPa", "Kilopascals", 1e3)
 mpa = Conversion(Stress, "MPa", "Megapascals, newtons per square millimeter", 1e6)
 gpa = Conversion(Stress, "GPa", "Gigapascals", 1e9)
 psi = Conversion(

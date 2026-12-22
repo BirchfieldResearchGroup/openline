@@ -85,7 +85,7 @@ class Part(Record, ABC):
     """A part of a tower, as its drawing gives it."""
 
     construction: PanelRun | Truss[Any] | Schedule
-    """Its panel outline, connected bars or schedule of marked angles."""
+    """Its panel outline, connected bars or schedule of marked members."""
 
     def __str__(self) -> str:
         return f"{type(self).__name__}({self.construction})"

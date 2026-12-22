@@ -90,7 +90,7 @@ def _volume(shape: Solid) -> float:
             / 3
             * math.fsum(
                 (b.si - a.si) * (r.si**2 + r.si * s.si + s.si**2)
-                for (r, a), (s, b) in pairwise(shape.profile)
+                for (r, a), (s, b) in pairwise(shape.boundary)
             )
         )
     if isinstance(shape, Prism):
@@ -123,7 +123,7 @@ def takeoff(
 
     A published component mass covers the whole mark. Otherwise count the
     full volume of each solid, including overlaps, before drilling.
-    Angles use their cut faces and schedule density. For other parts, give densities
+    Members use their cut faces and schedule density. For other parts, give densities
     by material or use the material's unique schedule density or published density.
     """
     supplied = densities or {}

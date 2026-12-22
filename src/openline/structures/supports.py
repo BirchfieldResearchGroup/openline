@@ -82,8 +82,14 @@ class Support(Record, kw_only=False):
     jumper's one; none where the line's string sets where the wire hangs."""
     seat: VSeat | None = None
     """Where a V's lower pins lie when the drawing locates them separately."""
+    joints: tuple[str, ...] = ()
+    """Steel connection marks in mount order, one for a single attachment."""
 
     def __post_init__(self) -> None:
+        if self.joints and (
+            len(self.joints) != max(1, len(self.mounts)) or any(not j.strip() for j in self.joints)
+        ):
+            raise ValueError("give a joint for every support mount")
         if self.seat is not None and (
             self.hold is not Hold.V_STRING
             or len(self.mounts) != 2
@@ -136,7 +142,12 @@ class Support(Record, kw_only=False):
         point, *mounts = (replace(p, across=p.across * by) for p in (self.point, *self.mounts))
         if self.seat is not None and by < 0:
             mounts.reverse()
-        return replace(self, point=point, mounts=tuple(mounts))
+        return replace(
+            self,
+            point=point,
+            mounts=tuple(mounts),
+            joints=self.joints[::-1] if self.seat and by < 0 else self.joints,
+        )
 
     def end(self, insulator: "InsulatorString | None" = None) -> Point | TransversePoint:
         """The bundle center for a seated V. Otherwise where a single conductor sits

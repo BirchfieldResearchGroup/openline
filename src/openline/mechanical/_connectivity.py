@@ -1,49 +1,14 @@
 """Trace the joints of scheduled steel without inferring connections at crossings."""
 
-import math
 from collections import defaultdict
 from typing import Any
 
 from openline.records import Missing, Record
 from openline.structures import Tower
-from openline.structures.connections import Incidence, Restraint
-from openline.units import Force, n
+from openline.structures.connections import Incidence
 
-_ZERO = n(0)
-
-
-class Load(Record):
-    """Force applied at one marked connection."""
-
-    joint: str
-    """Connection mark."""
-    across: Force = _ZERO
-    """Signed force across the line."""
-    along: Force = _ZERO
-    """Signed force along the line."""
-    up: Force = _ZERO
-    """Vertical force, positive upward."""
-
-    def __post_init__(self) -> None:
-        if not self.joint.strip():
-            raise ValueError("a load needs a joint mark")
-        if not all(
-            isinstance(f, Force) and math.isfinite(f.si) for f in (self.across, self.along, self.up)
-        ):
-            raise ValueError("load components must be finite forces")
-
-
-class LoadCase(Record):
-    """Joint forces acting together on a structure."""
-
-    name: str
-    """Case name."""
-    loads: tuple[Load, ...]
-    """Applied forces in the structure's coordinate system."""
-
-    def __post_init__(self) -> None:
-        if not self.name.strip() or not self.loads:
-            raise ValueError("a load case needs a name and applied forces")
+from ._loading import resolve
+from .loads import Combination, LoadCase
 
 
 class Connectivity(Record):
@@ -58,10 +23,10 @@ class Connectivity(Record):
     unattached: tuple[str, ...]
     """Joint marks with no path to a scheduled piece."""
     unrestrained: tuple[str, ...]
-    """Loaded joints lacking a path to a recorded restraint in a loaded direction."""
+    """Loaded joint or member marks lacking a restraint along a force direction."""
 
 
-def connectivity(tower: Tower[Any], case: LoadCase | None = None) -> Connectivity:
+def connectivity(tower: Tower[Any], case: LoadCase | Combination | None = None) -> Connectivity:
     """Follow the tower's documented connections.
 
     A through member links its joints without assigning either end. Sharing a
@@ -102,20 +67,21 @@ def connectivity(tower: Tower[Any], case: LoadCase | None = None) -> Connectivit
 
     unrestrained: dict[str, None] = {}
     if case is not None:
-        fixed: dict[int, list[Restraint]] = defaultdict(list)
+        restrained: dict[int, set[int]] = defaultdict(set)
         for joint in joints.values():
-            if joint.restraint:
-                fixed[group[joint.mark]].append(joint.restraint)
-        for load in case.loads:
-            if load.joint not in joints:
-                raise ValueError(f"{case.name} loads an unknown joint {load.joint}")
-            supports = fixed[group[load.joint]]
-            if (
-                (load.across.si and not any(s.across for s in supports))
-                or (load.along.si and not any(s.along for s in supports))
-                or (load.up.si and not any(s.up for s in supports))
-            ):
-                unrestrained[load.joint] = None
+            fixed = joint.restraint.directions if joint.restraint else ()
+            springs = joint.springs.directions if joint.springs else ()
+            for directions in (fixed, springs):
+                restrained[group[joint.mark]].update(
+                    i for i, value in enumerate(directions[:3]) if value
+                )
+        applied = resolve(tower, case)
+        for loads in (applied.joint, applied.line):
+            for mark, values in loads.items():
+                if any(
+                    force and i not in restrained[group[mark]] for i, force in enumerate(values[:3])
+                ):
+                    unrestrained[mark] = None
     return Connectivity(
         groups=tuple(g for g in groups if g),
         unconnected=tuple(mark for mark in tower.pieces if mark not in adjacent),

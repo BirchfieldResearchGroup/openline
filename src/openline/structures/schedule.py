@@ -6,23 +6,39 @@ even at one connection, so a schedule implies no analysis joints.
 
 import math
 from enum import Enum, auto
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from itertools import pairwise
 from typing import ClassVar, Literal
 
+import numpy as np
+
 from openline import hardware
-from openline.materials import Material, Steel
-from openline.records import Record
+from openline.materials import Material
+from openline.records import Missing, Record
+from openline.structures._spatial import Array, basis, unit, xyz
 from openline.structures.geometry import Point
-from openline.structures.members import Member
-from openline.units import Area, Density, Force, Length, Mass, kg, m, m2
+from openline.structures.members import Behavior, Member
+from openline.structures.sections import (
+    Circle,
+    EqualAngle,
+    Inertia,
+    Pipe,
+    Polygon,
+    Rectangle,
+    UnequalAngle,
+)
+from openline.units import Angle, Density, Force, Length, Mass, kg, m
+
+_ZERO = Angle(0)
+
+type _Section = EqualAngle | UnequalAngle | Polygon | Rectangle | Circle
+type _Role = Literal["chord", "brace", "strut"]
 
 __all__ = [
     "AxialCapacity",
     "Bolt",
     "Component",
     "Cylinder",
-    "EqualAngle",
     "Meridian",
     "Owner",
     "Piece",
@@ -32,24 +48,6 @@ __all__ = [
     "Solid",
     "Tube",
 ]
-
-
-class EqualAngle(Record, kw_only=False):
-    """An equal-leg angle with square corners, using the unrounded section dimensions."""
-
-    leg: Length
-    """Outside width of either leg."""
-    thickness: Length
-    """Uniform thickness of both legs."""
-
-    def __post_init__(self) -> None:
-        if not 0 < self.thickness.si < self.leg.si < math.inf:
-            raise ValueError("angle thickness must be positive and smaller than its leg")
-
-    @property
-    def area(self) -> Area:
-        """Gross cross-sectional area, counting the heel once."""
-        return m2((2 * self.leg.si - self.thickness.si) * self.thickness.si)
 
 
 class Prism(Record, kw_only=False):
@@ -94,26 +92,138 @@ class AxialCapacity(Record):
             raise ValueError("give at least one finite, nonnegative axial force limit")
 
 
+def _round(section: Circle, length: Length) -> "Meridian":
+    radius = section.diameter / 2
+    bore = radius - section.thickness if isinstance(section, Pipe) else m(0)
+    return ((bore, m(0)), (radius, m(0)), (radius, length), (bore, length))
+
+
 class Piece(Member):
-    """A marked angle. Its inherited start and end are the two working points."""
+    """A marked prismatic member with two working points."""
 
     mark: str
     """Piece identifier on the drawing."""
-    role: Literal["chord", "brace", "strut"]
+    role: _Role
     """The drawing's designation of its function."""
-    section: EqualAngle
+    section: _Section
     """The section before drilling."""
-    solid: Prism
+    solid: "Prism | Revolution"
     """Cut faces in their installed position, including rotation and eccentricity."""
     capacity: AxialCapacity | None = None
     """Member limits for the specified section and installation, where established."""
+    behavior: Behavior | None = None
+    """Structural behavior, where established."""
+
+    @classmethod
+    def straight(
+        cls,
+        start: Point,
+        end: Point,
+        *,
+        mark: str,
+        role: _Role,
+        section: _Section,
+        behavior: Behavior | None = None,
+        rotation: Angle = _ZERO,
+        capacity: AxialCapacity | None = None,
+    ) -> "Piece":
+        """Cut square to the centroidal line. Rotate the section about start to end.
+
+        Local y is the least parallel coordinate axis crossed with the member
+        direction. Local z completes the right-handed frame.
+        """
+        if not isinstance(rotation, Angle) or not math.isfinite(rotation.si):
+            raise ValueError("invalid section rotation")
+        if isinstance(section, Circle):
+            shape = Revolution(start, end, profile=_round(section, m(start.distance(end))))
+            return cls(
+                start,
+                end,
+                mark=mark,
+                role=role,
+                section=section,
+                solid=shape,
+                behavior=behavior,
+                capacity=capacity,
+            )
+        a, b = xyz(start), xyz(end)
+        frame = basis(unit(b - a))
+        c, s = math.cos(rotation.si), math.sin(rotation.si)
+        cy, cz = section.centroid
+        offsets = np.array([[(y - cy).si, (z - cz).si] for y, z in section.corners])
+        profile = offsets @ np.array([[c, s], [-s, c]]) @ frame[:, :2].T
+        faces = tuple(tuple(Point(m(x), m(y), m(z)) for x, y, z in p + profile) for p in (a, b))
+        return cls(
+            start,
+            end,
+            mark=mark,
+            role=role,
+            section=section,
+            solid=Prism(*faces),
+            behavior=behavior,
+            capacity=capacity,
+        )
 
     def __post_init__(self) -> None:
         super().__post_init__()
         if self.role not in ("chord", "brace", "strut"):
-            raise ValueError("unknown angle role")
-        if not self.mark.strip() or len(self.solid.first) != 6:
-            raise ValueError("a marked angle needs its six corner profile")
+            raise ValueError("unknown member role")
+        if not self.mark.strip():
+            raise ValueError("a member needs a mark")
+        if isinstance(self.section, Circle):
+            if not (
+                isinstance(self.solid, Revolution)
+                and self.solid.profile == _round(self.section, self.cut)
+                and self.start == self.solid.start
+                and self.end == self.solid.end
+            ):
+                raise ValueError("a round member needs its matching turned profile")
+        elif not isinstance(self.solid, Prism) or len(self.solid.first) != len(
+            self.section.corners
+        ):
+            raise ValueError("a marked member needs its section profile")
+        if self.behavior is not None and not isinstance(self.behavior, Behavior):
+            raise ValueError("unknown member behavior")
+
+    @cached_property
+    def _placement(self) -> tuple[Array, Array, bool]:
+        """Fit the specified section to the cut. Drawings may use either winding."""
+        x = unit(xyz(self.end) - xyz(self.start))
+        if isinstance(self.section, Circle):
+            return basis(x)[:, [2, 0, 1]].T, np.zeros(3), False
+        assert isinstance(self.solid, Prism)
+        cy, cz = self.section.centroid
+        profile = np.array([[(a - cy).si, (b - cz).si] for a, b in self.section.corners])
+        offsets = np.array([xyz(p) - xyz(self.start) for p in self.solid.first])
+        offsets -= np.outer(offsets @ x, x)
+        # Oblique end cuts only shift corners along the extrusion axis.
+        cut = unit(xyz(self.solid.last[0]) - xyz(self.solid.first[0]))
+        if not np.allclose(cut, x, atol=1e-8, rtol=1e-8):
+            raise Missing(f"{self.mark} needs a cut parallel to its working line")
+        edge = unit(offsets[1] - offsets[0])
+        a, b = profile[1] - profile[0]
+        for sign in (1, -1):
+            y = unit(a * edge - sign * b * np.cross(x, edge))
+            axes = np.array([x, y, np.cross(x, y)])
+            fitted = profile @ (axes[1:] * np.array([[1], [sign]]))
+            shift = offsets[0] - fitted[0]
+            if np.allclose(fitted + shift, offsets, rtol=1e-8, atol=1e-8):
+                return axes, shift, sign < 0
+        raise Missing(f"{self.mark} needs a matching installed section")
+
+    @property
+    def inertia(self) -> Inertia:
+        """Centroidal moments expressed in the installed right-handed axes."""
+        i = self.section.inertia
+        return Inertia(y=i.y, z=i.z, yz=-i.yz) if self._placement[2] else i
+
+    def centroid(self, station: Length) -> Point:
+        """Center of the section at a distance along the working line."""
+        if not isinstance(station, Length) or not 0 <= station.si <= self.working_length.si:
+            raise ValueError(f"station outside {self.mark}")
+        axes, shift, _ = self._placement
+        x, y, z = xyz(self.start) + shift + station.si * axes[0]
+        return Point(m(x), m(y), m(z))
 
     @property
     def working_length(self) -> Length:
@@ -123,48 +233,59 @@ class Piece(Member):
     @property
     def cut(self) -> Length:
         """Length of steel between corresponding corners of the cut faces."""
+        if isinstance(self.solid, Revolution):
+            return self.working_length
         return m(self.solid.first[0].distance(self.solid.last[0]))
 
     def mass(self, density: Density) -> Mass:
-        """Gross mass of the cut angle at the specified material density."""
+        """Gross mass of the cut member at the specified material density."""
         if not 0 < density.si < math.inf:
             raise ValueError("a piece needs a positive finite density")
         return kg(self.cut.si * self.section.area.si * density.si)
 
 
 class Schedule(Record):
-    """A tower part's marked steel angles, each located in three dimensions."""
+    """A tower part's marked members, each located in three dimensions."""
 
     face: ClassVar[None] = None
     group: str
     """Drawing group, which may cover several physical parts."""
-    material: type[Steel]
-    """The steel specified for the angles."""
+    material: type[Material]
+    """Material of the scheduled members."""
     density: Density
     """Density used to calculate mass from cut lengths and gross sections."""
     pieces: tuple[Piece, ...]
-    """Individual angles in drawing order."""
+    """Individual members in drawing order."""
 
     def __post_init__(self) -> None:
         if not self.group.strip() or not self.pieces:
             raise ValueError("a schedule needs a group and at least one piece")
         if len({p.mark for p in self.pieces}) != len(self.pieces):
             raise ValueError("a schedule needs distinct piece marks")
-        if not 0 < self.density.si < math.inf:
+        if not isinstance(self.density, Density) or not 0 < self.density.si < math.inf:
             raise ValueError("a schedule needs a positive finite density")
+        if any("density" in vars(base) for base in self.material.__mro__) and (
+            self.material.density != self.density
+        ):
+            raise ValueError("schedule density disagrees with the material")
 
     @property
     def cut_length(self) -> Length:
-        """Combined cut length of all angles."""
+        """Combined cut length of the members."""
         return m(math.fsum(p.cut.si for p in self.pieces))
 
     @property
     def mass(self) -> Mass:
-        """Gross angle mass, excluding plates, bolts and other hardware."""
+        """Gross member mass, excluding plates, bolts and other hardware."""
         return kg(math.fsum(p.mass(self.density).si for p in self.pieces))
 
     def __str__(self) -> str:
-        return f"{self.group}, {len(self.pieces)} angles, {self.mass}"
+        kind = (
+            "angles"
+            if all(isinstance(p.section, EqualAngle | UnequalAngle) for p in self.pieces)
+            else "members"
+        )
+        return f"{self.group}, {len(self.pieces)} {kind}, {self.mass}"
 
 
 class Cylinder(Member):
@@ -190,13 +311,13 @@ def _check_profile(profile: Meridian) -> None:
     ):
         raise ValueError("a meridian needs at least three finite pairs of lengths")
     points = [(r.si, z.si) for r, z in profile]
-    # With a simple boundary entirely to the right of the axis, the order
-    # of its two poles determines the winding.
+    # Return along the axis or a straight cylindrical bore.
+    inner = points[0][0]
     if (
-        points[0][0] != 0
-        or points[-1][0] != 0
+        inner < 0
+        or points[-1][0] != inner
         or points[0][1] >= points[-1][1]
-        or any(r <= 0 for r, _ in points[1:-1])
+        or any(r <= inner for r, _ in points[1:-1])
         or len(set(points)) != len(points)
     ):
         raise ValueError("a meridian needs distinct points between two ordered axial poles")
@@ -228,11 +349,16 @@ class Revolution(Member):
     """A solid of revolution about the directed axis from start to end.
 
     Stations are distances along that axis from start. They may extend past
-    either reference point. The meridian returns along the axis implicitly.
+    either reference point. The meridian returns along the axis or bore.
     """
 
     profile: Meridian
-    """Ordered (radius, station) pairs, with only the first and last on the axis."""
+    """Ordered (radius, station) pairs, starting and ending at the inside radius."""
+
+    @property
+    def boundary(self) -> Meridian:
+        """Meridian including the inside wall where the solid has a bore."""
+        return (*self.profile, self.profile[0]) if self.profile[0][0].si else self.profile
 
     def __post_init__(self) -> None:
         super().__post_init__()

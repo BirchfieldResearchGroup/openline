@@ -54,6 +54,9 @@ line = Line(
     earth=Earth(u.ohm_m(100), 10),
 )
 temperature = u.celsius(35)
+pulls = mechanical.SpanLoad(line, end="start", temperature=u.celsius(15)).pulls
+bundle_weight = -pulls[0].up
+readiness = mechanical.readiness(tower)
 parameters = electrical.parameters(line, temperature, u.hz(60))
 positive = parameters.positive.impedance
 zero = parameters.zero.impedance

@@ -24,6 +24,7 @@ from openline.structures import Tower
 from openline.structures.connections import Incidence
 from openline.structures.geometry import Point
 from openline.structures.schedule import Bolt, Cylinder, Owner, Prism, Revolution, Schedule, Tube
+from openline.structures.sections import EqualAngle
 from openline.structures.supports import Hold, VSeat
 
 
@@ -61,11 +62,13 @@ def test_the_angle_schedule_uses_unrounded_sections_and_cut_faces() -> None:
     assert sum(s.mass.to(u.kg) for s in schedules) == pytest.approx(30132.18520985, abs=1e-5)
 
     brace = pieces["BO001"]
+    assert isinstance(brace.section, EqualAngle)
     assert brace.section.leg == u.mm(64)
     assert brace.section.thickness == u.mm(6.4)
     assert brace.section.area.si == pytest.approx(0.00077824)
     assert brace.cut.si == pytest.approx(1.26623219439)
     assert (brace.working_length - brace.cut).to(u.mm) == pytest.approx(60)
+    assert isinstance(brace.solid, Prism)
     assert len(brace.solid.first) == len(brace.solid.last) == 6
 
 
@@ -386,8 +389,10 @@ def test_matching_finds_patagotitan_without_a_structure_filter() -> None:
 def test_reject_inconsistent_drawings_and_hardware() -> None:
     schedule = PATAGOTITAN.schedules[0]
     piece = schedule.pieces[0]
+    assert isinstance(piece.section, EqualAngle)
     with pytest.raises(ValueError, match="thickness"):
         replace(piece.section, thickness=piece.section.leg)
+    assert isinstance(piece.solid, Prism)
     with pytest.raises(ValueError, match="extrusion"):
         replace(piece.solid, last=piece.solid.last[::-1])
     with pytest.raises(ValueError, match="density"):

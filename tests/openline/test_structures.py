@@ -77,8 +77,9 @@ from openline.structures import (
     Tower,
 )
 from openline.structures.geometry import Face, Point, TransversePoint
-from openline.structures.members import Bar, Beam, Chord, Davit, Rectangle, Role, Truss
+from openline.structures.members import Bar, Beam, Chord, Davit, Role, Truss
 from openline.structures.panels import Base, Bracing, Edge, Panel, PanelRun
+from openline.structures.sections import Rectangle
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import Length, celsius, degrees, ft, ft_in, inch, kn, kv, m, mm, ohm_m
 

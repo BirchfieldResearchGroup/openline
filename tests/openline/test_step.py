@@ -120,6 +120,7 @@ def test_cut_section_and_installed_occurrences(
     assert volumes(doc) == pytest.approx([expected, expected])
     bounds = Bnd_Box()
     BRepBndLib.AddOptimal_s(XCAFDoc_ShapeTool.GetShape_s(root(doc)), bounds, False, False)
+    assert isinstance(piece.solid, Prism)
     corners = (*piece.solid.first, *piece.solid.last)
     assert bounds.CornerMin().Y() == pytest.approx(min(p.along.to(u.mm) for p in corners))
     assert bounds.CornerMax().Y() == pytest.approx(

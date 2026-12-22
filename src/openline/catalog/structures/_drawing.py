@@ -22,7 +22,6 @@ from openline.structures.schedule import (
     Bolt,
     Component,
     Cylinder,
-    EqualAngle,
     Owner,
     Piece,
     Prism,
@@ -30,6 +29,7 @@ from openline.structures.schedule import (
     Solid,
     Tube,
 )
+from openline.structures.sections import EqualAngle
 from openline.units import Density, m
 
 _DATA = files("openline.catalog.structures") / "_data"

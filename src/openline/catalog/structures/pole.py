@@ -6,7 +6,8 @@ from openline.catalog._group import Group
 from openline.materials import Concrete, Wood
 from openline.structures import LowestPhase, Pole, PoleTop
 from openline.structures.geometry import Face, Point, TransversePoint
-from openline.structures.members import Bar, Beam, Davit, PoleProfile, Rectangle, Role
+from openline.structures.members import Bar, Beam, Davit, PoleProfile, Role
+from openline.structures.sections import Rectangle
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import Length, Voltage, ft, ft_in, inch, kv, m
 

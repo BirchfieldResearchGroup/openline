@@ -35,6 +35,16 @@ ends = [support.end(TM_1A_69) for support in pole.phases]
 ```{openline:api} openline.structures.schedule
 ```
 
+## Sections
+
+```{openline:api} openline.structures.sections
+```
+
+## Foundations
+
+```{openline:api} openline.structures.foundations
+```
+
 ## Connections
 
 ```{openline:api} openline.structures.connections

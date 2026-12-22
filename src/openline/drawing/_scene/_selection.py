@@ -29,6 +29,7 @@ class Index:
 
     def __init__(self, assembly: Assembly) -> None:
         design = assembly.design
+        self.design = design
         structure = design.structure if isinstance(design, Line) else design
         self.title = structure.name
         self.span = design.span if isinstance(design, Line) else None

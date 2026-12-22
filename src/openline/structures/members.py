@@ -9,10 +9,20 @@ from itertools import pairwise
 from openline.materials import Material, Steel, Wood
 from openline.records import Record
 from openline.structures.geometry import Face, Point
+from openline.structures.sections import Rectangle
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import Length, m
 
-__all__ = ["Bar", "Beam", "Chord", "Davit", "Member", "PoleProfile", "Rectangle", "Role", "Truss"]
+__all__ = ["Bar", "Beam", "Behavior", "Chord", "Davit", "Member", "PoleProfile", "Role", "Truss"]
+
+
+class Behavior(Enum):
+    """How a member carries load, independent of its position in the framing."""
+
+    AXIAL = auto()
+    FLEXURAL = auto()
+    TENSION_ONLY = auto()
+    COMPRESSION_ONLY = auto()
 
 
 class Member(Record, ABC, kw_only=False):
@@ -64,19 +74,6 @@ class Chord(Record, kw_only=False):
     def bars(self) -> tuple[Bar, ...]:
         """One chord bar between each successive pair of joints."""
         return tuple(Bar(a, b, role=Role.CHORD) for a, b in pairwise(self.joints))
-
-
-class Rectangle(Record, kw_only=False):
-    """A rectangular section: ``Rectangle(inch(5.625), inch(7.375))``."""
-
-    width: Length
-    """Its width, across the member."""
-    depth: Length
-    """Its depth, upright."""
-
-    def __post_init__(self) -> None:
-        if min(self.width.si, self.depth.si) <= 0:
-            raise ValueError("a section's sides must be positive")
 
 
 class Beam[M: Wood | Steel](Member):

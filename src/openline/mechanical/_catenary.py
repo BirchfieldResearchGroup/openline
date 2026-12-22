@@ -91,7 +91,13 @@ def strung(
 
 
 @lru_cache(maxsize=4096)
-def _tension(conductor: Conductor, span: Length, strung: Strung, temperature: Temperature) -> float:
+def _tension(
+    conductor: Conductor,
+    span: Length,
+    strung: Strung,
+    temperature: Temperature,
+    resultant: float | None = None,
+) -> float:
     """Solve tension in newtons by bisection with relative tolerance 1e-12."""
     w, s = weight(conductor).si, span.si
     parts = [
@@ -101,6 +107,9 @@ def _tension(conductor: Conductor, span: Length, strung: Strung, temperature: Te
     held = strung.tension.si
     stretched = sum(k for k, _ in parts)
     unstressed = _length(held, w, s) / (1 + _mean(held, w, s) / stretched)
+    if resultant is not None:
+        # The natural length belongs to the bare wire at stringing.
+        w = resultant
     rise = temperature.to(celsius) - strung.temperature.to(celsius)
 
     def excess(h: float) -> float:

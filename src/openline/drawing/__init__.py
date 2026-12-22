@@ -11,8 +11,23 @@ from . import _elevation
 from ._projection import View, render
 from ._scene import Scene
 from ._sheet import Drawing, sheet
+from ._structural import axial, deformed, mode, moment, reactions, utilization
 
-__all__ = ["Drawing", "Scene", "elevation", "isometric", "plan", "profile", "scene"]
+__all__ = [
+    "Drawing",
+    "Scene",
+    "axial",
+    "deformed",
+    "elevation",
+    "isometric",
+    "mode",
+    "moment",
+    "plan",
+    "profile",
+    "reactions",
+    "scene",
+    "utilization",
+]
 
 _TOLERANCE = mm(0.5)
 

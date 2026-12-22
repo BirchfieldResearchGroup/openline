@@ -13,6 +13,7 @@ from openline.records import Missing
 from openline.structures._spatial import xyz
 from openline.structures.geometry import Point
 from openline.structures.schedule import Owner, Tube
+from openline.structures.sections import EqualAngle
 from openline.units import Length
 
 from ._selection import Index, Key
@@ -20,7 +21,7 @@ from ._selection import Index, Key
 
 def _layer(index: Index, item: Item) -> str:
     piece = index.pieces.get(item.mark)
-    if piece is None:
+    if piece is None or not isinstance(piece.section, EqualAngle):
         return item.group
     angle = piece.section
     leg = round(1000 * angle.leg.si)

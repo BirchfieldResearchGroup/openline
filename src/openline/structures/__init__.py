@@ -251,7 +251,7 @@ class Tower[D: Datum](Structure[D]):
 
     @property
     def pieces(self) -> Mapping[str, Piece]:
-        """Its angles by piece mark."""
+        """Its scheduled members by piece mark."""
         return MappingProxyType(self._pieces)
 
     @cached_property

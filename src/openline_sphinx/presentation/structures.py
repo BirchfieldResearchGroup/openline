@@ -15,9 +15,10 @@ from openline.drawing import _elevation
 from openline.hardware import InsulatorString, Yoke, bundled
 from openline.structures import Datum, Frame, Pole, Structure, Tower
 from openline.structures.geometry import Face, Point, TransversePoint, apart
-from openline.structures.members import Bar, Beam, Davit, Rectangle, Role, Truss
+from openline.structures.members import Bar, Beam, Davit, Role, Truss
 from openline.structures.panels import Part
 from openline.structures.schedule import Schedule
+from openline.structures.sections import Rectangle
 from openline.structures.supports import Support
 from openline.units import Length, degrees, ft, inch, kg, kv, m, mm
 

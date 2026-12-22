@@ -17,6 +17,11 @@ tower.select(connection="J0001").save("splice.step")
 Install `openline[drawing]` for PNG, `openline[step]` for STEP and
 `openline[dxf]` for DXF.
 
+For a solved structure, `drawing.deformed(response, scale=10)` compares the
+displaced axes with the original framing. The same scale on
+`drawing.scene(tower).deformed(response, scale=10)` gives a GLB of the member
+centerlines. Use the original scene for fabrication exports.
+
 ## Geometry
 
 ```{openline:api} openline.geometry
