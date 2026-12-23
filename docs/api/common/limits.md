@@ -114,6 +114,8 @@ the unresolved wrench and is also checked independently for the full
 transfer. OpenLine integrates each line using its throat and checks
 traction at both ends. Missing load paths stay visible.
 The tube development check assumes full penetration around the wall.
+The equal-angle net section check searches staggered chains on the
+developed legs and retains the specified minimum deduction.
 Check bearing and single-bolt rupture on each layer. For straight rows
 of parallel bores, sum the shear demands and check one net shear plane
 along the clear pitches, using the shortest end ligaments. Review
@@ -135,7 +137,12 @@ force per link and `Hardware.travel` limits extension and shortening.
 reaction and a dry-arc length check. Buckling uses the installed
 `Stay.core`, the effective modulus and the displaced pin distance.
 The dry-arc check subtracts `Stay.terminals` from that distance.
-Verify end stiffness and insulation performance separately.
+Set `Link.ends` to check the terminal paths at the solved axial force.
+The calculation carries that force to each section with its eccentric
+moment and checks pin shear, lug bearing, weld stress and articulation.
+Verify stress concentrations, end stiffness and insulation performance
+separately. For a surface gap, pass a `Clearance` with the two sets of
+marks and their required minimum distance to `check(clearances=...)`.
 A suspended mass is shared equally among the upper mounts for free
 vibration of the tower.
 
@@ -154,6 +161,11 @@ movement = serviceability.check(study, joints=(apex,))
 Each footing takes the action on its base, including the moment from moving
 the reaction to that point. Additional weight acts through the base centroid.
 Give independent resistances on the same load basis as the study.
+
+`Pier.springs(point, tip=..., shaft=..., lateral=...)` builds soil
+bearings at a grade point. Supply the displacements that mobilize each
+specified traction. Assign the springs to the base joint and release its
+fixed directions. Use a separate capacity check on the combined reaction.
 
 ```python
 from openline.limits import foundations

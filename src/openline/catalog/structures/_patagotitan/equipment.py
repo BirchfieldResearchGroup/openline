@@ -25,6 +25,7 @@ from openline.structures.schedule import (
     Prism,
     Revolution,
     Stay,
+    Terminal,
     Tube,
 )
 from openline.structures.sections import Pipe
@@ -170,6 +171,12 @@ def components(raw: Inventory, supports: tuple[Support, ...]) -> tuple[Component
             return replace(item, attachment=AtJoint(support.joints[0]))
         if item.owner is Owner.STRING:
             return replace(item, attachment=_string(item, support))
+        if item.owner is Owner.ARMOUR:
+            # The shop numbers twelve rods per wire, starting on the right.
+            # SIX_381 starts one station counterclockwise of that wire.
+            number = int(item.mark.rsplit("-", 1)[1])
+            wire_index = ((number - 1) // 12 - 1) % 6
+            return replace(item, attachment=OnSupport(wire=wire_index))
         return replace(item, attachment=OnSupport())
 
     return tuple(map(assign, raw.components))
@@ -189,25 +196,36 @@ def _link(seat: Point, anchor: Point, housing: u.Length) -> tuple[Revolution, Tu
     def station(d: float) -> Point:
         return Point(*(u.m(a) for a in xyz(seat) + axis * d))
 
+    elbow = at(230, 500, 1300)
+    neck = station(lower.si - 0.02)
+
+    def taper(t: float) -> Point:
+        return Point(*(u.m(v) for v in (1 - t) * xyz(elbow) + t * xyz(neck)))
+
     route = (
         at(105, 31, 824),
         at(105, 410, 824),
         at(130, 500, 940),
-        at(230, 500, 1300),
-        station(1.75),
+        elbow,
+        taper(0.50),
+        taper(0.75),
+        taper(0.90),
+        taper(0.97),
+        neck,
         station(lower.si),
     )
-    terminal = Tube(route, (u.mm(39),) * len(route), False, "galv_hw")
+    radii = tuple(u.mm(v) for v in (78, 90, 94, 94, 75, 61, 48, 36, 30, 30))
+    terminal = Tube(route, radii, False, "galv_hw")
     # The top shoe seats on the horizontal leg of the bridge chord.
-    bearing = Point(anchor.across, anchor.along - u.mm(sy * 32), anchor.height - u.mm(63.5))
+    bearing = Point(anchor.across, anchor.along - u.mm(sy * 2), anchor.height - u.mm(63.5))
     shoe = Tube(
         (
             station(length.si - upper.si),
-            station(length.si - upper.si + 0.035),
-            bearing.raised(-u.mm(55)),
+            station(length.si - upper.si + 0.012),
+            bearing.raised(-u.mm(35)),
             bearing,
         ),
-        (u.mm(25),) * 4,
+        (u.mm(39),) * 4,
         False,
         "galv_hw",
     )
@@ -216,8 +234,8 @@ def _link(seat: Point, anchor: Point, housing: u.Length) -> tuple[Revolution, Tu
         anchor,
         profile=(
             (u.mm(0), lower),
-            (u.mm(50), lower),
-            (housing, lower + u.mm(230)),
+            (u.mm(30), lower),
+            (housing, lower + u.mm(600)),
             (housing, length - u.mm(450)),
             (u.mm(55), length - upper),
             (u.mm(0), length - upper),
@@ -229,6 +247,11 @@ def _link(seat: Point, anchor: Point, housing: u.Length) -> tuple[Revolution, Tu
 def stays(joints: tuple[Connection, ...], supports: tuple[Support, ...]) -> tuple[Component, ...]:
     """Four insulated, pin-ended push-pull links at each phase."""
     core = Pipe(u.mm(210), u.mm(20))
+    # Proposed double-shear pin seats and continuous effective weld throats.
+    details = (
+        Terminal(path=1, pin=u.mm(50), bearing=u.mm(40), throat=u.mm(24)),
+        Terminal(path=2, pin=u.mm(40), bearing=u.mm(32), throat=u.mm(18)),
+    )
     radius = core.diameter / 2
     housing = radius + u.mm(15)
     points = {j.mark: j.point for j in joints}
@@ -252,9 +275,11 @@ def stays(joints: tuple[Connection, ...], supports: tuple[Support, ...]) -> tupl
                     support=n,
                     phase=phase,
                     shapes=(shape, terminal, shoe),
-                    mass=u.kg(260),
+                    mass=u.kg(465),
                     area=u.m2(2.5),
-                    attachment=Stay(mark, u.kn_per_m(2000), core=core, terminals=ends),
+                    attachment=Stay(
+                        mark, u.kn_per_m(2000), core=core, terminals=ends, ends=details
+                    ),
                 )
             )
     return tuple(result)

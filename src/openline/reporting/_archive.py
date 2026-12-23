@@ -166,6 +166,16 @@ def save(report: Report, target: Path) -> None:
             ),
         )
         _table(
+            root / "terminals.csv",
+            "Stay|End|Path|Pin diameter m|Bearing thickness m|Weld throat m",
+            (
+                (c.mark, label, e.path, e.pin.si, e.bearing.si, e.throat.si)
+                for c in tower.components.values()
+                if isinstance(a := c.attachment, Stay) and a.ends
+                for label, e in zip(("Lower", "Upper"), a.ends, strict=True)
+            ),
+        )
+        _table(
             root / "stays.csv",
             "Case|Stay|Anchor|Axial N|Extension m|Swing rad|Across N|Along N|Up N",
             (

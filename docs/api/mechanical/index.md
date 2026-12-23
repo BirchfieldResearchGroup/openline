@@ -112,6 +112,13 @@ without selecting a design standard.
 The generated lattice example has an elastic factor below one under steel
 weight with the stated joints. Use it to study stability.
 
+Use `Schedule.from_truss` to assign stock by bar role and a material
+grade to a spatial truss. It preserves each working axis and refuses
+bars documented in one elevation only. For coincident member ends,
+`Inventory.at_ends(pieces, attachment=Attachment.PINNED, restraints=bases)`
+numbers the joints. Key the base restraints by exact working point.
+Specify through joints and offsets directly.
+
 The [Patagotitan example](../../examples/lines/patagotitan.md) solves two
 adjacent spans on a proposed 765 kV suspension tower. Its 580 angles meet
 at 704 joints, including 24 added for the analysis. Read
@@ -193,7 +200,8 @@ uniform base translation. Check mesh convergence separately.
 For a sudden release, `mechanical.transient(before, after, step=u.seconds(0.001),
 steps=2000, damping=0.02, frequency=u.hz(1), members=("B1",))` integrates
 the first-order frame from rest using implicit midpoint steps. The specified
-damping ratio applies at that frequency. Check time-step convergence. This
+damping ratio applies at that frequency. Give `release=u.seconds(0.1)`
+for a linear unloading ramp. Check time-step convergence. This
 models a tower with condensed support stiffness and lumped equipment masses.
 Wire inertia, impact and travelling conductor waves require separate analysis.
 

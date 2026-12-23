@@ -67,10 +67,10 @@ def test_the_angle_schedule_uses_unrounded_sections_and_cut_faces() -> None:
     assert all(issubclass(s.material, Steel) and s.density == u.kg_per_m3(7850) for s in schedules)
     pieces = {p.mark: p for s in schedules for p in s.pieces}
     assert len(pieces) == 580
-    assert len({p.section for p in pieces.values()}) == 22
+    assert len({p.section for p in pieces.values()}) == 23
     assert Counter(p.role for p in pieces.values()) == {"chord": 44, "brace": 500, "strut": 36}
     assert sum(s.cut_length.si for s in schedules) == pytest.approx(1836.034101567, abs=1e-6)
-    assert sum(s.mass.to(u.kg) for s in schedules) == pytest.approx(52669.65225152, abs=1e-5)
+    assert sum(s.mass.to(u.kg) for s in schedules) == pytest.approx(52774.47335379, abs=1e-5)
 
     brace = pieces["BO001"]
     assert isinstance(brace.section, EqualAngle)
@@ -615,7 +615,7 @@ def test_sleeves_fit_their_members_without_sharing_steel() -> None:
     _, schedules = _drawing.steel("patagotitan", material=FrameSteel, behavior=Behavior.FLEXURAL)
     original = {p.mark: p for s in schedules.values() for p in s.pieces}
     assert sum(s.mass.si for s in schedules.values()) == pytest.approx(30132.18520985)
-    assert sum(original[k].section != p.section for k, p in tower.pieces.items()) == 394
+    assert sum(original[k].section != p.section for k, p in tower.pieces.items()) == 398
     for mark, piece in tower.pieces.items():
         raw = original[mark]
         assert (piece.start, piece.end, piece.cut) == (raw.start, raw.end, raw.cut)
@@ -689,7 +689,9 @@ def test_each_phase_has_four_distinct_bridge_stays() -> None:
             assert shape.start == phase.point
             assert shape.end == joints[link.joint]
             assert link.stiffness == u.kn_per_m(2000)
-            assert c.mass == u.kg(260)
+            assert c.mass == u.kg(465)
+            assert link.ends is not None
+            assert [e.path for e in link.ends] == [1, 2]
             assert link.core == Pipe(u.mm(210), u.mm(20))
             anchors.add(link.joint)
         assert len(anchors) == 4

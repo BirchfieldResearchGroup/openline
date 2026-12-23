@@ -7,6 +7,7 @@ from openline import units as u
 from openline.mechanical.loads import Load
 from openline.mechanical.results import Response, Study
 from openline.records import Record
+from openline.structures.foundations import Bearing, SoilCurve, Springs
 from openline.structures.geometry import Point
 
 from ._validation import index, positive
@@ -45,6 +46,72 @@ class Pier(Record):
     def __post_init__(self) -> None:
         positive(u.Length, self.diameter, self.embedment)
         positive(u.Stress, self.tip, self.friction, self.lateral)
+
+    def springs(
+        self,
+        point: Point,
+        *,
+        tip: u.Length,
+        shaft: u.Length,
+        lateral: u.Length,
+        layers: int = 4,
+        sectors: int = 8,
+    ) -> Springs:
+        """Distribute trial soil curves on a rigid shaft below the grade point.
+
+        Supply the displacement mobilizing each specified traction. Independent
+        elastic-perfectly-plastic branches model compression-only toe bearing,
+        signed shaft shear and lateral pressure. Check the combined tractions
+        separately. Curve endpoints bound the investigated motion.
+        """
+        positive(u.Length, tip, shaft, lateral)
+        if type(layers) is not int or layers < 2 or type(sectors) is not int or sectors < 3:
+            raise ValueError("use at least two depth intervals and three radial sectors")
+
+        def curve(x: u.Length, force: float, one_way: bool = False) -> SoilCurve:
+            f = u.n(force)
+            return SoilCurve(
+                (
+                    (-x * 10, -f),
+                    (-x, -f),
+                    (u.m(0), u.n(0)),
+                    (x, u.n(0) if one_way else f),
+                    (x * 10, u.n(0) if one_way else f),
+                )
+            )
+
+        d, h = self.diameter.si, self.embedment.si
+        base = curve(tip, math.pi * d**2 * self.tip.si / (4 * sectors), True)
+        skin = curve(shaft, math.pi * d * h * self.friction.si / sectors)
+        side = curve(lateral, d * h * self.lateral.si / layers)
+        bearings: list[Bearing] = []
+        vertical = (0.0, 0.0, 1.0)
+        for i in range(sectors):
+            theta = math.tau * i / sectors
+            x, y = math.cos(theta), math.sin(theta)
+
+            def offset(radius: float, depth: float, dx: float = x, dy: float = y) -> Point:
+                return Point(
+                    point.across + u.m(radius * dx),
+                    point.along + u.m(radius * dy),
+                    point.height - u.m(depth),
+                )
+
+            # A ring at R/sqrt(2) matches the disk's second moments.
+            toe = offset(d / math.sqrt(8), h)
+            wall = offset(d / 2, h / 2)
+            bearings.extend(
+                (
+                    Bearing(point=toe, axis=vertical, stiffness=base),
+                    Bearing(point=wall, axis=vertical, stiffness=skin),
+                    Bearing(point=wall, axis=(-y, x, 0.0), stiffness=skin),
+                )
+            )
+        for j in range(layers):
+            at = point.raised(u.m(-(j + 0.5) * h / layers))
+            for axis in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)):
+                bearings.append(Bearing(point=at, axis=axis, stiffness=side))
+        return Springs(bearings=tuple(bearings))
 
     def _checks(self, case: str, load: Load, inputs: Inputs) -> list[Check]:
         d, h = self.diameter.si, self.embedment.si

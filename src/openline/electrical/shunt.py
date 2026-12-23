@@ -21,7 +21,7 @@ from openline.units import (
     Temperature,
 )
 
-__all__ = ["earth", "external"]
+__all__ = ["correction", "earth", "external"]
 
 
 def admittance(line: Line, temperature: Temperature, frequency: Frequency) -> Phases[Admittance]:
@@ -37,16 +37,46 @@ def admittance(line: Line, temperature: Temperature, frequency: Frequency) -> Ph
 
     Bare wires have no internal term. Phases reduce as in :func:`impedance`:
 
-    .. math::  \mathbf Y_\phi = j\omega\,\mathbf U^\mathsf T\mathbf P^{-1}\mathbf U"""
+    .. math::  \mathbf Y_\phi = j\omega\,\mathbf U^\mathsf T\mathbf P^{-1}\mathbf U
+
+    At high frequencies the quasi-TEM model can give negative phase loss.
+    We project the conductance onto the positive semidefinite cone at each
+    frequency. :func:`correction` gives the added matrix in S/m. This
+    enforces pointwise dissipation only. It does not establish broadband
+    causality or extend the physical range of the earth model."""
     wires = _line.held(line, temperature)
     at = _line.geometry(line, wires, temperature)
     (rows,) = _admittances(at, earth=line.earth, frequency=frequency)
     return admittance_matrix(rows, line.labels)
 
 
+def correction(line: Line, temperature: Temperature, frequency: Frequency) -> Phases[Admittance]:
+    """Conductance added to the reduced Wise result, zero for a passive sample.
+
+    Subtract this from the reported admittance to inspect the unmodified integral.
+    """
+    at = _line.geometry(line, _line.held(line, temperature), temperature)
+    raw = _wise(at, earth=line.earth, frequency=frequency)
+    return admittance_matrix(_loss(raw)[0].astype(complex), line.labels)
+
+
+def _loss(y: NDArray[np.complex128]) -> NDArray[np.float64]:
+    """Nearest symmetric PSD conductance in the Frobenius norm (Higham, 1988)."""
+    g = y.real
+    w, v = np.linalg.eigh((g + g.swapaxes(-1, -2)) / 2)
+    delta: NDArray[np.float64] = (v * np.maximum(-w, 0)[:, None, :]) @ v.swapaxes(-1, -2)
+    return delta
+
+
 def _admittances(
     at: _line.Geometry, *, earth: Earth, frequency: Frequency
 ) -> NDArray[np.complex128]:
+    y = _wise(at, earth=earth, frequency=frequency)
+    y.real += _loss(y)
+    return y
+
+
+def _wise(at: _line.Geometry, *, earth: Earth, frequency: Frequency) -> NDArray[np.complex128]:
     """Phase admittance matrices per length, in S/m, one for each line of a geometry
     (``admittance``). The earth's corrections are integrated on shared panels, to a tolerance
     relative to the smallest external coefficient; across many lines, they are interpolated in

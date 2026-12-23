@@ -15,7 +15,7 @@ def wrap(parts: tuple[Item, ...], wires: tuple[SpanWire, ...], height: Length) -
     """Preserve rod clocking and pitch on each side of a level suspension.
 
     A complete, equally spaced wrap defines its own datum at every station.
-    Locate the matching wire at the clamp, independently of bundle numbering.
+    Each rod belongs to a scheduled wire in the installed bundle.
     """
     bundles: dict[tuple[str | None, Length], list[SpanWire]] = defaultdict(list)
     for wire in wires:
@@ -31,9 +31,9 @@ def wrap(parts: tuple[Item, ...], wires: tuple[SpanWire, ...], height: Length) -
             raise ValueError(f"{part.mark} needs a rod path")
         mid = rod.path[len(rod.path) // 2].raised(height)
         choices = bundles[part.phase, mid.along]
-        if not choices:
-            raise ValueError(f"{part.mark} has no conductor at its clamp")
-        wire = min(choices, key=lambda w: w.start.distance(mid))
+        if part.wire is None or not 0 <= part.wire < len(choices):
+            raise ValueError(f"{part.mark} has no scheduled wire at its clamp")
+        wire = choices[part.wire]
         sets[wire.mark].append(rod)
         targets[part.mark] = wire
 

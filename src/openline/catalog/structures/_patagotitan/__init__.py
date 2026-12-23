@@ -35,10 +35,11 @@ _ASSUMPTIONS = (
     "cuts. Check fit, drilling, insulation and site conditions before use.",
     "Sleeves and gusset tubes reinforce individual transfers. Carry each at its rigid joint. "
     "Assume full penetration at each tube wall. Verify development into the diaphragm.",
-    "Four 260 kg insulated stays per phase. Effective stiffness 2 MN/m in tension and "
+    "Four 465 kg insulated stays per phase. Effective stiffness 2 MN/m in tension and "
     "compression with compliant ends. Use the hub-to-joint line of thrust "
     "with 210 x 20 mm cores and zero preload. "
-    "Check the cranked lower fittings, upper seats and their local stresses independently.",
+    "Allow 280 kg for the two steel terminals and 185 kg for the core, housing and fittings. "
+    "Verify the pin seats, welds, effective stiffness and local stresses independently.",
     "Flexural angles with proposed yield 350 MPa, ultimate 450 MPa, E 210 GPa, Poisson ratio"
     " 0.30 and density 7850 kg/m3.",
     "Trial crossing springs 50 kNm/rad per local axis. Proposed lateral restraint "

@@ -202,6 +202,11 @@ def _properties(index: Index, items: tuple[Item, ...]) -> Object:
         info.update(anchor=part.attachment.joint, stiffness=part.attachment.stiffness.si)
         if part.attachment.terminals is not None:
             info["terminals"] = part.attachment.terminals.si
+        if part.attachment.ends is not None:
+            info["ends"] = [
+                {"path": e.path, "pin": e.pin.si, "bearing": e.bearing.si, "throat": e.throat.si}
+                for e in part.attachment.ends
+            ]
         core = part.attachment.core
         if core:
             info["core"] = {"diameter": core.diameter.si, "inertia": core.inertia.y.si}

@@ -16,6 +16,7 @@ from openline.structures.geometry import Point
 from openline.units import Length, m
 
 from .._structural import centerlines, colors
+from ._linework import Linework, View, project
 from ._selection import Index, Key
 
 
@@ -59,6 +60,24 @@ class Scene:
         if not selected:
             raise Missing("no spatial parts match this selection")
         return replace(self, _keys=tuple(key for key in self._keys if key in selected))
+
+    def project(self, view: View, *, cut: Length | None = None) -> Linework:
+        """Project selected solids to XZ, YZ or XY with hidden edges separated.
+
+        A cut at a specified Y, X or Z coordinate also returns the section
+        curves on that plane. The view itself shows the complete selection.
+        Use the scene chord tolerance to sample curves. Requires openline[step].
+        """
+        if self._displaced:
+            raise ValueError("project the original solids")
+        if cut is not None and (not isinstance(cut, Length) or not math.isfinite(cut.si)):
+            raise ValueError("a cut needs a finite coordinate")
+        try:
+            return project(self._index, self._keys, view, cut, self.tolerance)
+        except ModuleNotFoundError as exc:
+            if exc.name != "OCP":
+                raise
+            raise ImportError("solid projection requires openline[step]") from exc
 
     def deformed(self, response: Response | Mode, *, scale: float = 1.0) -> "Scene":
         """Show displaced member centerlines in a GLB. Keep the selection by mark."""

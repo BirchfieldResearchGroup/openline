@@ -6,7 +6,8 @@ and a member passing through. Neither implies fixity or an analysis node.
 """
 
 import math
-from collections.abc import Mapping
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
 from enum import Enum, auto
 from functools import cached_property
 from types import MappingProxyType
@@ -372,6 +373,45 @@ class Inventory(Record):
     """Marked items in drawing order."""
     connections: tuple[Connection, ...] = ()
     """Connections in drawing order."""
+
+    @classmethod
+    def at_ends(
+        cls,
+        pieces: Iterable[Piece],
+        *,
+        attachment: Attachment | None,
+        restraints: Mapping[Point, Restraint] | None = None,
+    ) -> "Inventory":
+        """Join explicitly scheduled members at equal working endpoints.
+
+        Points are matched exactly and numbered in first appearance order.
+        No intersection, offset, support or through connection is inferred.
+        Supply the joint model and the restraints at their actual points.
+        """
+        ends: dict[Point, list[Incidence]] = defaultdict(list)
+        marks: set[str] = set()
+        for piece in pieces:
+            if piece.mark in marks:
+                raise ValueError(f"duplicate member mark {piece.mark}")
+            marks.add(piece.mark)
+            ends[piece.start].append(Incidence(piece.mark, "start", attachment=attachment))
+            ends[piece.end].append(Incidence(piece.mark, "end", attachment=attachment))
+        boundary = restraints or {}
+        if not marks or boundary.keys() - ends.keys():
+            raise ValueError("specify members and locate restraints at their endpoints")
+        return cls(
+            connections=tuple(
+                Connection(
+                    mark=f"J{i:04}",
+                    name="panel joint",
+                    point=p,
+                    members=tuple(group),
+                    restraint=boundary.get(p),
+                )
+                for i, (p, group) in enumerate(ends.items(), 1)
+                if len(group) > 1 or attachment is not None or p in boundary
+            )
+        )
 
     def __post_init__(self) -> None:
         if len(self.components) != len(self._index):

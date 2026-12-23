@@ -43,7 +43,7 @@ def test_example_runs(example: Path, capsys: pytest.CaptureFixture[str]) -> None
             assert service.status == "pass"
             euler = [c for c in service.checks if c.rule == "Stay buckling"]
             assert len(euler) == 17 * 12
-            assert max(c.utilization for c in euler) == pytest.approx(0.6814, rel=0.003)
+            assert max(c.utilization for c in euler) == pytest.approx(0.67765, rel=0.003)
             assert all(
                 sum(len(s.stays) for s in r.supports) == 12 for r in values["study"].responses
             )

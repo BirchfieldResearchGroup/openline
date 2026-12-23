@@ -17,6 +17,13 @@ def _limit(capacity: AxialCapacity | None, force: u.Force) -> u.Force | None:
     return capacity.tension if force.si >= 0 else capacity.compression
 
 
+def _idle(capacity: AxialCapacity | None) -> u.Force | None:
+    """At an unloaded cut either direction can become active on the next trial."""
+    if capacity is None:
+        return None
+    return min((v for v in (capacity.tension, capacity.compression) if v is not None), default=None)
+
+
 def check(source: Response | Study) -> Checks:
     """Specified axial limits only. Through attachments carry the change across the cut."""
     checks: list[Check] = []
@@ -30,11 +37,26 @@ def check(source: Response | Study) -> Checks:
             cuts = [
                 (s, x, f) for s in result.segments for x, f in ((s.start, s.first), (s.end, s.last))
             ]
+            capacity = tower.pieces[result.mark].capacity
+            if not any(f.axial.si for _, _, f in cuts):
+                if resistance := _idle(capacity):
+                    checks.append(
+                        Check(
+                            mark=result.mark,
+                            kind="member",
+                            case=case,
+                            rule="Unloaded",
+                            clause="Specified axial limit",
+                            demand=u.n(0),
+                            resistance=resistance,
+                        )
+                    )
+                continue
             for direction, sign in (("Tension", 1), ("Compression", -1)):
                 s, x, f = max(cuts, key=lambda p: sign * p[2].axial.si)
                 if sign * f.axial.si <= 0:
                     continue
-                limit = _limit(tower.pieces[result.mark].capacity, f.axial)
+                limit = _limit(capacity, f.axial)
                 checks.append(
                     Check(
                         mark=result.mark,
@@ -52,15 +74,20 @@ def check(source: Response | Study) -> Checks:
                 )
         for joint in response.connections:
             for t in joint.transfers:
-                if not t.axial.si:
+                capacity = attachments[joint.mark, t.member]
+                limit = _limit(capacity, t.axial) if t.axial.si else _idle(capacity)
+                if not t.axial.si and limit is None:
                     continue
-                limit = _limit(attachments[joint.mark, t.member], t.axial)
                 checks.append(
                     Check(
                         mark=joint.mark,
                         kind="connection",
                         case=case,
-                        rule="Tension" if t.axial.si > 0 else "Compression",
+                        rule="Tension"
+                        if t.axial.si > 0
+                        else "Compression"
+                        if t.axial.si
+                        else "Unloaded",
                         clause="Specified axial limit",
                         demand=abs(t.axial),
                         resistance=limit,

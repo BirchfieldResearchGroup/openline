@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import field
 from enum import StrEnum
 from functools import cached_property
 from typing import Any, Literal
@@ -16,7 +17,7 @@ from openline.structures.supports import Support
 
 __all__ = ["Check", "Checks", "Group", "Status"]
 
-type Kind = Literal["case", "member", "connection", "foundation", "joint", "support"]
+type Kind = Literal["case", "member", "connection", "foundation", "joint", "support", "clearance"]
 type Value = u.Force | u.Moment | u.Length | u.Angle | u.Stress | u.ForcePerLength | float
 type Inputs = tuple[tuple[str, u.Quantity[Any] | float | str], ...]
 
@@ -134,6 +135,8 @@ class Checks(Group):
     source: Response | Study
     basis: tuple[Record, ...] = ()
     """Design limits held fixed across rating trials, independent of the active rules."""
+    _evaluated: tuple[Check, ...] | None = field(default=None, repr=False, compare=False)
+    """Original rule results. A selection is useful for reporting, never for rating."""
 
     @property
     def structure(self) -> Tower[Any]:
@@ -170,6 +173,10 @@ class Checks(Group):
         if not any(j.mark == mark for j in self.structure.connections):
             raise KeyError(mark)
         return self._group("connection", mark)
+
+    def clearance(self, mark: str) -> Group:
+        """Surface distance checks for a named pair of groups."""
+        return self._group("clearance", mark)
 
     def joint(self, mark: str) -> Group:
         """Movement checks on a joint."""
@@ -212,4 +219,5 @@ def collect(source: Response | Study, checks: list[Check], *, basis: tuple[Recor
                         reason=case.reason or case.status,
                     )
                 )
-    return Checks(source=source, checks=tuple(checks), basis=basis)
+    rows = tuple(checks)
+    return Checks(source=source, checks=rows, basis=basis, _evaluated=rows)

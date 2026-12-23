@@ -13,7 +13,7 @@ from openline.structures.sections import EqualAngle
 from openline.units import Angle, Density, Length, Voltage, m
 
 from . import Envelope, Ground, Tower
-from .connections import Attachment, Connection, Incidence, Inventory, Restraint
+from .connections import Attachment, Inventory, Restraint
 from .geometry import Point
 from .members import Behavior
 from .panels import Base, Body, Crossarm, Head, Leg, Peak
@@ -50,15 +50,14 @@ class _Frame:
         self.brace = brace
         self.density = density
         self.members: dict[str, list[Piece]] = defaultdict(list)
-        self.joints: dict[Point, list[Incidence]] = defaultdict(list)
+        self.order: list[Piece] = []
 
     def bar(self, part: str, role: _Role, a: Point, b: Point) -> None:
         section = self.chord if role == "chord" else self.brace
         mark = f"{part}-{len(self.members[part]) + 1:03}"
         piece = Piece.straight(a, b, mark=mark, role=role, section=section, behavior=self.behavior)
         self.members[part].append(piece)
-        self.joints[a].append(Incidence(mark, "start", attachment=self.attachment))
-        self.joints[b].append(Incidence(mark, "end", attachment=self.attachment))
+        self.order.append(piece)
 
     def cross(self, part: str, a: Point, b: Point, c: Point, d: Point) -> None:
         self.bar(part, "brace", a, d)
@@ -73,18 +72,13 @@ class _Frame:
         )
 
     def inventory(self) -> Inventory:
-        joints = tuple(
-            Connection(
-                mark=f"J{i:04}",
-                name="panel joint",
-                point=p,
-                members=tuple(ends),
-                restraint=self.restraint if p.height.si == 0 else None,
-            )
-            for i, (p, ends) in enumerate(self.joints.items(), 1)
-            if len(ends) > 1 or self.attachment is not None
-        )
-        return Inventory(connections=joints)
+        bases = {
+            p: self.restraint
+            for member in self.order
+            for p in (member.start, member.end)
+            if self.restraint is not None and p.height.si == 0
+        }
+        return Inventory.at_ends(self.order, attachment=self.attachment, restraints=bases)
 
     def envelope(self) -> Envelope:
         points = [

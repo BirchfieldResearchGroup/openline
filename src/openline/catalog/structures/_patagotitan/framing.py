@@ -18,6 +18,8 @@ from openline.structures.schedule import Cylinder, Piece
 from openline.structures.supports import Support
 from openline.units import kn, kn_m_per_rad, kn_per_m, m
 
+from .steelwork import Detail, details
+
 _FIXED = Restraint(
     across=True, along=True, up=True, rotation_across=True, rotation_along=True, rotation_up=True
 )
@@ -167,15 +169,16 @@ def connections(
     drawing: Inventory, pieces: Mapping[str, Piece], supports: tuple[Support, ...]
 ) -> tuple[Connection, ...]:
     """Retain each drawing mark and assign rigid arms to the member centroids."""
+    design = details()
     joints = {j.mark: j for j in drawing.connections}
     for joint in drawing.connections:
-        if joint.name == "footing":
+        if design.get(joint.mark) is Detail.FOOT:
             (pier,) = drawing.by_mark[joint.parts[0]].shapes
             assert isinstance(pier, Cylinder)
             joints[joint.mark] = replace(
                 joint, point=replace(pier.start, height=m(0)), restraint=_FIXED
             )
-        if joint.name == "leg bond":
+        if design.get(joint.mark) is Detail.BOND:
             (end,) = joint.members
             piece = pieces[end.member]
             station = m(1.65)
@@ -193,7 +196,7 @@ def connections(
     stations = {mark: [0.0, p.working_length.si] for mark, p in pieces.items()}
     braced = set()
     for j in joints.values():
-        if j.name in ("leg bond", "elbow plates"):
+        if design.get(j.mark) in (Detail.BOND, Detail.ELBOW):
             continue
         for incidence in j.members:
             if incidence.at == "through":
@@ -208,8 +211,8 @@ def connections(
             members=tuple(
                 replace(
                     i,
-                    attachment=crossing if j.name == "crossing" else Attachment.RIGID,
-                    brace=(clip if j.name == "crossing" else diaphragm)
+                    attachment=crossing if design.get(j.mark) is Detail.CLIP else Attachment.RIGID,
+                    brace=(clip if design.get(j.mark) is Detail.CLIP else diaphragm)
                     if (j.mark, i.member) in braced
                     else None,
                     rigid_offset=True,

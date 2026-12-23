@@ -349,11 +349,23 @@ def test_a_300_km_bundled_line_is_passive_at_high_frequency(frequency: float) ->
     assert passivity_margin(sample) > 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="The quasi-TEM earth model has negative shunt loss near 28.5 MHz.",
-)
+def test_wise_correction_preserves_susceptance_and_reports_negative_loss() -> None:
+    from openline.electrical import shunt
+
+    line, hot = bundled(), u.celsius(50)
+
+    def delta(hz: float) -> np.ndarray[tuple[int, ...], np.dtype[np.complex128]]:
+        return shunt.correction(line, hot, u.hz(hz)).to(u.s_per_m)
+
+    assert not delta(60).any()
+    added = delta(28.5e6)
+    y = electrical.admittance(line, hot, u.hz(28.5e6)).to(u.s_per_m)
+    assert not added.imag.any()
+    assert np.linalg.eigvalsh((y - added).real).min() < -1e-6
+    assert np.linalg.eigvalsh(y.real).min() >= -1e-18
+    assert np.linalg.eigvalsh(added.real).min() >= -1e-18
+
+
 @pytest.mark.parametrize("length", [10, 50])
 def test_a_short_bundled_line_is_passive_at_high_frequency(length: float) -> None:
     sample = electrical.propagation(

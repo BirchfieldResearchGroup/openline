@@ -8,7 +8,7 @@ from openline.hardware import DiscString, Mounting
 from openline.lines import Line
 from openline.structures import Structure, Tower
 from openline.structures.geometry import Face, TransversePoint, apart
-from openline.structures.schedule import Component, Cylinder, Owner, Stay
+from openline.structures.schedule import Component, Cylinder, OnSupport, Owner, Stay
 from openline.structures.supports import Support
 
 from ._model import Item, Segment
@@ -40,6 +40,7 @@ def _shapes(part: Component, phase: str | None, shift: Placement | None = None) 
             material=part.material,
             owner=part.owner,
             fitting=part.fitting,
+            wire=part.attachment.wire if isinstance(part.attachment, OnSupport) else None,
         )
 
 

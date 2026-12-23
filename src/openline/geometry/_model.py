@@ -44,6 +44,8 @@ class Item(Record):
     """Specified material of the physical part, when known."""
     owner: Owner | None = None
     """Which part of the installation supplies this shape."""
+    wire: int | None = None
+    """Zero-based bundle wire at this fitting."""
     fitting: Fitting | None = None
     """The fitting shown, where identified."""
 

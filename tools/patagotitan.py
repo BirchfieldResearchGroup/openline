@@ -93,6 +93,8 @@ def main() -> None:
     model = out / "patagotitan.glb"
     scene.save(model)
     scene.save(out / "patagotitan.dxf")
+    scene.select(phase="B").save(out / "patagotitan-suspension.glb")
+    scene.select(group="Stays").save(out / "patagotitan-stays.step")
     scene.select(connection=example["splice"].mark).save(out / "patagotitan-splice.step")
     report = replace(example["report"], drawings=tuple(sheets.values()))
     for extension in ("html", "pdf", "csv", "zip"):

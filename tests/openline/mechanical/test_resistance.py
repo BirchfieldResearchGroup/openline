@@ -194,7 +194,8 @@ def test_case_status_and_missing_results() -> None:
     with pytest.raises(KeyError):
         no_result.member("Unknown")
     idle = mech.analyze(tower, _pull(0))
-    assert axial.check(idle).status is Status.INAPPLICABLE
+    assert axial.check(idle).status is Status.PASS
+    assert axial.check(idle).utilization == 0
 
 
 def test_tension_interaction_between_bending_and_axial_extrema() -> None:

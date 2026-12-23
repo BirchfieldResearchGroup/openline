@@ -5,10 +5,11 @@ even at one connection, so a schedule implies no analysis joints.
 """
 
 import math
+from collections.abc import Mapping
 from enum import Enum, auto
 from functools import cached_property, lru_cache
 from itertools import pairwise
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 
@@ -17,7 +18,7 @@ from openline.materials import Material
 from openline.records import Missing, Record
 from openline.structures._spatial import Array, basis, unit, xyz
 from openline.structures.geometry import Point
-from openline.structures.members import Behavior, Member
+from openline.structures.members import Behavior, Member, Role, Truss
 from openline.structures.sections import (
     Circle,
     EqualAngle,
@@ -52,6 +53,7 @@ __all__ = [
     "Schedule",
     "Solid",
     "Stay",
+    "Terminal",
     "Tube",
 ]
 
@@ -262,6 +264,47 @@ class Schedule(Record):
     """Density used to calculate mass from cut lengths and gross sections."""
     pieces: tuple[Piece, ...]
     """Individual members in drawing order."""
+
+    @classmethod
+    def from_truss(
+        cls,
+        truss: Truss[Any],
+        *,
+        group: str,
+        prefix: str,
+        sections: Mapping[Role, _Section],
+        material: type[Material],
+        behavior: Behavior,
+    ) -> "Schedule":
+        """Cut square-ended stock along the working axes of a spatial truss.
+
+        Number the bars in drawing order starting at 001. Specify a grade and
+        section for each role. Keep the end connections in the inventory.
+        """
+        if not prefix.strip() or not issubclass(material, truss.material):
+            raise ValueError("give a mark prefix and a grade of the truss material")
+        if truss.face is not None or any(b.face is not None for b in truss.bars):
+            raise Missing("locate all bars in three dimensions before scheduling")
+        roles: dict[Role, _Role] = {
+            Role.CHORD: "chord",
+            Role.DIAGONAL_BRACE: "brace",
+            Role.TRANSVERSE_BRACE: "strut",
+        }
+        pieces = []
+        for i, bar in enumerate(truss.bars, 1):
+            if bar.role not in sections:
+                raise Missing(f"specify the section for {bar.role.name}")
+            pieces.append(
+                Piece.straight(
+                    bar.start,
+                    bar.end,
+                    mark=f"{prefix}{i:03}",
+                    role=roles[bar.role],
+                    section=sections[bar.role],
+                    behavior=behavior,
+                )
+            )
+        return cls(group=group, material=material, density=material.density, pieces=tuple(pieces))
 
     def __post_init__(self) -> None:
         if not self.group.strip() or not self.pieces:
@@ -498,6 +541,8 @@ class OnSupport(Record):
 
     leg: int | None = None
     fraction: float = 1.0
+    wire: int | None = None
+    """Zero-based wire in the installed bundle, for individual fittings."""
 
     def __post_init__(self) -> None:
         if (
@@ -507,8 +552,35 @@ class OnSupport(Record):
             or (self.leg is None and self.fraction != 1)
         ):
             raise ValueError("a partial load needs a leg and a fraction in [0,1]")
+        if self.wire is not None and (
+            type(self.wire) is not int or self.wire < 0 or self.leg is not None
+        ):
+            raise ValueError("use a zero-based wire number on the supported bundle")
         if self.leg is not None and (type(self.leg) is not int or self.leg < 0):
             raise ValueError("use a zero-based leg number")
+
+
+class Terminal(Record):
+    """Stay end detail. Path is the zero-based solid in the same component.
+
+    A round bar runs from the seat towards the anchor. The bearing
+    thickness is the combined effective thickness of the loaded lugs.
+    """
+
+    path: int
+    pin: Length
+    bearing: Length
+    throat: Length
+    """Effective throat of a continuous circular end weld."""
+
+    def __post_init__(self) -> None:
+        if type(self.path) is not int or self.path < 0:
+            raise ValueError("specify the index of the terminal path")
+        if any(
+            not isinstance(d, Length) or not 0 < d.si < math.inf
+            for d in (self.pin, self.bearing, self.throat)
+        ):
+            raise ValueError("specify positive pin, bearing and throat dimensions")
 
 
 class Stay(Record, kw_only=False):
@@ -525,8 +597,16 @@ class Stay(Record, kw_only=False):
     """Installed structural section, excluding insulation and fittings."""
     terminals: Length | None = None
     """Combined uninsulated length of the installed end fittings."""
+    ends: tuple[Terminal, Terminal] | None = None
+    """Lower and upper end details, in that order."""
 
     def __post_init__(self) -> None:
+        if self.ends is not None and (
+            len(self.ends) != 2
+            or not all(isinstance(end, Terminal) for end in self.ends)
+            or self.ends[0].path == self.ends[1].path
+        ):
+            raise ValueError("specify two distinct stay ends")
         if self.terminals is not None and (
             not isinstance(self.terminals, Length) or not 0 <= self.terminals.si < math.inf
         ):
@@ -604,6 +684,13 @@ class Component(Record):
             raise ValueError("an assembly load needs a wire support")
         if isinstance(self.attachment, Stay) and self.owner is not Owner.STRING:
             raise ValueError("a stay belongs to the suspension assembly")
+        if isinstance(self.attachment, Stay) and self.attachment.ends is not None:
+            for end in self.attachment.ends:
+                if end.path >= len(self.shapes):
+                    raise ValueError("missing stay terminal path")
+                route = self.shapes[end.path]
+                if not isinstance(route, Tube) or route.closed:
+                    raise ValueError("use an open terminal path")
         if self.fitting is not None and not isinstance(
             self.fitting, hardware.WireFitting | hardware.Ring
         ):

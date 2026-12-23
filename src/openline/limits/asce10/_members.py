@@ -22,6 +22,27 @@ from ._equations import angle_stress, compression, net_area, tension
 from ._panel import Bending, Cut, Panel, end_cuts
 
 
+def _deduction(bores: list[tuple[float, float, float]]) -> float:
+    """Maximum net width lost to a chain on the developed flats, in metres.
+
+    Each bore is (transverse gauge, longitudinal station, nominal diameter).
+    A path may skip holes or change direction along the load axis, but
+    must advance across the section. Retain the worst prefix at each hole.
+    """
+    paths: list[tuple[float, float, float]] = []
+    for gauge, station, diameter in sorted(bores):
+        loss = diameter + max(
+            (
+                max(0.0, prior - (station - x) ** 2 / (4 * (gauge - y)))
+                for y, x, prior in paths
+                if gauge - y > 1e-7
+            ),
+            default=0.0,
+        )
+        paths.append((gauge, station, loss))
+    return max((loss for _, _, loss in paths), default=0.0)
+
+
 class AngleShear(Record):
     """Section 3.15.2 load plane on a single-angle beam."""
 
@@ -138,6 +159,7 @@ class Angles(Record):
         """Use drilled sections and the least connected terminal of each angle."""
         # Project drilled cuts onto the member axis. A transverse net
         # section is charged every nominal bore it intersects.
+        bores: dict[str, list[tuple[float, float, float]]] = defaultdict(list)
         events: dict[str, list[tuple[float, float]]] = defaultdict(list)
         ends: dict[str, dict[str, int | None]] = defaultdict(dict)
         for joint in tower.connections:
@@ -152,13 +174,20 @@ class Angles(Record):
                         float((xyz(q) - xyz(piece.start)) @ axis) for q in (h.start, h.end)
                     )
                     d = h.diameter.si
+                    # Unfold the two leg midplanes about the heel. Across the
+                    # heel the gauge is the sum of the back gauges less t.
+                    axes, shift, reversed_z = piece._placement
+                    mid = (xyz(h.start) + xyz(h.end)) / 2 - xyz(piece.start) - shift
+                    y, z = axes[1:] @ mid
+                    gauge = float(y + z if reversed_z else y - z)
+                    bores[h.part].append((gauge, (a + b) / 2, d))
                     events[h.part].extend(((a - d / 2, d), (b + d / 2, -d)))
         design = []
         for p in tower.pieces.values():
             section = p.section
             if not isinstance(section, EqualAngle):
                 raise ValueError(f"{p.mark} is not an equal angle")
-            loss = sum(hole.si for hole in self.holes)
+            loss = max(_deduction(bores[p.mark]), sum(hole.si for hole in self.holes))
             active = 0.0
             for _, change in sorted(events[p.mark]):
                 active += change

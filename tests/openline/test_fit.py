@@ -42,7 +42,7 @@ def _overlap(first: TopoDS_Shape, second: TopoDS_Shape) -> float:
     assert cut.IsDone()
     props = GProp_GProps()
     BRepGProp.VolumeProperties_s(cut.Shape(), props)
-    return abs(props.Mass())
+    return abs(float(props.Mass()))
 
 
 def test_fasteners_and_cleats_clear_neighboring_parts(solids: Solids) -> None:
@@ -132,3 +132,19 @@ def test_stay_envelopes_clear_framing_and_live_hardware(solids: Solids) -> None:
                 seats[mark].add(end)
     for mark in stays:
         assert seats[mark] == {"bridge", "yoke"}, (mark, seats[mark])
+
+
+def test_hidden_lines_and_section_of_stay_are_in_millimetres() -> None:
+    from openline import drawing
+    from openline import units as u
+
+    detail = drawing.scene(PATAGOTITAN, tolerance=u.mm(0.25)).select(mark="stay-B-1")
+    view = detail.project("front", cut=u.mm(-350))
+    assert view.visible
+    assert view.hidden
+    assert view.section
+    assert max(y for line in view.visible for _, y in line) == pytest.approx(39400, abs=0.25)
+    points = np.array([p for line in view.section for p in line])
+    assert points[:, 0].min() < -100
+    with pytest.raises(ValueError, match="finite"):
+        detail.project("front", cut=u.m(float("nan")))

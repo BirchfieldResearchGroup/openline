@@ -216,7 +216,19 @@ def solve(model: Model, loading: Loading, order: int, steps: int) -> Solution:
         or loading.spans is not None
         or bool(model.bearings)
     )
+
+    def relative(delta: Array) -> Array:
+        # Rigid translation is in the null space of both element matrices.
+        # Form the chord difference before accumulating each Newton update.
+        # Otherwise stiffness proportional to 1/L³ amplifies cancellation of
+        # nearly equal absolute translations on finely divided short members.
+        change: Array = (model.transform @ delta).reshape(-1, 12)
+        change[:, 6:9] -= change[:, :3]
+        change[:, :3] = 0
+        return change
+
     displacement = np.zeros_like(prescribed)
+    motion = np.zeros((len(members), 12))
     if not nonlinear:
         steps = 1
     # Include joint, release and interior coordinates. Reactions are excluded
@@ -230,17 +242,19 @@ def solve(model: Model, loading: Loading, order: int, steps: int) -> Solution:
     while targets:
         factor = targets.pop()
         initial = displacement.copy()
+        unloaded = motion.copy()
         fixed_delta = np.zeros_like(displacement)
         fixed_delta[model.fixed] = factor * prescribed[model.fixed] - displacement[model.fixed]
         for tie in model.ties:
             i, j = model.joints[tie.parent], model.joints[tie.child]
             fixed_delta[j : j + 6] = tie.shift @ fixed_delta[i : i + 6]
         displacement += fixed_delta
+        motion += relative(fixed_delta)
         previous_error = math.inf
         previous = displacement.copy()
+        previous_motion = motion.copy()
         trials = 0
         for iteration in range(60):
-            motion = (model.transform @ displacement).reshape(-1, 12)
             slope = np.einsum("ijk,ik->ij", geometric, motion)
             extension = (
                 motion @ AXIAL - factor * imposed + 0.5 * np.einsum("ij,ij->i", motion, slope)
@@ -268,6 +282,7 @@ def solve(model: Model, loading: Loading, order: int, steps: int) -> Solution:
                 # trial without evaluating any force beyond a supplied curve.
                 if iteration and trials < 6:
                     displacement = (previous + displacement) / 2
+                    motion = (previous_motion + motion) / 2
                     trials += 1
                     continue
                 raise
@@ -288,6 +303,7 @@ def solve(model: Model, loading: Loading, order: int, steps: int) -> Solution:
             # Backtrack a growing residual along the latest Newton correction.
             if nonlinear and error > 1.2 * previous_error and trials < 6 and error > 1e-8:
                 displacement = (previous + displacement) / 2
+                motion = (previous_motion + motion) / 2
                 trials += 1
                 continue
             if iteration and error <= 1e-8 and not nonlinear:
@@ -308,6 +324,8 @@ def solve(model: Model, loading: Loading, order: int, steps: int) -> Solution:
             previous_error = error
             previous = displacement.copy()
             trials = 0
+            previous_motion = motion.copy()
+            motion += relative(increment)
             displacement += increment
             if not np.all(np.isfinite(displacement)):
                 raise Nonconvergence("nonfinite structural displacement")
@@ -315,6 +333,7 @@ def solve(model: Model, loading: Loading, order: int, steps: int) -> Solution:
             last = history[-1].factor if history else 0.0
             if nonlinear and factor - last > 1 / (64 * steps):
                 displacement = initial
+                motion = unloaded
                 targets.extend([factor, (last + factor) / 2])
                 continue
             raise Nonconvergence(

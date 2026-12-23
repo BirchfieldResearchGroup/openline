@@ -3,6 +3,7 @@
 import json
 from collections.abc import Mapping
 from dataclasses import replace
+from enum import Enum
 from importlib.resources import files
 
 import numpy as np
@@ -17,6 +18,24 @@ from openline.structures.sections import EqualAngle, Pipe
 from .equipment import FrameSteel
 
 table = files("openline.catalog.structures") / "_data" / "patagotitan" / "design.json"
+
+
+class Detail(Enum):
+    FOOT = "footing"
+    ELBOW = "elbow plates"
+    SPLICE = "leg splice"
+    BOND = "leg bond"
+    CLIP = "crossing"
+    FORK = "fork head plate"
+
+
+def details() -> dict[str, Detail]:
+    """Resolve shop and analysis details from one schedule of joint marks."""
+    groups = json.loads(table.read_text(encoding="utf8"))["details"]
+    result = {mark: Detail(kind) for kind, marks in groups.items() for mark in marks}
+    if len(result) != sum(map(len, groups.values())):
+        raise ValueError("duplicate connection detail")
+    return result
 
 
 def _angle(piece: Piece, section: EqualAngle) -> Piece:

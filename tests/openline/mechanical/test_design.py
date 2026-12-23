@@ -101,6 +101,21 @@ def test_rating_rejects_a_changed_limit_on_the_same_joint() -> None:
         ratings.structural(evaluate, lower=u.kn(1), upper=u.kn(80), tolerance=u.n(1))
 
 
+def test_rating_rejects_a_dropped_rule_at_an_unchanged_joint() -> None:
+    model = bar()
+    limit = serviceability.Joint(mark="B", horizontal=u.mm(1), vertical=u.mm(2))
+
+    def evaluate(force: u.Force) -> Checks:
+        response = m.analyze(model, case("Force", force.si))
+        checks = serviceability.check(response, joints=(limit,))
+        if force.si > 10000:
+            return replace(checks, checks=checks.checks[:1])
+        return checks
+
+    with pytest.raises(Missing, match="rule coverage"):
+        ratings.structural(evaluate, lower=u.kn(1), upper=u.kn(80), tolerance=u.n(1))
+
+
 def test_rating_follows_a_member_from_compression_into_tension() -> None:
     model = bar()
     capacity = AxialCapacity(tension=u.kn(40), compression=u.kn(20))
@@ -116,6 +131,13 @@ def test_rating_follows_a_member_from_compression_into_tension() -> None:
     result = ratings.structural(evaluate, lower=u.kn(1), upper=u.kn(80), tolerance=u.n(1))
     assert result.capacity.si <= 50000 <= result.failed.si
     assert result.failure.rule == "Tension"
+    zero = ratings.structural(
+        lambda f: axial.check(m.analyze(frame, case("Pull", f.si))),
+        lower=u.kn(0),
+        upper=u.kn(80),
+        tolerance=u.n(1),
+    )
+    assert zero.capacity == u.kn(40)
 
 
 def test_linear_pier_pressure_equilibrium() -> None:
@@ -289,6 +311,145 @@ def test_displaced_gap_follows_the_live_end(installed_span: geometry.Assembly) -
     )
     solved = m.analyze(PATAGOTITAN, ends.case("Across", wind=wind))
     gap = geometry.strike(solved, "A")
-    assert gap.gap.si == pytest.approx(5.098067, abs=1e-4)
+    assert gap.gap.si == pytest.approx(5.140870, abs=1e-4)
     assert gap.live_point.distance(gap.steel_point) == pytest.approx(gap.gap.si)
     assert gap.gap != geometry.strike(PATAGOTITAN, "A").gap
+
+    # This particular pair touched under wind despite clearing at installation.
+    clearance = serviceability.Clearance(
+        mark="Outer string", first=("stay-C-3",), second=("disc-180",), minimum=u.mm(10)
+    )
+    checks = serviceability.check(solved, clearances=(clearance,))
+    assert checks.status == "pass"
+    row = checks.clearance("Outer string").checks[0]
+    assert isinstance(row.resistance, u.Length)
+    assert row.resistance > u.mm(10)
+    with pytest.raises(ValueError, match="disjoint"):
+        geometry.separation(solved, ("disc-1",), ("disc-1",))
+    with pytest.raises(Missing, match="no geometry"):
+        geometry.separation(solved, ("unknown",), ("disc-1",))
+
+
+def test_finite_release_time_matches_a_ramped_oscillator() -> None:
+    structure = bar()
+    before = m.analyze(structure, case("Pull", 1000))
+    after = m.analyze(structure, case("Free", 0))
+    period = math.tau / math.sqrt(3 * Steel.modulus.si / (Steel.density.si * 5**2))
+    # A linear release over one period leaves the oscillator at rest.
+    frames = list(
+        m.transient(
+            before,
+            after,
+            step=u.seconds(period / 250),
+            steps=250,
+            damping=0.0,
+            frequency=u.hz(1),
+            joints=("B",),
+            release=u.seconds(period),
+        )
+    )
+    amplitude = before.displacement("B").across.si
+    assert frames[125].displacements[0].across.si == pytest.approx(amplitude / 2, abs=1e-9)
+    assert abs(frames[-1].displacements[0].across.si) < 2e-9
+    with pytest.raises(ValueError, match="release duration"):
+        next(
+            m.transient(
+                before,
+                after,
+                step=u.seconds(period),
+                steps=1,
+                damping=0.0,
+                frequency=u.hz(1),
+                joints=("B",),
+                release=u.seconds(0),
+            )
+        )
+
+
+def test_pier_bearings_integrate_traction_and_preserve_the_toe_disk_inertia() -> None:
+    from openline.structures.foundations import SoilCurve
+
+    from .test_equilibrium import point
+
+    pier = foundations.Pier(
+        diameter=u.m(2), embedment=u.m(3), tip=u.mpa(1), friction=u.mpa(0.1), lateral=u.mpa(0.2)
+    )
+    springs = pier.springs(point(0), tip=u.mm(20), shaft=u.mm(10), lateral=u.mm(30))
+    toe = [b for b in springs.bearings if b.point.height == u.m(-3)]
+    assert len(toe) == 8
+    total = moment = 0.0
+    for site in toe:
+        assert isinstance(site.stiffness, SoilCurve)
+        force = -site.stiffness.points[0][1].si
+        assert site.stiffness.points[-1][1] == u.n(0)
+        total += force
+        moment += force * site.point.across.si**2
+    assert total == pytest.approx(1e6 * math.pi)
+    assert moment == pytest.approx(total / 4)
+
+
+def test_cranked_terminal_shear_and_bending() -> None:
+    from openline.limits._terminals import _stress
+
+    axis = np.array([1.0, 0.0, 0.0])
+    radius = 0.04
+    force = 1200 * axis
+    arm = np.array([0.0, 0.15, 0.0])
+    moment = np.cross(arm, force)
+    peak = _stress(force, moment, axis, radius)
+    assert peak == pytest.approx(1200 / (math.pi * radius**2) + 4 * 180 / (math.pi * radius**3))
+    assert _stress(-force, -moment, axis, radius) == pytest.approx(peak)
+
+
+def test_critical_stagger_chain_can_skip_a_gauge() -> None:
+    from openline.limits.asce10._members import _deduction
+
+    # AISC Design Examples V14.0, D.9. Dimensions in inches for this calculation.
+    holes = [(2.0, 0.0, 0.875), (5.0, 2.5, 0.875), (9.0, 2.5, 0.875), (12.0, 0.0, 0.875)]
+    assert 14 - _deduction(holes) == pytest.approx(11.5416666667)
+    assert _deduction([*holes, (6.0, 100.0, 0.875)]) == pytest.approx(_deduction(holes))
+    assert _deduction([(0.0, 1.0, 1.0), (0.0, 2.0, 1.0), (2.0, 1.0, 1.0)]) == 2.0
+
+
+def test_joint_authoring_only_joins_explicit_endpoints() -> None:
+    from openline.structures.connections import Attachment, Inventory, Restraint
+
+    from .test_equilibrium import point
+
+    p = bar().pieces["P"]
+    q = replace(p, mark="Q")
+    inv = Inventory.at_ends([p, q], attachment=Attachment.PINNED)
+    assert len(inv.connections) == 2
+    assert len(inv.connections[0].members) == 2
+    with pytest.raises(ValueError, match="duplicate"):
+        Inventory.at_ends([p, p], attachment=Attachment.PINNED)
+    with pytest.raises(ValueError, match="endpoints"):
+        Inventory.at_ends(
+            [p], attachment=Attachment.PINNED, restraints={point(1): Restraint(up=True)}
+        )
+
+
+def test_spatial_truss_becomes_a_schedule_without_inventing_depth() -> None:
+    from openline.catalog.structures.tower import APATOSAURUS
+    from openline.structures.geometry import Face
+    from openline.structures.members import Behavior, Role, Truss
+    from openline.structures.schedule import Schedule
+    from openline.structures.sections import EqualAngle
+
+    raw = next(p.construction for p in APATOSAURUS.parts if isinstance(p.construction, Truss))
+    stock = {role: EqualAngle(u.mm(90), u.mm(8)) for role in Role}
+    schedule = Schedule.from_truss(
+        raw, group="Truss", prefix="T", sections=stock, material=Steel, behavior=Behavior.FLEXURAL
+    )
+    assert len(schedule.pieces) == len(raw.bars)
+    for bar_, piece in zip(raw.bars, schedule.pieces, strict=True):
+        assert (bar_.start, bar_.end) == (piece.start, piece.end)
+    with pytest.raises(Missing, match="three dimensions"):
+        Schedule.from_truss(
+            replace(raw, face=Face.TRANSVERSE),
+            group="Elevation",
+            prefix="E",
+            sections=stock,
+            material=Steel,
+            behavior=Behavior.AXIAL,
+        )

@@ -168,6 +168,13 @@ hardware = (
                 fitting=u.kn(300),
                 hub=u.kn(400),
                 dry_arc=u.m(5),
+                ends=serviceability.EndLimits(
+                    equivalent=u.mpa(250),
+                    pin_shear=u.mpa(120),
+                    bearing=u.mpa(350),
+                    weld=u.mpa(200),
+                    rotation=u.degrees(10),
+                ),
             ),
             stay=u.kn(300),
             travel=u.mm(150),
@@ -239,9 +246,13 @@ assumptions = (
     "Four insulated push-pull stays per phase. Allow 2.5 m2 per stay, "
     "300 kN axial force and 150 mm travel in either direction. Verify "
     "35 GPa effective flexure on 210 x 20 mm cores, 300 kN ends and "
-    "400 kN common hub. Allow 260 kg per link and require 5 m dry arc. "
-    "End fittings occupy 2.09 m on the reference axis. Check their "
-    "offset bending, attachment details and electrical clearance separately.",
+    "400 kN common hub. Allow 465 kg per link and require 5 m dry arc. "
+    "End fittings occupy 2.09 m on the reference axis. Assume 280 kg "
+    "for steel ends and 185 kg for core, housing and fittings.",
+    "Check the cranked terminals at 250 MPa equivalent stress and "
+    "the circular welds at 200 MPa equivalent stress. Assume 120 MPa "
+    "double shear, 350 MPa bearing and 10 degrees articulation. Confirm "
+    "local stress concentrations, joint flexibility and dielectric duty.",
     "Independent pier limits at grade, 750 kN compression, 250 kN uplift, "
     "150 kN sliding, 200 kNm overturning and 40 kNm torsion.",
     "Uniform trial soil tractions below grade. Use 400 kPa tip, 40 kPa "
@@ -258,7 +269,7 @@ report = reporting.structural(
     ground,
     service,
     title="Patagotitan proposed design",
-    revision="Trial 05",
+    revision="Trial 06",
     basis="Proposed design under unfactored trial loads. No site rating.",
     assumptions=assumptions,
     drawings=(utilization,),

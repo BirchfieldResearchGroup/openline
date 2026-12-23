@@ -128,6 +128,58 @@ def strike(tower: Tower[Any] | Response, phase: str) -> Strike:
         steel = list(moved(response, steel))
     if not live or not steel:
         raise Missing(f"strike distance needs live solids for phase {phase} and tower steel")
+    gap = _nearest(live, steel)
+    return Strike(
+        phase=phase,
+        gap=gap.gap,
+        live=gap.first,
+        steel=gap.second,
+        live_point=gap.first_point,
+        steel_point=gap.second_point,
+    )
+
+
+class Separation(Record):
+    """Closest surfaces of two sets of marked solids. Contact has zero gap."""
+
+    first: str
+    second: str
+    gap: Length
+    first_point: Point
+    second_point: Point
+
+
+def separation(
+    source: Tower[Any] | Response, first: tuple[str, ...], second: tuple[str, ...]
+) -> Separation:
+    """Minimum installed or displaced CAD distance over two disjoint sets of marks.
+
+    Every requested mark must have spatial solids. Uses the same solved poses
+    as strike distance. Requires Open CASCADE through openline[step].
+    """
+    from . import assemble
+    from ._displaced import moved
+
+    if not first or not second or set(first).intersection(second):
+        raise ValueError("select two nonempty, disjoint groups of marks")
+    design = source.structure if isinstance(source, Response) else source
+    marks = set(first).union(second)
+    selected = [item for item in assemble(design).items if item.mark in marks]
+    missing = marks.difference(item.mark for item in selected)
+    if missing:
+        raise Missing(f"no geometry for {sorted(missing)}")
+    for item in selected:
+        if item.face is not None or isinstance(item.shape, Point | Segment):
+            raise Missing(f"{item.mark} needs a spatial solid")
+    if isinstance(source, Response):
+        selected = list(moved(source, selected))
+    group = set(first)
+    return _nearest(
+        [x for x in selected if x.mark in group], [x for x in selected if x.mark not in group]
+    )
+
+
+def _nearest(live: list[Item], steel: list[Item]) -> Separation:
     try:
         from OCP.BRepExtrema import BRepExtrema_DistShapeShape
         from OCP.TopoDS import TopoDS_Shape
@@ -136,7 +188,7 @@ def strike(tower: Tower[Any] | Response, phase: str) -> Strike:
     except ModuleNotFoundError as exc:
         if exc.name != "OCP":
             raise
-        raise ImportError("strike distance requires openline[step]") from exc
+        raise ImportError("solid distance requires openline[step]") from exc
 
     cache: dict[int, TopoDS_Shape] = {}
 
@@ -177,13 +229,12 @@ def strike(tower: Tower[Any] | Response, phase: str) -> Strike:
         gap = pair.Value() / 1000
         if gap < best:
             best = gap
-            result = Strike(
-                phase=phase,
+            result = Separation(
                 gap=m(gap),
-                live=a.mark,
-                steel=b.mark,
-                live_point=Point(*(mm(x) for x in pair.PointOnShape1(1).Coord())),
-                steel_point=Point(*(mm(x) for x in pair.PointOnShape2(1).Coord())),
+                first=a.mark,
+                second=b.mark,
+                first_point=Point(*(mm(x) for x in pair.PointOnShape1(1).Coord())),
+                second_point=Point(*(mm(x) for x in pair.PointOnShape2(1).Coord())),
             )
     if result is None:
         raise ValueError("no finite separation found")

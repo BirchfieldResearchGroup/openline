@@ -1,6 +1,7 @@
 """Bound a structural rating with complete equilibrium and resistance checks."""
 
 import math
+from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
@@ -46,6 +47,8 @@ def structural[Q: Quantity[Any]](
             raise Missing(f"incomplete structural assessment at {value}")
         if any(g.source is not groups[0].source for g in groups):
             raise ValueError("combine checks for the same response or study")
+        if any(g._evaluated is not None and g.checks != g._evaluated for g in groups):
+            raise Missing(f"incomplete rule coverage at {value}")
         cases = frozenset(r.case.name for r in groups[0].responses)
         if any({c.case for c in g.checks} != cases for g in groups):
             raise Missing(f"incomplete case coverage at {value}")
@@ -54,7 +57,17 @@ def structural[Q: Quantity[Any]](
         coverage = (
             groups[0].structure,
             cases,
-            tuple((g.basis, frozenset((c.case, c.kind, c.mark) for c in g.checks)) for g in groups),
+            tuple(
+                (
+                    g.basis,
+                    frozenset((c.case, c.kind, c.mark) for c in g.checks),
+                    # A custom assessment has no design record of conditional rules.
+                    Counter((c.case, c.kind, c.mark, c.rule, c.clause) for c in g.checks)
+                    if g._evaluated is None
+                    else None,
+                )
+                for g in groups
+            ),
         )
         if scope is None:
             scope = coverage

@@ -9,10 +9,12 @@ from openline.records import Record
 from openline.structures.schedule import Stay
 from openline.structures.supports import Support
 
+from . import _terminals
+from ._terminals import EndLimits
 from ._validation import fraction, index, positive
 from .results import Check, Checks, Inputs, Value, collect, responses
 
-__all__ = ["Hardware", "Joint", "Link", "check"]
+__all__ = ["Clearance", "EndLimits", "Hardware", "Joint", "Link", "check"]
 
 
 class Joint(Record):
@@ -47,6 +49,7 @@ class Link(Record):
     hub: u.Force
     dry_arc: u.Length
     """Minimum free insulating distance specified by the project."""
+    ends: EndLimits | None = None
 
     def __post_init__(self) -> None:
         positive(u.Stress, self.modulus)
@@ -80,11 +83,34 @@ class Hardware(Record):
             raise ValueError("specify a hardware limit")
 
 
+class Clearance(Record):
+    """Required surface gap between two groups of solids, at each solved state."""
+
+    mark: str
+    first: tuple[str, ...]
+    second: tuple[str, ...]
+    minimum: u.Length
+
+    def __post_init__(self) -> None:
+        positive(u.Length, self.minimum)
+        if (
+            not self.mark.strip()
+            or not self.first
+            or not self.second
+            or set(self.first).intersection(self.second)
+        ):
+            raise ValueError("name a clearance between two disjoint groups")
+
+
 def check(
-    source: Response | Study, *, joints: tuple[Joint, ...] = (), hardware: tuple[Hardware, ...] = ()
+    source: Response | Study,
+    *,
+    joints: tuple[Joint, ...] = (),
+    hardware: tuple[Hardware, ...] = (),
+    clearances: tuple[Clearance, ...] = (),
 ) -> Checks:
     """Check selected movements in each solved case, retaining the reference motion."""
-    if not joints and not hardware:
+    if not joints and not hardware and not clearances:
         raise ValueError("specify serviceability limits")
     heights = {j.mark: j.point.height for j in source.structure.connections}
     supports = source.structure.supports
@@ -215,6 +241,8 @@ def check(
                         )
                     )
                     for stay in state.stays:
+                        if spec.ends is not None:
+                            checks.extend(_terminals.checks(response, state, stay, spec.ends))
                         length = stay.anchor.distance(state.position)
                         link_part = source.structure.components[stay.mark].attachment
                         core = link_part.core if isinstance(link_part, Stay) else None
@@ -342,4 +370,33 @@ def check(
                                 resistance=h.tension,
                             )
                         )
-    return collect(source, checks, basis=(*joints, *hardware))
+    if clearances:
+        from openline.geometry import separation
+        from openline.records import Missing
+
+        index(clearances, lambda c: c.mark, {c.mark for c in clearances})
+        for response in responses(source):
+            for gap in clearances:
+                reason = None
+                surfaces: Inputs = ()
+                try:
+                    result = separation(response, gap.first, gap.second)
+                    actual = result.gap
+                    surfaces = (("First", result.first), ("Second", result.second))
+                except Missing as exc:
+                    reason = str(exc)
+                    actual = None
+                checks.append(
+                    Check(
+                        case=response.case.name,
+                        kind="clearance",
+                        mark=gap.mark,
+                        rule="Surface separation",
+                        clause="Required clear distance",
+                        demand=gap.minimum,
+                        resistance=actual,
+                        reason=reason,
+                        inputs=surfaces,
+                    )
+                )
+    return collect(source, checks, basis=(*joints, *hardware, *clearances))

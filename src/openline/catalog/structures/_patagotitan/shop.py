@@ -15,7 +15,7 @@ from openline.structures.schedule import Bolt, Component, Cylinder, Owner, Piece
 from openline.structures.sections import EqualAngle
 
 from .equipment import FrameSteel
-from .steelwork import table
+from .steelwork import Detail, details, table
 
 
 def _point(v: Array) -> Point:
@@ -262,33 +262,36 @@ def _fork_head(
 
 def detail(inventory: Inventory, pieces: Mapping[str, Piece]) -> Inventory:
     """Issue a single shop and field schedule for the resized frame."""
-    parts = _Parts((c.mark, c) for c in inventory.components if c.name != "bolt")
+    parts = _Parts((c.mark, c) for c in inventory.components if not isinstance(c.shapes[0], Bolt))
+    design = json.loads(table.read_text(encoding="utf8"))
+    types = details()
     # Drawing table in mm. Measure the root cut and first bolt row from
     # the working station into the member, after fitting the surrounding steel.
     cleats = {
         (j, m): _Cleat(d / 1000, x / 1000, head == "out", cut / 1000)
-        for d, x, head, locations in json.loads(table.read_text(encoding="utf8"))["cleats"]
+        for d, x, head, locations in design["cleats"]
         for j, m, cut in locations
     }
     joints = []
     used: dict[str, list[tuple[float, float, int]]] = defaultdict(list)
     for j in inventory.connections:
+        detail_type = types.pop(j.mark, None)
         groups: list[BoltGroup] = []
         incidences = []
         for i in j.members:
             p = pieces[i.member]
             flat = _Flat(j, i, p)
-            if j.name == "leg splice":
+            if detail_type is Detail.SPLICE:
                 if not groups:
                     groups.extend(_splice(j, flat, parts))
-            elif j.name == "crossing":
+            elif detail_type is Detail.CLIP:
                 if not groups:
                     (old,) = j.bolts
                     key = parts.next_bolt()
                     parts[key] = replace(inventory.by_mark[old], mark=key)
                     groups.append(replace(j.bolt_groups[0], bolts=(key,)))
                 i = replace(i, welds=_ring(parts[j.parts[0]], flat))
-            elif j.name == "leg bond":
+            elif detail_type is Detail.BOND:
                 groups.append(_bond(j, flat, parts))
             elif size := cleats.pop((j.mark, i.member), None):
                 groups.append(_cleat(j, i, flat, size, parts))
@@ -296,7 +299,7 @@ def detail(inventory: Inventory, pieces: Mapping[str, Piece]) -> Inventory:
                 i = replace(i, welds=flat.shop(used[i.member], j.station(p).si, i.at == "end"))
             # Splice covers, cleats and the four shop seams all engage both flats.
             incidences.append(i if i.at == "through" else replace(i, legs=2))
-        if j.name == "fork head plate":
+        if detail_type is Detail.FORK:
             incidences = _fork_head(j, pieces, parts, incidences)
         joints.append(
             replace(
@@ -309,13 +312,15 @@ def detail(inventory: Inventory, pieces: Mapping[str, Piece]) -> Inventory:
                 bolt_groups=tuple(groups),
             )
         )
+    if types:
+        raise ValueError(f"unknown connection marks {sorted(types)}")
     if cleats:
         raise ValueError(f"unknown cleat locations {sorted(cleats)}")
     # The shop schedule specifies the installed coarse thread, including
     # reused crossing fasteners. Strength checks never select a thread.
     pitch: dict[float, float] = {12: 1.75, 16: 2, 18: 2.5, 20: 2.5, 24: 3}
     for key, part in parts.items():
-        if part.group == "Bolts":
+        if isinstance(part.shapes[0], Bolt):
             shank, *rest = part.shapes
             assert isinstance(shank, Bolt)
             thread = u.mm(pitch[round(shank.diameter.to(u.mm), 6)])

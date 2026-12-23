@@ -10,15 +10,73 @@ from openline.mechanical.results import Response
 from openline.records import Missing
 from openline.structures._spatial import Array, xyz
 from openline.structures.geometry import Point
-from openline.structures.schedule import AtJoint, OnSupport, Owner, Prism
+from openline.structures.schedule import (
+    AtJoint,
+    Cylinder,
+    OnSupport,
+    Owner,
+    Prism,
+    Revolution,
+    Stay,
+)
 from openline.units import m
 
 from ._model import Item
-from ._placement import Placement
+from ._placement import Placement, transform
+from ._structure import point
 
 
 def _point(p: Array) -> Point:
     return Point(m(p[0]), m(p[1]), m(p[2]))
+
+
+def _rotation(before: Array, after: Array) -> Array:
+    """Shortest rotation of a pin-to-pin axis, with no imposed roll."""
+    a = before / np.linalg.norm(before)
+    b = after / np.linalg.norm(after)
+    axis = np.cross(a, b)
+    sine = np.linalg.norm(axis)
+    if sine < 1e-12:
+        if a @ b > 0:
+            return np.eye(3)
+        axis = np.cross(a, np.eye(3)[np.argmin(np.abs(a))])
+        return 2 * np.outer(axis, axis) / (axis @ axis) - np.eye(3)
+    x, y, z = axis / sine
+    k = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
+    result: Array = np.eye(3) + sine * k + (1 - a @ b) * (k @ k)
+    return result
+
+
+def _pose(item: Item, a: Point, b: Point, p: Point, q: Point, fraction: float) -> Item:
+    old = xyz(b) - xyz(a)
+    new = xyz(q) - xyz(p)
+    if min(np.linalg.norm(old), np.linalg.norm(new)) < 1e-10:
+        raise Missing(f"coincident pins on {item.mark}")
+    rotation = _rotation(old, new)
+    offset = xyz(p) + fraction * new - rotation @ (xyz(a) + fraction * old)
+
+    def move(v: Point) -> Point:
+        return _point(rotation @ xyz(v) + offset)
+
+    return replace(item, shape=transform(item.shape, move))
+
+
+def _stay(item: Item, a: Point, b: Point, p: Point, q: Point, end: int | None) -> Item:
+    """Keep each end rigid and take up extension in the free barrel."""
+    shape = item.shape
+    length = a.distance(b)
+    if isinstance(shape, Revolution) and shape.start == a and shape.end == b:
+        delta = p.distance(q) - length
+        profile = tuple((r, z if z.si <= length / 2 else z + m(delta)) for r, z in shape.profile)
+        return replace(item, shape=replace(shape, start=p, end=q, profile=profile))
+    if end is not None:
+        return _pose(item, a, b, p, q, float(end))
+    if isinstance(shape, Cylinder):
+        if shape.start == a and shape.end == b:
+            return replace(item, shape=replace(shape, start=p, end=q))
+        if shape.start == b and shape.end == a:
+            return replace(item, shape=replace(shape, start=q, end=p))
+    raise Missing(f"no end assignment for {item.mark}")
 
 
 def _member(response: Response, item: Item) -> Iterator[Item]:
@@ -62,9 +120,11 @@ def moved(response: Response, items: Iterable[Item]) -> Iterator[Item]:
         if item.mark in tower.pieces:
             yield from _member(response, item)
             continue
+        if item.mark not in tower.components:
+            raise Missing(f"no attachment for {item.mark}")
         c = tower.components[item.mark]
         delta = None
-        if c.owner is Owner.TOWER:
+        if c.owner in (Owner.TOWER, Owner.FOUNDATION):
             offsets = []
             for at in c.anchors:
                 if isinstance(at, AtJoint):
@@ -98,10 +158,26 @@ def moved(response: Response, items: Iterable[Item]) -> Iterator[Item]:
             except KeyError as exc:
                 raise Missing(f"no solved support for {item.mark}") from exc
             delta = xyz(state.position) - xyz(state.installed)
+            if isinstance(c.attachment, Stay):
+                link = next((s for s in state.stays if s.mark == item.mark), None)
+                if link is None:
+                    raise Missing(f"no solved stay for {item.mark}")
+                anchor = next(j.point for j in tower.connections if j.mark == c.attachment.joint)
+                ends = c.attachment.ends or ()
+                end = next((i for i, e in enumerate(ends) if item.shape == c.shapes[e.path]), None)
+                yield _stay(item, state.installed, anchor, state.position, link.anchor, end)
+                continue
             if isinstance(c.attachment, OnSupport) and c.attachment.leg is not None:
                 leg = c.attachment.leg
-                f = c.attachment.fraction
-                delta = (1 - f) * motions[support.joints[leg]] + f * delta
+                yield _pose(
+                    item,
+                    point(support.mounts[leg]),
+                    point(support.pins[leg]),
+                    state.mounts[leg],
+                    state.pins[leg],
+                    c.attachment.fraction,
+                )
+                continue
         if delta is None:
             raise Missing(f"no motion for {item.mark}")
         shift = Placement(m(delta[0]), m(delta[1]), m(delta[2]))

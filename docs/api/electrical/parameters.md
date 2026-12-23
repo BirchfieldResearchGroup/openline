@@ -5,9 +5,12 @@
 ```
 
 The quasi-TEM earth model can give negative shunt loss at high frequencies.
-In the bundled-line case in `tests/openline/test_propagation.py`, the terminal
-admittance fails the passivity check at 28.5 MHz for 10 m and 50 m lines.
-Verify passivity over the range used for a transient study.
+OpenLine removes negative eigenvalues of the reduced phase conductance
+at each frequency, leaving susceptance unchanged. Subtract
+`electrical.shunt.correction(line, temperature, frequency)` from the
+admittance in S/m to inspect the original Wise result. A large correction
+calls for reviewing the frequency range. Check broadband passivity and
+causality separately before transient use.
 
 ## Results
 
