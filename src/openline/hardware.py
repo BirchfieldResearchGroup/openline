@@ -10,7 +10,7 @@ from openline.records import Design, Record
 from openline.structures.geometry import Point
 from openline.structures.schedule import Meridian, Revolution, Solid
 from openline.structures.supports import Hold, Support, VSeat
-from openline.units import Angle, Force, Length, Voltage, degrees, m, mm
+from openline.units import Angle, Area, Force, Length, Mass, Voltage, degrees, m, mm
 
 __all__ = [
     "Accessory",
@@ -112,11 +112,23 @@ class Accessory(WireFitting, Hardware):
     """The design's name, if given."""
     conductor: Conductor | None = None
     """A specific conductor identified by the design, overriding nominal diameter matching."""
+    mass: Mass | None = None
+    """Installed mass, including clamps."""
+    area: Area | None = None
+    """Projected area used for wind and two-face ice."""
     shapes: tuple[Solid, ...] = ()
     """Solids relative to the wire or bundle center, in across, along and up coordinates."""
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        if self.mass is not None and (
+            not isinstance(self.mass, Mass) or not 0 < self.mass.si < math.inf
+        ):
+            raise ValueError("accessory mass must be positive and finite")
+        if self.area is not None and (
+            not isinstance(self.area, Area) or not 0 <= self.area.si < math.inf
+        ):
+            raise ValueError("accessory area must be finite and nonnegative")
         if self.name is not None and not self.name.strip():
             raise ValueError("an accessory name cannot be blank")
         if self.conductor is not None and not isinstance(self.conductor, Conductor):

@@ -462,6 +462,24 @@ def test_stay_transfers_force_and_half_the_weight_to_its_anchor(across: int) -> 
     assert len(serviceability.check(bare, hardware=(limits,)).missing) == 2
     with pytest.raises(ValueError, match="stiffness"):
         replace(anchor, stiffness=u.kn_per_m(0))
+    from openline.structures.sections import Pipe
+
+    link = serviceability.Link(
+        modulus=u.gpa(35), fitting=u.kn(10), hub=u.kn(15), terminals=u.mm(200), dry_arc=u.m(1)
+    )
+    check = serviceability.Hardware(support=SINGLE, link=link)
+    no_core = serviceability.check(result, hardware=(check,))
+    assert [c.rule for c in no_core.missing] == ["Stay buckling"]
+    fitted = replace(item, attachment=replace(anchor, core=Pipe(u.mm(90), u.mm(10))))
+    supported = replace(
+        tower, inventory=Inventory(components=(fitted,), connections=tower.connections)
+    )
+    verified = serviceability.check(m.analyze(supported, case), hardware=(check,))
+    assert not verified.missing
+    buckling = next(c for c in verified.checks if c.rule == "Stay buckling")
+    expected = math.pi**3 * 35e9 * (0.09**4 - 0.07**4) / (64 * A.distance(state.position) ** 2)
+    assert isinstance(buckling.resistance, u.Force)
+    assert buckling.resistance.si == pytest.approx(expected)
     invalid = replace(item, attachment=replace(anchor, joint="unknown"))
     with pytest.raises(ValueError, match="joint"):
         Inventory(components=(invalid,), connections=tower.connections).check(
@@ -500,3 +518,23 @@ def test_stay_tangent_tracks_the_displaced_string_and_anchor() -> None:
         ]
     )
     assert jac == pytest.approx(change, rel=1e-6, abs=1e-4)
+
+
+def test_modes_include_the_condensed_clamp_tangent() -> None:
+    tower = steel(CLAMP, free=True)
+    ahead = span(tower)
+    response = m.analyze(
+        tower,
+        m.LoadCase(
+            name="Taut",
+            loads=(ahead, replace(ahead, end="end"), m.Load(joint="B", across=u.kn(-10))),
+        ),
+    )
+    bare = m.modes(tower, count=2)
+    loaded = m.modes(tower, count=2, preload=response)
+    assert len(loaded) == 2
+    assert loaded[0].frequency != bare[0].frequency
+    assert all(shape.residual is not None and shape.residual < 1e-7 for shape in loaded)
+    result = m.buckling(response, count=1)
+    assert result.factors[0] > 1
+    assert result.modes[0].residual is not None

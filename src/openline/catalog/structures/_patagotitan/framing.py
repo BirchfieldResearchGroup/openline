@@ -4,11 +4,19 @@ from collections.abc import Mapping
 from dataclasses import replace
 from itertools import chain
 
-from openline.structures.connections import Attachment, Connection, Incidence, Inventory, Restraint
+from openline.structures.connections import (
+    Attachment,
+    Brace,
+    Connection,
+    Incidence,
+    Inventory,
+    Release,
+    Restraint,
+)
 from openline.structures.geometry import Point
 from openline.structures.schedule import Cylinder, Piece
 from openline.structures.supports import Support
-from openline.units import m
+from openline.units import kn, kn_m_per_rad, kn_per_m, m
 
 _FIXED = Restraint(
     across=True, along=True, up=True, rotation_across=True, rotation_along=True, rotation_up=True
@@ -167,16 +175,43 @@ def connections(
             joints[joint.mark] = replace(
                 joint, point=replace(pier.start, height=m(0)), restraint=_FIXED
             )
+        if joint.name == "leg bond":
+            (end,) = joint.members
+            piece = pieces[end.member]
+            station = m(1.65)
+            joints[joint.mark] = replace(
+                joint, point=piece.centroid(station), members=(replace(end, station=station),)
+            )
     _clips(joints, pieces)
     _waist(joints, pieces)
     _bridge(joints, pieces, supports)
+    crossing = Release(x=kn_m_per_rad(50), y=kn_m_per_rad(50), z=kn_m_per_rad(50))
+    clip = Brace(major=kn_per_m(2000), minor=kn_per_m(2000), force=kn(25))
+    diaphragm = Brace(major=kn_per_m(20000), minor=kn_per_m(20000), force=kn(150))
+    # A group of clips on the same diaphragm supplies one restraint.
+    # Keep a single station in a 300 mm joint zone, including the end zones.
+    stations = {mark: [0.0, p.working_length.si] for mark, p in pieces.items()}
+    braced = set()
+    for j in joints.values():
+        if j.name in ("leg bond", "elbow plates"):
+            continue
+        for incidence in j.members:
+            if incidence.at == "through":
+                mark = incidence.member
+                x = j.station(pieces[mark]).si
+                if min(abs(x - y) for y in stations[mark]) >= 0.3:
+                    stations[mark].append(x)
+                    braced.add((j.mark, mark))
     return tuple(
         replace(
             j,
             members=tuple(
                 replace(
                     i,
-                    attachment=Attachment.RIGID,
+                    attachment=crossing if j.name == "crossing" else Attachment.RIGID,
+                    brace=(clip if j.name == "crossing" else diaphragm)
+                    if (j.mark, i.member) in braced
+                    else None,
                     rigid_offset=True,
                     station=j.station(pieces[i.member]) if i.at == "through" else None,
                 )

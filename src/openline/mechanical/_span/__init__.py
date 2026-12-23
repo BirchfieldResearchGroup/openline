@@ -8,6 +8,8 @@ from typing import Any
 import numpy as np
 
 from openline import units as u
+from openline._installation import compatible
+from openline.hardware import Mounting
 from openline.records import Missing
 from openline.structures import Tower
 from openline.structures._spatial import Array, xyz
@@ -113,7 +115,13 @@ def _installed(
     hardware = phases[0] if phases else next((m for m in tower.mountings if m.at == at), None)
     string = hardware.insulator if hardware else None
     yoke = hardware.yoke if hardware else None
-    if any(p.insulator != string or p.yoke != yoke for p in phases):
+    if any(
+        not compatible(
+            Mounting(at=at, insulator=p.insulator, yoke=p.yoke),
+            Mounting(at=at, insulator=string, yoke=yoke),
+        )
+        for p in phases
+    ):
         raise Missing("compatible string and yoke on adjacent spans")
     if at.hold is Hold.STRAIN:
         if yoke is not None and yoke.strings != 1:

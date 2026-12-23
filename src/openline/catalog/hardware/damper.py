@@ -1,10 +1,11 @@
 """Vibration dampers for individual wires."""
 
 from openline.catalog._group import Group
+from openline.catalog.conductors.astm import a475_hs
 from openline.hardware import Damper
 from openline.structures.geometry import Point
 from openline.structures.schedule import Prism, Revolution, Solid, Tube
-from openline.units import mm
+from openline.units import kg, m2, mm
 
 
 def _stockbridge() -> tuple[Solid, ...]:
@@ -37,6 +38,20 @@ def _stockbridge() -> tuple[Solid, ...]:
     return clamp, cable, *weights
 
 
-STOCKBRIDGE_11_5 = Damper(diameter=mm(11.5), shapes=_stockbridge())
+STOCKBRIDGE_11_5 = Damper(mass=kg(4.762), area=m2(0.035), diameter=mm(11.5), shapes=_stockbridge())
 
-group = Group("hardware.damper", Damper, __file__, {"STOCKBRIDGE_11_5": STOCKBRIDGE_11_5})
+# Proposed half-inch clamp on the same body and messenger.
+STOCKBRIDGE_1_2 = Damper(
+    diameter=a475_hs.IN_1_2.diameter,
+    conductor=a475_hs.IN_1_2,
+    shapes=_stockbridge(),
+    mass=kg(4.762),
+    area=m2(0.035),
+)
+
+group = Group(
+    "hardware.damper",
+    Damper,
+    __file__,
+    {"STOCKBRIDGE_11_5": STOCKBRIDGE_11_5, "STOCKBRIDGE_1_2": STOCKBRIDGE_1_2},
+)

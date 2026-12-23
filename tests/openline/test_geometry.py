@@ -7,8 +7,8 @@ import pytest
 
 from openline import catalog, electrical, geometry, mechanical
 from openline import units as u
-from openline.catalog.conductors.astm import a475_hs
-from openline.catalog.conductors.astm.b232 import DRAKE, MM2_50_12_7, TERN
+from openline.catalog.conductors.astm import a475_ehs, a475_hs
+from openline.catalog.conductors.astm.b232 import DRAKE, TERN
 from openline.catalog.hardware.damper import STOCKBRIDGE_11_5
 from openline.catalog.hardware.disc_string import SUSPENSION_765_35, TM_1A_230_12
 from openline.catalog.hardware.spacer import SIX_381
@@ -76,7 +76,7 @@ def test_issued_shapes_and_component_marks() -> None:
     assert [i.mark for i in assembly.items if i.mark in tower.components] == [
         part.mark for part in tower.components.values() for _ in part.shapes
     ]
-    assert sum(isinstance(i.shape, Bolt) for i in assembly.items) == 4600
+    assert sum(isinstance(i.shape, Bolt) for i in assembly.items) == 2912
 
     raised = replace(tower, supports=tuple(s.raised(u.m(0.7)) for s in tower.supports))
     ring = next(i for i in assembly.items if i.name == "grading ring")
@@ -106,7 +106,7 @@ def test_span_places_the_correct_equipment_at_both_ends() -> None:
         part = PATAGOTITAN.components.get(i.mark)
         if part is None:
             continue
-        assert part.owner not in (Owner.CONDUCTOR, Owner.ARMOUR, Owner.DAMPER)
+        assert part.owner not in (Owner.CONDUCTOR, Owner.DAMPER)
         if part.phase == "C":
             assert i.phase == "west.red"
     assert Counter(i.station for i in model.items if i.name == "grading ring") == {
@@ -154,22 +154,23 @@ def test_the_example_uses_the_same_conductors_for_geometry_and_parameters(
     assert len({i.mark for i in spacers}) == 21
     assert all(not isinstance(i.shape, Point) for i in spacers)
     dampers = [i for i in installed_span.items if i.name == "damper"]
-    assert len(dampers) == 8
-    assert all(i.fitting is None and isinstance(i.shape, Point) for i in dampers)
+    assert len({i.mark for i in dampers}) == 8
+    assert all(i.fitting is not None and not isinstance(i.shape, Point) for i in dampers)
 
 
 def test_clamps_follow_the_conductor_identified_by_the_drawing() -> None:
     line = tower_line()
     assert all(m.conductor is TERN for m in PATAGOTITAN.mountings[2:])
-    assert all(m.conductor is None for m in PATAGOTITAN.mountings[:2])
+    assert all(m.conductor is a475_hs.IN_1_2 for m in PATAGOTITAN.mountings[:2])
     assert TERN.diameter != u.mm(27)
     clamps = {
         (i.mark, i.station, i.phase)
         for i in geometry.assemble(line).items
         if isinstance(i.fitting, Clamp)
     }
-    assert Counter(station for _, station, _ in clamps) == {u.m(0): 18, line.span: 18}
-    assert Counter(phase for _, _, phase in clamps) == dict.fromkeys(line.labels, 12)
+    assert Counter(station for _, station, _ in clamps) == {u.m(0): 20, line.span: 20}
+    assert Counter(phase for _, _, phase in clamps if phase) == dict.fromkeys(line.labels, 12)
+    assert sum(label is None for _, _, label in clamps) == 4
 
     (circuit,) = line.circuits
     phase, *others = circuit.phases
@@ -182,7 +183,7 @@ def test_clamps_follow_the_conductor_identified_by_the_drawing() -> None:
 
 
 def test_a_diameter_alone_does_not_identify_a_shield_clamp() -> None:
-    wire = MM2_50_12_7
+    wire = a475_ehs.IN_1_2
     clamp = PATAGOTITAN.components["shield-clamp-1"].fitting
     assert isinstance(clamp, Clamp)
     assert wire.diameter == clamp.diameter

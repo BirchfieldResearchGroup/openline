@@ -22,10 +22,14 @@ class Bending(Record):
     """Section 3.14 allowable moments. Omission affirms full effectiveness and lateral support."""
     lengths: tuple[u.Length, u.Length] | None = None
     """Effective lengths for Euler amplification in compression."""
+    direct: bool = False
+    """Permit a project interaction using solved second-order moments without amplification."""
     cm: tuple[float, float] | None = None
     """Section 3.12 moment coefficients for the cases being checked."""
 
     def __post_init__(self) -> None:
+        if type(self.direct) is not bool:
+            raise ValueError("specify whether direct checks are allowed")
         for pair in (self.moments, self.lengths, self.cm):
             if pair is not None and len(pair) != 2:
                 raise ValueError("give both principal axes, major then minor")
@@ -59,7 +63,6 @@ class Panel(Record):
     case: str
     result: MemberResult
     angle: float
-    bracing: tuple[u.Length, ...] = ()
 
     def row(
         self,
@@ -99,17 +102,7 @@ class Panel(Record):
     def peaks(self, *, ends: bool = False) -> tuple[Cut, Cut]:
         if ends:
             cuts = end_cuts(self.result)
-            # Both sides of a physical restraint may transmit distinct
-            # couples. Mesh subdivisions and equipment points are not braces.
-            cuts = (
-                cuts[0],
-                *(
-                    p
-                    for p in cuts[1:-1]
-                    if any(abs(p.station.si - s.si) <= 1e-9 for s in self.bracing)
-                ),
-                cuts[-1],
-            )
+            cuts = (cuts[0], cuts[-1])
         else:
             c, s = math.cos(self.angle), math.sin(self.angle)
             cuts = tuple(
@@ -195,10 +188,15 @@ class Panel(Record):
                 ),
             )
         ]
-        if second_order or bend.lengths is None or bend.cm is None:
+        direct = second_order and bend.direct
+        if (
+            (second_order and not direct)
+            or bend.lengths is None
+            or (bend.cm is None and not direct)
+        ):
             why = (
                 "Amplification requires first-order moments"
-                if second_order
+                if second_order and not direct
                 else "Specify both effective lengths and moment coefficients"
             )
             rows.append(self.row("Compression and bending", "3.12-1", reason=why))
@@ -210,20 +208,40 @@ class Panel(Record):
         )
         peaks = self.peaks()
         a, b = abs(self.axes(peaks[0])[0]), abs(self.axes(peaks[1])[1])
-        ca, cb = bend.cm
+        ca, cb = bend.cm or (1.0, 1.0)
         inputs: Inputs = (
             *base,
             ("Axial resistance", limit),
             ("Major Euler load", u.n(ea)),
             ("Minor Euler load", u.n(eb)),
-            ("Major Cm", ca),
-            ("Minor Cm", cb),
+            *((("Major Cm", ca), ("Minor Cm", cb)) if not direct else ()),
             ("Major moment", u.n_m(a)),
             ("Major station", peaks[0].station),
             ("Minor moment", u.n_m(b)),
             ("Minor station", peaks[1].station),
         )
-        if p.si >= min(ea, eb):
+        if direct:
+            rows.append(
+                self.row(
+                    "Euler stability",
+                    "Project elastic limit",
+                    p,
+                    u.n(min(ea, eb)),
+                    cut=cut,
+                    inputs=inputs,
+                    strict=True,
+                )
+            )
+            rows.append(
+                self.row(
+                    "Compression and bending",
+                    "Project direct second-order interaction",
+                    p.si / limit.si + a / ma + b / mb,
+                    1.0,
+                    inputs=inputs,
+                )
+            )
+        elif p.si >= min(ea, eb):
             rows.append(
                 self.row(
                     "Euler stability",

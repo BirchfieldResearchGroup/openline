@@ -3,6 +3,7 @@
 import csv
 from pathlib import Path
 from xml.etree.ElementTree import fromstring
+from zipfile import ZipFile
 
 import pytest
 
@@ -38,6 +39,21 @@ def test_report_keeps_incomplete_cases_and_check_origins(tmp_path: Path) -> None
     assert 'class="failed"' in body
     assert 'class="missing"' in body
     assert "Member cuts" in body
+    book.save(tmp_path / "book.zip")
+    with ZipFile(tmp_path / "book.zip") as archive:
+        assert archive.testzip() is None
+        assert {
+            "report.html",
+            "checks.csv",
+            "drilling.csv",
+            "components.csv",
+            "tables.csv",
+            "stays.csv",
+            "welds.csv",
+            "cores.csv",
+            "reinforcement.csv",
+        } <= set(archive.namelist())
+        assert b"missing" in archive.read("checks.csv")
     book.save(tmp_path / "table.csv")
     with (tmp_path / "table.csv").open(encoding="utf8", newline="") as stream:
         data = list(csv.DictReader(stream))

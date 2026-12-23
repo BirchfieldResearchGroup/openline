@@ -70,11 +70,13 @@ def test_span_reuses_shapes_but_separates_stations(installed_span: geometry.Asse
     assert wire.phase
     phase = unpack(view.select(phase=wire.phase, group="Conductors").glb())
     assert len(occurrences(phase)) == 6
+    rods = unpack(view.select(phase=wire.phase, group="Armour").glb())
+    assert len(occurrences(rods)) == 144
     near = view.select(connection="J0001", station=u.m(0))
     far = view.select(station=wire.span).select(connection="J0001")
     for scene, station in ((near, 0.0), (far, wire.span.si)):
         subset = unpack(scene.glb())
-        assert len(occurrences(subset)) == 32
+        assert len(occurrences(subset)) == 40
         assert {p["station"] for p in occurrences(subset).values()} == {station}
         assert {j["station"] for j in connections(subset)} == {station}
         (pivot,) = [j for j in connections(subset) if j["mark"] == "J0001"]
@@ -121,7 +123,7 @@ def test_all_fasteners_and_connections_retain_identity(tower_scene: drawing.Scen
             count = len(PATAGOTITAN.components[part["mark"]].shapes)
             assert len(nodes[k].get("children", ())) == (count if count > 1 else 0)
     bolts = {k for k, p in parts.items() if p["name"] == "bolt"}
-    assert len(bolts) == 4600
+    assert len(bolts) == 2912
     assert len({nodes[n]["mesh"] for k in bolts for n in nodes[k]["children"]}) <= 20
     assert {parts[k]["material"] for k in bolts} == {"StructuralSteel"}
     for k in bolts:
@@ -133,6 +135,9 @@ def test_all_fasteners_and_connections_retain_identity(tower_scene: drawing.Scen
     assert len(joints) == 704
     stays = [v for v in parts.values() if v["name"] == "insulated stay"]
     assert len(stays) == 12
+    assert all(x["core"]["diameter"] == pytest.approx(0.210) for x in stays)
+    assert all(x["core"]["thickness"] == pytest.approx(0.020) for x in stays)
+    assert sum(len(i.get("welds", ())) for j in joints for i in j["members"]) == 6208
     assert all(v["stiffness"] == 2e6 for v in stays)
     assert {v["anchor"] for v in stays} <= {j["mark"] for j in joints}
     assert {j["mark"] for j in joints} == {j.mark for j in PATAGOTITAN.connections}
@@ -150,7 +155,7 @@ def test_selection_intersects_without_mutating_or_dangling_links(
 ) -> None:
     data = unpack(tower_scene.select(connection="J0001").glb())
     parts = occurrences(data)
-    assert len(parts) == 32
+    assert len(parts) == 40
     (joint,) = [j for j in connections(data) if not j.get("partial")]
     assert joint["mark"] == "J0001"
     assert [parts[e["node"]]["mark"] for e in joint["members"]] == ["LE001", "LE002"]
@@ -166,10 +171,10 @@ def test_selection_intersects_without_mutating_or_dangling_links(
         for group in j["boltGroups"]:
             assert set(group["members"] + group["parts"] + group["bolts"]) <= parts.keys()
     selected = tower_scene.select(connection="J0001").select(group="Bolts")
-    assert len(occurrences(unpack(selected.glb()))) == 24
+    assert len(occurrences(unpack(selected.glb()))) == 32
     with pytest.raises(Missing):
         selected.select(mark="LE001")
-    assert len(occurrences(unpack(tower_scene.select(group="Bolts").glb()))) == 4600
+    assert len(occurrences(unpack(tower_scene.select(group="Bolts").glb()))) == 2912
     assert (
         tower_scene.select(mark="BR001").glb()
         == drawing.scene(PATAGOTITAN).select(mark="BR001").glb()

@@ -2,25 +2,28 @@
 
 from dataclasses import dataclass, replace
 
+from openline.catalog.conductors.astm import a475_hs
 from openline.catalog.conductors.astm.b232 import TERN
 from openline.catalog.hardware.disc_string import SUSPENSION_765_35
 from openline.catalog.hardware.yoke import SIX_381_V
 from openline.hardware import Mounting
-from openline.structures import Envelope, Ground, Tower
+from openline.structures import Envelope, Ground, Tower, drilling
 from openline.structures.connections import Inventory
 from openline.structures.geometry import Point
 from openline.structures.members import Behavior
 from openline.structures.panels import Base, Body, Crossarm, Head, Leg, Peak
 from openline.structures.schedule import Piece, Schedule
 from openline.structures.supports import Hold, Support, VSeat, Wire
-from openline.units import kv, m
+from openline.units import kv, m, mm
 
 from .. import _drawing
-from . import equipment, framing, steelwork
+from . import equipment, framing, shop, steelwork
 
 resources = (
     __file__,
     framing.__file__,
+    shop.__file__,
+    drilling.__file__,
     equipment.__file__,
     steelwork.__file__,
     str(steelwork.table),
@@ -31,14 +34,21 @@ _ASSUMPTIONS = (
     "Proposed design for static analysis. Resized angles retain their working lines and heel "
     "cuts. Check fit, drilling, insulation and site conditions before use.",
     "Sleeves and gusset tubes reinforce individual transfers. Carry each at its rigid joint. "
-    "Assume full development into the angle and diaphragm. Welds and fittings need detailing.",
+    "Assume full penetration at each tube wall. Verify development into the diaphragm.",
     "Four 260 kg insulated stays per phase. Effective stiffness 2 MN/m in tension and "
-    "compression, pinned at the bridge and common yoke hub. No preload.",
+    "compression with compliant ends. Pin the 210 x 20 mm cores at both ends. No preload.",
     "Flexural angles with proposed yield 350 MPa, ultimate 450 MPa, E 210 GPa, Poisson ratio"
     " 0.30 and density 7850 kg/m3.",
+    "Trial crossing springs 50 kNm/rad per local axis. Proposed lateral restraint "
+    "2 MN/m and 25 kN at crossings, 20 MN/m and 150 kN at diaphragms on each axis. "
+    "Fork heads use 20 mm plates with two 120 mm shear strips at 120 MPa (576 kN). "
+    "Verify restraint from the assembled connection and adjacent steel.",
     "Rigid gussets and centroid offsets. Project plate datums onto continuous members. Add "
     "rigid waist ties, clips, elbows, bridge splices, hanger diaphragms and peak closures.",
     "Four fixed pier axes at grade. Gross concrete at 2400 kg/m3 included once at the supports.",
+    "Field bolt both legs of the cleats and double cover splices. Use 2 mm diametral "
+    "clearance. Shop weld the remaining terminals to fitted diaphragms. Assume the cleat "
+    "roots develop the section. Confirm diaphragm fit, weld access and local stresses.",
     "Gross solids before drilling and overlap deductions. Assume 8.5 kg per disc, 5 kg per "
     "phase clamp and 2 kg per damper weight. Steel guard wires span paired arms.",
     "String weight shared by pin distance. Lump yokes and armour at the bundle and shield "
@@ -58,7 +68,7 @@ class _Details:
         pieces = {p.mark: p for s in self.schedules for p in s.pieces}
         joints = framing.connections(raw, pieces, self.supports)
         joints, tubes = steelwork.reinforce(joints, pieces)
-        return Inventory(
+        inventory = Inventory(
             components=(
                 *equipment.components(raw, self.supports),
                 *tubes,
@@ -66,6 +76,8 @@ class _Details:
             ),
             connections=joints,
         )
+
+        return drilling.drill(shop.detail(inventory, pieces), pieces, clearance=mm(2))
 
     def __str__(self) -> str:
         return "Component and connection drawing with proposed framing"
@@ -128,7 +140,7 @@ def build() -> Tower[Ground]:
         peaks=tuple(Peak(construction=s) for s in split(steel["Peaks"])),
         supports=(*shields, *phases),
         mountings=(
-            *(Mounting(at=s) for s in shields),
+            *(Mounting(at=s, conductor=a475_hs.IN_1_2) for s in shields),
             *(
                 Mounting(at=s, conductor=TERN, insulator=SUSPENSION_765_35, yoke=SIX_381_V)
                 for s in phases

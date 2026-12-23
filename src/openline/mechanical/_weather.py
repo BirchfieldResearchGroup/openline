@@ -101,13 +101,21 @@ def apply(
     joints = {j.mark: j.point.height.si for j in tower.connections}
     anchors = placements(tower)
     for mark in tower.components:
+        if mark in target.omitted:
+            continue
         if anchors.get(mark) == ():
             if components.get(mark):
                 raise ValueError(f"{mark} receives its weather load from the span")
             continue
         if mark not in components:
-            issues.append(Issue(mark=mark, reason=missing))
-            continue
+            area = tower.components[mark].area
+            if area is None:
+                issues.append(Issue(mark=mark, reason=missing))
+                continue
+            if isinstance(action, Wind):
+                components[mark] = area.si * (ice.area_factor if ice else 1.0)
+            else:
+                components[mark] = 2 * area.si * action.thickness.si
         if not components[mark]:
             continue
         if mark not in anchors:

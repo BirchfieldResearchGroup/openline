@@ -1,11 +1,16 @@
 """Member and connection checks according to ASCE/SEI 10-15."""
 
+from collections import defaultdict
+
+from openline import units as u
 from openline.mechanical.results import Response, Study
 from openline.records import Record
+from openline.structures.connections import Hole
+from openline.structures.drilling import conflicts
 
 from .._validation import index
 from ..results import Check, Checks, collect, responses
-from . import _connections, _members
+from . import _bracing, _connections, _joints
 from ._connections import Block, Connection, Fastener, TransferLimit
 from ._equations import (
     angle_slenderness,
@@ -18,16 +23,19 @@ from ._equations import (
     net_area,
     tension,
 )
-from ._members import AngleShear, Member
+from ._joints import Joints
+from ._members import Angles, AngleShear, Member
 from ._panel import Bending
 
 __all__ = [
     "AngleShear",
+    "Angles",
     "Basis",
     "Bending",
     "Block",
     "Connection",
     "Fastener",
+    "Joints",
     "Member",
     "TransferLimit",
     "angle_slenderness",
@@ -47,42 +55,75 @@ class Basis(Record):
     """Decisions that depend on design intent, keyed by piece and joint marks."""
 
     members: tuple[Member, ...] = ()
-    connections: tuple[Connection | TransferLimit, ...] = ()
+    connections: Joints | tuple[Connection | TransferLimit, ...] = ()
 
 
 def check(source: Response | Study, *, basis: Basis) -> Checks:
     """Evaluate supported member and attachment rules for every requested case.
 
-    Use governing panel properties for each mark. A TransferLimit specifies a
+    Use installed point braces and K factors to check each panel. A TransferLimit specifies a
     project check in place of the detailed bolt rules for that attachment.
     Missing inputs and unsupported load paths remain visible.
     """
     tower = source.structure
     members = index(basis.members, lambda b: b.mark, tower.pieces)
-    stations: dict[str, list[float]] = {}
-    for joint in tower.connections:
-        for end in joint.members:
-            if end.at == "through":
-                stations.setdefault(end.member, []).append(
-                    joint.station(tower.pieces[end.member]).si
-                )
+    supports = _bracing.restraints(tower)
     for mark, b in members.items():
         b.validate(tower.pieces[mark])
-        if any(not any(abs(x.si - s) <= 1e-9 for s in stations.get(mark, ())) for x in b.bracing):
-            raise ValueError(f"{mark} needs a through connection at each bracing station")
     connections = index(
-        basis.connections,
+        () if isinstance(basis.connections, Joints) else basis.connections,
         lambda d: (d.joint, d.member),
         {(j.mark, i.member) for j in tower.connections for i in j.members},
     )
     grades = {p.mark: s.material for s in tower.schedules for p in s.pieces}
     joints = {j.mark: j for j in tower.connections}
+    # End ligaments can be limited by a hole from an adjacent joint.
+    by_part: dict[str, list[Hole]] = defaultdict(list)
+    for joint in tower.connections:
+        for bore in joint.holes:
+            by_part[bore.part].append(bore)
+    drilled = {mark: tuple(holes) for mark, holes in by_part.items()}
+    detailed = (
+        {
+            j.mark: _joints.Joint.build(tower, j, basis.connections, drilled)
+            for j in tower.connections
+        }
+        if isinstance(basis.connections, Joints)
+        else {}
+    )
+    clashes = conflicts(tower) if detailed else ()
     checks: list[Check] = []
     for response in responses(source):
+        for c in clashes:
+            checks.append(
+                Check(
+                    kind="connection",
+                    mark=c.joint,
+                    case=response.case.name,
+                    rule="Undrilled intersection",
+                    clause="Shank clearance",
+                    demand=c.depth,
+                    resistance=u.m(0),
+                    inputs=(("Bolt", c.bolt), ("Part", c.part)),
+                )
+            )
+        transfers = {(j.mark, t.member): t.load for j in response.connections for t in j.transfers}
         for result in response.members:
             m = members.get(result.mark, Member(mark=result.mark))
-            checks.extend(_members.assess(response, result, grades[result.mark], m))
+            checks.extend(
+                _bracing.panels(
+                    response,
+                    result,
+                    grades[result.mark],
+                    m,
+                    supports.get(result.mark, {}),
+                    transfers,
+                )
+            )
         for forces in response.connections:
+            if detailed:
+                checks.extend(detailed[forces.mark].assess(response, forces))
+                continue
             for t in forces.transfers:
                 load = t.load
                 if not any(

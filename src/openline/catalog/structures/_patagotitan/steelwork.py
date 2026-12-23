@@ -78,6 +78,7 @@ def _tube(
     return Component(
         mark=f"tube-{joint.mark}-{piece.mark}",
         group="Reinforcement",
+        area=u.m2(section.diameter.si * length.si),
         name="gusset tube" if offset.si else "sleeve",
         shapes=(shape,),
         material=FrameSteel,

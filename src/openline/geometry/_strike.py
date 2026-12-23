@@ -1,4 +1,4 @@
-"""Still-air separation of specified phase hardware from tower steel."""
+"""Installed and displaced separation of specified phase hardware from tower steel."""
 
 import math
 from typing import Any
@@ -7,6 +7,7 @@ import numpy as np
 
 from openline.hardware import Ring
 from openline.materials import Steel
+from openline.mechanical.results import Response
 from openline.records import Missing, Record
 from openline.structures import Tower
 from openline.structures._spatial import Array, xyz
@@ -95,17 +96,22 @@ def _separation(tube: Tube, solid: Prism | Bolt | Cylinder) -> float:
     return float(((direction @ corners.T).min(axis=1) - outer).min()) - radius
 
 
-def strike(tower: Tower[Any], phase: str) -> Strike:
-    """Shortest gap in still air from a phase to the tower steel.
+def strike(tower: Tower[Any] | Response, phase: str) -> Strike:
+    """Shortest local gap from phase hardware to steel, installed or under load.
 
     Includes the conductors, armour, yoke fittings and rings shown on the tower.
-    Excludes the string interiors. Requires ``openline[step]``.
+    With a response, translate fittings with their attachments and carry
+    sections along the recovered member curves. The tower wire stubs follow
+    the seat. This excludes section twist, in-span blowout and string interiors.
+    Requires ``openline[step]``.
     """
     from . import assemble
 
+    response = tower if isinstance(tower, Response) else None
+    design = tower.structure if isinstance(tower, Response) else tower
     live: list[Item] = []
     steel: list[Item] = []
-    for item in assemble(tower).items:
+    for item in assemble(design).items:
         if item.face is not None or isinstance(item.shape, Point | Segment):
             continue
         if item.owner is Owner.TOWER and item.material and issubclass(item.material, Steel):
@@ -115,6 +121,11 @@ def strike(tower: Tower[Any], phase: str) -> Strike:
             or isinstance(item.fitting, Ring)
         ):
             live.append(item)
+    if response:
+        from ._displaced import moved
+
+        live = list(moved(response, live))
+        steel = list(moved(response, steel))
     if not live or not steel:
         raise Missing(f"strike distance needs live solids for phase {phase} and tower steel")
     try:

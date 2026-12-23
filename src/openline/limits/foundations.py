@@ -12,7 +12,7 @@ from openline.structures.geometry import Point
 from ._validation import index, positive
 from .results import Check, Checks, Inputs, collect, responses
 
-__all__ = ["Contact", "Footing", "check"]
+__all__ = ["Contact", "Footing", "Pier", "check"]
 
 
 class Contact(Record):
@@ -26,6 +26,69 @@ class Contact(Record):
     def __post_init__(self) -> None:
         positive(u.Length, self.across, self.along)
         positive(u.Stress, self.pressure)
+
+
+class Pier(Record):
+    """Uniform allowable tractions on a circular shaft below the reaction datum.
+
+    Specify an effective embedment, omitting disturbed or scoured soil.
+    The tip takes compression only. Shaft friction carries uplift, excess
+    compression and torque. Lateral reaction varies linearly with depth.
+    """
+
+    diameter: u.Length
+    embedment: u.Length
+    tip: u.Stress
+    friction: u.Stress
+    lateral: u.Stress
+
+    def __post_init__(self) -> None:
+        positive(u.Length, self.diameter, self.embedment)
+        positive(u.Stress, self.tip, self.friction, self.lateral)
+
+    def _checks(self, case: str, load: Load, inputs: Inputs) -> list[Check]:
+        d, h = self.diameter.si, self.embedment.si
+        end = math.pi * d * d / 4 * self.tip.si
+        axial = max(load.up.si, -load.up.si - end, 0.0)
+        tangential = 2 * abs(load.moment_up.si) / d
+        skin = math.hypot(axial, tangential) / (math.pi * d * h)
+        # Integrate p(z) = a + bz against the projected width, matching
+        # both horizontal forces and both grade moments simultaneously.
+        forces = (load.across.si, load.along.si)
+        moments = (-load.moment_along.si, load.moment_across.si)
+
+        def pressure(a: float, b: float) -> float:
+            return math.hypot(
+                *(a * f + b * m / h for f, m in zip(forces, moments, strict=True))
+            ) / (d * h)
+
+        top, bottom = pressure(4, -6), pressure(-2, 6)
+        values: Inputs = (
+            *inputs,
+            ("Diameter", self.diameter),
+            ("Depth", self.embedment),
+            ("Tip capacity", u.n(end)),
+            ("Shaft axial", u.n(axial)),
+            ("Pressure at grade", u.Stress(top)),
+            ("Pressure at toe", u.Stress(bottom)),
+        )
+        return [
+            Check(
+                kind="foundation",
+                mark=load.joint,
+                case=case,
+                load=load,
+                rule=name,
+                clause="Project circular shaft equilibrium",
+                demand=u.Stress(value),
+                resistance=limit,
+                inputs=values,
+            )
+            for name, value, limit in (
+                ("Shaft friction and torque", skin, self.friction),
+                ("Lateral soil pressure", max(top, bottom), self.lateral),
+            )
+        ]
 
 
 class Footing(Record):
@@ -42,8 +105,11 @@ class Footing(Record):
     overturning: u.Moment | None = None
     torsion: u.Moment | None = None
     contact: Contact | None = None
+    pier: Pier | None = None
 
     def __post_init__(self) -> None:
+        if self.contact and self.pier:
+            raise ValueError("choose a shaft or rectangular contact model")
         if not self.joint.strip():
             raise ValueError("a footing needs a joint mark")
         positive(u.Force, self.weight, self.compression, self.uplift, self.sliding)
@@ -111,6 +177,8 @@ def check(source: Response | Study, *, basis: tuple[Footing, ...]) -> Checks:
                 ("Torsion", abs(load.moment_up), footing.torsion),
             )
             for name, demand, limit in actions:
+                if footing.pier is not None and limit is None:
+                    continue
                 if demand.si <= 0 or (name == "Compression" and footing.contact and limit is None):
                     continue
                 checks.append(
@@ -127,6 +195,8 @@ def check(source: Response | Study, *, basis: tuple[Footing, ...]) -> Checks:
                         reason=None if limit is not None else f"Missing {name.lower()} resistance",
                     )
                 )
+            if footing.pier is not None:
+                checks.extend(footing.pier._checks(case, load, inputs))
             if footing.contact is not None:
                 checks.append(_pressure(case, load, footing.contact, inputs))
     return collect(source, checks)

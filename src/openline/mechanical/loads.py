@@ -206,13 +206,16 @@ class Ice(Record):
     thickness: u.Length
     density: u.Density
     exposure: tuple[Exposure, ...] = ()
+    area_factor: float = 1.0
+    """Iced to bare projected area ratio for fittings."""
     volumes: tuple[tuple[str, u.Volume], ...] = ()
     """Ice volume per additional tower component, before exposure factors."""
 
     def __post_init__(self) -> None:
         _exposure(self.exposure, self.volumes, u.Volume)
         if not (
-            isinstance(self.thickness, u.Length)
+            1 <= self.area_factor < math.inf
+            and isinstance(self.thickness, u.Length)
             and 0 < self.thickness.si < math.inf
             and isinstance(self.density, u.Density)
             and 0 < self.density.si < math.inf
@@ -252,7 +255,8 @@ class SpanLoad(Record, kw_only=False):
 
     The line supplies the horizontal span. Bearing points from start to end,
     measured from along toward across. Rise is end height minus start height.
-    Both describe the same span at either end. Equipment weight is separate.
+    Both describe the same span at either end. Accessory reactions follow
+    their tributary lengths without changing catenary tension.
     """
 
     line: Line

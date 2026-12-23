@@ -98,12 +98,16 @@ def _slopes(d: Array, h: float) -> tuple[tuple[float, float, float], ...]:
     return (cubic(d[7] - d[1], d[5], d[11]), cubic(d[8] - d[2], -d[4], -d[10]))
 
 
-def _members(model: Model, solution: Solution, order: int) -> tuple[MemberResult, ...]:
+def _members(
+    model: Model, solution: Solution, order: int, selected: tuple[str, ...] | None = None
+) -> tuple[MemberResult, ...]:
     groups: dict[str, list[Segment]] = defaultdict(list)
     motions = (model.transform @ solution.displacement).reshape(-1, 12)
     for e, d, f, q, n in zip(
         model.members, motions, solution.actions, solution.line, solution.normal, strict=True
     ):
+        if selected is not None and e.piece.mark not in selected:
+            continue
         if not e.flexural:
             # The bar's section moves with its chord. Project only for global transfers.
             f = np.zeros(12)

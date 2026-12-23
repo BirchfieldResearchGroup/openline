@@ -198,6 +198,11 @@ def _properties(index: Index, items: tuple[Item, ...]) -> Object:
     part = index.components.get(first.mark)
     if part and isinstance(part.attachment, Stay):
         info.update(anchor=part.attachment.joint, stiffness=part.attachment.stiffness.si)
+        core = part.attachment.core
+        if core:
+            info["core"] = {"diameter": core.diameter.si, "inertia": core.inertia.y.si}
+            if isinstance(core, Pipe):
+                info["core"]["thickness"] = core.thickness.si
     wire = index.wires.get(first.mark)
     if wire is not None:
         info.update(sag=wire.sag.si, tension=wire.tension.si)
@@ -218,6 +223,16 @@ def _joint(placed: Joint, nodes: dict[Key, int]) -> Object:
         member: Object = {"node": nodes[end.member, station], "at": end.at}
         if end.reinforcement and (end.reinforcement, station) in nodes:
             member["reinforcement"] = nodes[end.reinforcement, station]
+        if end.welds:
+            shift = xyz(placed.point) - xyz(joint.point)
+            member["welds"] = [
+                {
+                    "start": (xyz(run.start) + shift).tolist(),
+                    "end": (xyz(run.end) + shift).tolist(),
+                    "throat": run.throat.si,
+                }
+                for run in end.welds
+            ]
         members.append(member)
     record: Object = {
         "mark": joint.mark,

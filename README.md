@@ -11,8 +11,8 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/BirchfieldResearchGroup/openline/blob/main/LICENSE)
 
 OpenLine is a Python library for modeling overhead transmission lines. It calculates line
-impedance and admittance, conductor ampacity, sag, and tension, with a catalog of conductors,
-structures and line hardware drawn from standards and manufacturer documents.
+impedance, admittance, conductor ampacity, sag and tension. The same line
+supplies the span loads for a structural analysis of its supports.
 
 [Documentation](https://openline.readthedocs.io): examples, conductors, structures, hardware,
 and API.
@@ -38,15 +38,21 @@ mass = mechanical.mass(DRAKE)  # 1.63 kg/m
 | `drawing` | Structure diagrams and 3D drawings |
 | `matching` | Fit catalog lines to a branch equivalent |
 | `electrical` | Line impedance and admittance, sequence values, wave propagation, and conductor resistance |
-| `ratings` | Ampacity and conductor temperature, steady or transient, by IEEE Std 738-2023 |
-| `mechanical` | Mass, strength, elasticity, expansion, sag, and tension |
-| `limits` | NESC tension and clearance rules, and voltage checks for assembled lines |
+| `ratings` | IEEE 738 ampacity and temperature, structural rating searches |
+| `mechanical` | Sag and tension, load cases, frame analysis, buckling and vibration |
+| `limits` | Tension, clearance, voltage, steel, hardware, foundations and fatigue |
+| `reporting` | Structural calculation books and schedules |
 | `materials` | Metal, wood and concrete properties, by class and grade |
 | `environment` | Weather, sun and earth |
 | `records` | Designs and records, and the `Missing` error |
 | `units` | Typed quantities and scalar, complex, or matrix unit conversion |
 
-Calculations take a conductor's construction, its materials and its standard alone. The catalog
+[Patagotitan](examples/lines/patagotitan.py) follows a 765 kV suspension tower
+from its catalog entry through 17 trial load cases. The
+[analysis guide](docs/api/mechanical/index.md) shows how to inspect the proposed
+connections, stay forces and foundation checks.
+
+Conductor calculations take a conductor's construction, its materials and its standard alone. The catalog
 holds no reported values. The
 [validation results](https://openline.readthedocs.io/en/latest/development/validation.html)
 compare each calculation with what manufacturers and standards report.

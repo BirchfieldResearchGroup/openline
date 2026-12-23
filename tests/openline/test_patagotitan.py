@@ -12,7 +12,7 @@ from openline import catalog, electrical, geometry, matching, mechanical
 from openline import units as u
 from openline.catalog.conductors.astm import a475_hs
 from openline.catalog.conductors.astm.b232 import TERN
-from openline.catalog.hardware.damper import STOCKBRIDGE_11_5
+from openline.catalog.hardware.damper import STOCKBRIDGE_1_2
 from openline.catalog.hardware.disc_string import SUSPENSION_765_34, SUSPENSION_765_35
 from openline.catalog.hardware.yoke import SIX_381_V, Y2VS050S1845
 from openline.catalog.structures.tower import PATAGOTITAN
@@ -165,12 +165,12 @@ def test_climbing_runs_follow_the_supported_leg_and_fork_stations() -> None:
 def test_component_marks_and_shapes() -> None:
     components = PATAGOTITAN.components
     shapes = [shape for part in components.values() for shape in part.shapes]
-    assert len(components) == 6515
+    assert len(components) == 5283
     assert all(mark == part.mark for mark, part in components.items())
-    assert len(shapes) == 21299
+    assert len(shapes) == 15003
     assert Counter(map(type, shapes)) == {
-        Bolt: 4600,
-        Prism: 15090,
+        Bolt: 2912,
+        Prism: 10482,
         Cylinder: 202,
         Revolution: 1016,
         Tube: 391,
@@ -209,11 +209,11 @@ def test_component_marks_and_shapes() -> None:
     bolts = [s for s in shapes if isinstance(s, Bolt)]
     assert all(b.grip.si > 0 for b in bolts)
     assert Counter(round(b.diameter.to(u.mm)) for b in bolts) == {
-        12: 8,
-        16: 1008,
-        18: 1284,
-        20: 1652,
-        22: 648,
+        12: 84,
+        16: 2208,
+        18: 36,
+        20: 456,
+        24: 128,
     }
 
 
@@ -225,7 +225,7 @@ def test_bearing_faces_and_ends_belong_to_one_bolt() -> None:
             u.m(sum(p.height.si for p in face) / len(face)),
         )
 
-    for mark in ("bolt-1", "bolt-100", "bolt-3000", "bolt-4600"):
+    for mark in ("bolt-1", "bolt-100", "bolt-1600", "bolt-2912"):
         grip, head, nut, tail = PATAGOTITAN.components[mark].shapes
         assert isinstance(grip, Bolt)
         assert isinstance(head, Prism)
@@ -252,7 +252,7 @@ def test_catalog_damper_reproduces_every_drawn_stub_assembly() -> None:
     def placed(origin: Point, p: Point) -> Point:
         return Point(origin.across + p.across, origin.along + p.along, origin.height + p.height)
 
-    fitting = STOCKBRIDGE_11_5
+    fitting = STOCKBRIDGE_1_2
     clamp, cable, *weights = fitting.shapes
     assert isinstance(clamp, Prism)
     assert isinstance(cable, Tube)
@@ -298,20 +298,52 @@ def test_joint_inventory_retains_documented_incidences_and_unique_bolt_groups() 
         assert strut.start == Point(u.m(x), u.m(-1.68), u.m(z))
         assert strut.end == Point(u.m(x), u.m(1.68), u.m(z))
     bolts = [mark for j in joints for mark in j.bolts]
-    assert len(bolts) == len(set(bolts)) == 4600
+    assert len(bolts) == len(set(bolts)) == 2912
     assert set(bolts) == {
         c.mark for c in tower.components.values() if any(isinstance(s, Bolt) for s in c.shapes)
     }
-    assert not any(j.holes for j in joints)
-    # Six bolts fasten this brace to its gusset. The first three also pass
-    # through the flange. Fourteen other bolts belong to the gusset and leg.
-    first = next(j for j in joints if "gusset-1" in j.parts)
-    assert [g.members for g in first.bolt_groups] == [("BO030", "LE003"), ("BO030",), ("LE003",)]
-    assert [len(g.bolts) for g in first.bolt_groups] == [3, 3, 14]
-    assert all(g.parts == ("gusset-1",) for g in first.bolt_groups)
+    from openline.structures.drilling import conflicts
+
+    assert sum(len(j.holes) for j in joints) == 5988
+    assert not conflicts(tower)
+    for j in joints:
+        bored = {(h.bolt, h.part) for h in j.holes}
+        intended = {
+            (key, name) for g in j.bolt_groups for key in g.bolts for name in (*g.parts, *g.members)
+        }
+        assert bored == intended
+        assert all(i.welds or any(i.member in g.members for g in j.bolt_groups) for i in j.members)
+        for h in j.holes:
+            assert h.bolt
+            shank = tower.components[h.bolt].shapes[0]
+            assert isinstance(shank, Bolt)
+            assert h.fits(shank)
+            assert h.diameter == shank.diameter + u.mm(2)
+        for mark in j.bolts:
+            bolt = tower.components[mark].shapes[0]
+            assert isinstance(bolt, Bolt)
+            axis = _xyz(bolt.end) - _xyz(bolt.start)
+            faces = sorted(
+                (
+                    (float((_xyz(h.start) - _xyz(bolt.start)) @ axis), h)
+                    for h in j.holes
+                    if h.bolt == mark
+                ),
+                key=lambda item: item[0],
+            )
+            point = bolt.start
+            for _, hole in faces:
+                assert point.distance(hole.start) < 1e-8
+                point = hole.end
+            assert point.distance(bolt.end) < 1e-8
+    clip = next(j for j in joints if j.mark == "J0029")
+    (group,) = clip.bolt_groups
+    assert group.members == ("BO001",)
+    assert group.parts == ("cleat-J0029-BO001",)
+    assert len(group.bolts) == 6
     splice = next(j for j in joints if j.name == "leg splice")
     assert [(i.member, i.at) for i in splice.members] == [("LE001", "end"), ("LE002", "start")]
-    assert len(splice.bolts) == 24
+    assert len(splice.bolts) == 32
     assert [tower.components[p].name for p in splice.parts] == ["splice plate"] * 4 + ["sleeve"] * 2
     for member in splice.members:
         assert splice.offset(pieces[member.member]).to(u.mm) == pytest.approx(2.059, abs=0.001)
@@ -345,7 +377,7 @@ def test_each_footing_and_its_ground_bond_are_attached_to_one_leg() -> None:
         assert pier.owner is Owner.FOUNDATION
         assert pier.material is not None
         assert issubclass(pier.material, Concrete)
-        assert len(bond.bolts) == 2
+        assert len(bond.bolts) == 3
         assert all(
             tower.components[mark].owner is Owner.FOUNDATION for mark in (*bond.parts, *bond.bolts)
         )
@@ -519,7 +551,7 @@ def test_reject_inconsistent_drawings_and_hardware() -> None:
         replace(SIX_381_V, strings=1)
 
 
-def test_proposed_framing_preserves_all_drawing_participants() -> None:
+def test_proposed_framing_retains_the_marked_members_and_plates() -> None:
     from openline.catalog.structures import _drawing
 
     tower = PATAGOTITAN
@@ -531,12 +563,20 @@ def test_proposed_framing_preserves_all_drawing_participants() -> None:
     for joint in original.connections:
         actual = installed[joint.mark]
         parts = tuple(i.reinforcement for i in actual.members if i.reinforcement)
-        assert actual.parts == (*joint.parts, *parts)
-        assert actual.bolt_groups == joint.bolt_groups
+        cleats = tuple(
+            name
+            for group in actual.bolt_groups
+            for name in group.parts
+            if name.startswith("cleat-")
+        )
+        assert actual.parts == (*joint.parts, *parts, *cleats)
+        assert all(
+            set(group.members) <= {i.member for i in actual.members} for group in actual.bolt_groups
+        )
         assert {(i.member, i.at) for i in joint.members} <= {
             (i.member, i.at) for i in actual.members
         }
-        if joint.name not in ("hanger", "footing"):
+        if joint.name not in ("hanger", "footing", "leg bond"):
             assert actual.point == joint.point
     for support in tower.supports:
         assert tuple(installed[j].point for j in support.joints) == (
@@ -627,5 +667,6 @@ def test_each_phase_has_four_distinct_bridge_stays() -> None:
             assert shape.end == joints[link.joint]
             assert link.stiffness == u.kn_per_m(2000)
             assert c.mass == u.kg(260)
+            assert link.core == Pipe(u.mm(210), u.mm(20))
             anchors.add(link.joint)
         assert len(anchors) == 4

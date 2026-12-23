@@ -2,11 +2,12 @@
 
 import math
 from collections.abc import Iterator
-from itertools import chain, pairwise
+from itertools import pairwise
 
 import numpy as np
 
 from openline import mechanical
+from openline._installation import phases
 from openline.hardware import Damper, Spacer
 from openline.lines import At, Line, Phase, Shield
 from openline.structures._spatial import Array, xyz
@@ -17,10 +18,6 @@ from openline.units import Length, Temperature, m
 from ._model import Item, SpanWire
 from ._placement import Placement
 from ._structure import point
-
-
-def phases(line: Line) -> Iterator[tuple[str, Phase]]:
-    yield from zip(line.labels, chain.from_iterable(c.phases for c in line.circuits), strict=True)
 
 
 def _starts(phase: Phase) -> Iterator[Point]:

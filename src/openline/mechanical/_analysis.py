@@ -159,12 +159,19 @@ def modes(
     divisions: int | None = None,
     preload: Response | None = None,
 ) -> tuple[Mode, ...]:
-    """Vibration modes with consistent mass, optionally under fixed initial stress."""
+    """Tower modes with consistent member mass and optional initial stress.
+
+    Include the condensed support tangent at preload. Wire inertia and local
+    string modes are outside the tower mass model."""
     if divisions is None:
         divisions = preload.divisions if preload else 1
     return vibration(_model(structure, divisions), count, preload)
 
 
 def buckling(response: Response, *, count: int = 6, preload: Response | None = None) -> Buckling:
-    """Critical factors multiplying this load, with an optional fixed first-order preload."""
+    """Elastic factors on the reference member stresses with a fixed optional preload.
+
+    Span and suspension stiffness is linearized at the solved positions and
+    held fixed. Use a fresh equilibrium for each change of wind or line tension.
+    """
     return critical(_model(response.structure, response.divisions), response, count, preload)

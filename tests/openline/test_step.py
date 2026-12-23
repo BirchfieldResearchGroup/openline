@@ -92,7 +92,7 @@ def test_splice_components_and_shared_fasteners(tower_scene: drawing.Scene, tmp_
         "Legs": 2,
         "Gussets": 4,
         "Reinforcement": 2,
-        "Bolts": 24,
+        "Bolts": 32,
     }
     bolts = components(groups["Bolts"])
     first = definition(components(bolts["bolt-1"])["bolt-1/1"])
@@ -103,8 +103,8 @@ def test_splice_components_and_shared_fasteners(tower_scene: drawing.Scene, tmp_
     assert isinstance(bolt, Bolt)
     expected = math.pi * (bolt.diameter.to(u.mm) / 2) ** 2 * bolt.grip.to(u.mm)
     masses = volumes(doc)
-    assert len(masses) == 8 + 24 * 4
-    assert sum(v == pytest.approx(expected) for v in masses) == 24
+    assert len(masses) == 8 + 32 * 4
+    assert sum(v == pytest.approx(expected) for v in masses) == 32
 
 
 def test_cut_section_and_installed_occurrences(
@@ -118,7 +118,12 @@ def test_cut_section_and_installed_occurrences(
     assert definition(braces[0]).IsEqual(definition(braces[1]))
     piece = PATAGOTITAN.pieces["BO001"]
     expected = piece.section.area.si * piece.cut.si * 1e9
-    assert volumes(doc) == pytest.approx([expected, expected])
+    bores = [h for j in PATAGOTITAN.connections for h in j.holes if h.part == piece.mark]
+    assert bores
+    deduction = sum(
+        math.pi * (h.diameter.to(u.mm) / 2) ** 2 * h.start.distance(h.end) * 1000 for h in bores
+    )
+    assert volumes(doc) == pytest.approx([expected - deduction] * 2)
     bounds = Bnd_Box()
     BRepBndLib.AddOptimal_s(XCAFDoc_ShapeTool.GetShape_s(root(doc)), bounds, False, False)
     assert isinstance(piece.solid, Prism)

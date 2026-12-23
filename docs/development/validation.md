@@ -31,8 +31,11 @@
   - Direct earth integrals and a constrained current solve with the same internal impedances
   - `tests/openline/test_bundles.py`
 * - Patagotitan, proposed frame
-  - Cut and sleeve geometry, load transfer at both faces, stay equilibrium and stiffness, and 17 proposed static cases
+  - Bolt stacks, solid interference, panel forces, stay equilibrium and 17 trial cases
   - [Patagotitan](../examples/lines/patagotitan.md) and `tests/openline/mechanical`
+* - Structural calculations
+  - Equilibrium of eccentric bolt and weld groups, a released axial oscillator, soil pressure integration, fatigue cycles and a known rating threshold
+  - `tests/openline/mechanical/test_design.py`
 * - IEEE 738 rating
   - The standard's three benchmark results
   - [IEEE 738 example](../examples/ratings/ieee738.md)

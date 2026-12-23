@@ -4,7 +4,10 @@ from io import BytesIO
 from pathlib import Path
 from threading import Lock
 
+import numpy as np
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepCheck import BRepCheck_Analyzer
+from OCP.collections import List_TopoDS_Shape
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Interface import Interface_Static
 from OCP.Quantity import Quantity_Color, Quantity_TOC_sRGB
@@ -14,10 +17,13 @@ from OCP.TDataStd import TDataStd_Name
 from OCP.TDF import TDF_Label
 from OCP.TDocStd import TDocStd_Document
 from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS_Shape
 from OCP.XCAFDoc import XCAFDoc_ColorGen, XCAFDoc_DocumentTool
 
 from openline.geometry import Item
-from openline.geometry._brep import place
+from openline.geometry._brep import Placed, _cylinder, place
+from openline.structures._spatial import unit, xyz
+from openline.structures.connections import Hole
 
 from ._materials import finish
 from ._selection import Index, Key
@@ -27,6 +33,28 @@ _transfer_lock = Lock()
 
 def _name(label: TDF_Label, name: str) -> None:
     TDataStd_Name.Set_s(label, TCollection_ExtendedString(name, True))
+
+
+def _bore(placed: Placed, holes: list[Hole], item: Item, index: Index) -> TopoDS_Shape:
+    """Cut the installed holes in definition coordinates so both stations reuse the part."""
+    local = placed.location.Inverted()
+    shift = np.array([0.0, item.station.si if item.station else 0.0, index.height.si])
+    tools = List_TopoDS_Shape()
+    for hole in holes:
+        a, b = (1000 * (xyz(p) + shift) for p in (hole.start, hole.end))
+        radius = hole.diameter.si * 500
+        overrun = unit(b - a) * radius
+        tool = _cylinder(a - overrun, b + overrun, radius)
+        tools.Append(tool.build().Moved(local.Multiplied(tool.location)))
+    args = List_TopoDS_Shape()
+    args.Append(placed.build())
+    operation = BRepAlgoAPI_Cut()
+    operation.SetArguments(args)
+    operation.SetTools(tools)
+    operation.Build()
+    if not operation.IsDone():
+        raise ValueError("drilling failed")
+    return operation.Shape()
 
 
 class _Assembly:
@@ -52,9 +80,10 @@ class _Assembly:
     def add(self, parent: TDF_Label, mark: str, item: Item, index: Index, tolerance: float) -> None:
         placed = place(item, index.wires.get(item.mark), tolerance)
         color = finish(item).color
-        key = item.name, color, placed.key
+        holes = index.holes.get(item.mark)
+        key = item.name, color, placed.key, item.mark if holes else None
         if key not in self.definitions:
-            shape = placed.build()
+            shape = _bore(placed, holes, item, index) if holes else placed.build()
             if shape.IsNull() or not BRepCheck_Analyzer(shape).IsValid():
                 raise ValueError("invalid boundary representation")
             definition = self.shapes.AddShape(shape, False)

@@ -6,6 +6,8 @@ from ._connectivity import Connectivity, connectivity
 from ._errors import Instability, Nonconvergence
 from ._properties import expansion, mass, masses, modulus, stiffness, strength, weight
 from ._takeoff import Takeoff, TakeoffItem, takeoff
+from ._transient import Sample, transient
+from .cases import Factors, LineLoads
 from .loads import (
     Combination,
     Distributed,
@@ -29,13 +31,16 @@ __all__ = [
     "Distributed",
     "Equipment",
     "Exposure",
+    "Factors",
     "Ice",
     "Instability",
+    "LineLoads",
     "Load",
     "LoadCase",
     "Movement",
     "Nonconvergence",
     "Pretension",
+    "Sample",
     "SelfWeight",
     "SpanLoad",
     "Takeoff",
@@ -60,5 +65,6 @@ __all__ = [
     "study",
     "takeoff",
     "tension",
+    "transient",
     "weight",
 ]

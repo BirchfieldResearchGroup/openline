@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 import math
-from typing import Literal
+from collections import defaultdict
+from typing import Any, Literal
 
 from openline import units as u
 from openline.materials import Material, Steel
 from openline.mechanical.results import Forces, MemberResult, Response
 from openline.records import Missing, Record
+from openline.structures import Tower
+from openline.structures._spatial import xyz
 from openline.structures.members import Behavior
 from openline.structures.schedule import Piece
 from openline.structures.sections import EqualAngle, Pipe, Rectangle, UnequalAngle
 
 from .._validation import fraction, positive
 from ..results import Check
-from ._equations import angle_stress, compression, tension
+from ._equations import angle_stress, compression, net_area, tension
 from ._panel import Bending, Cut, Panel, end_cuts
 
 
@@ -66,9 +69,8 @@ class Member(Record):
     """Use brace for ordinary non-leg members and draw for tension-only draw detailing."""
     slenderness: float | None = None
     """Governing L/r for legs and drawn ties, KL/r for other compression members."""
-    bracing: tuple[u.Length, ...] = ()
-    """Intermediate brace stations included in the panel end moment check.
-    Use governing slenderness and effective lengths for the whole mark."""
+    effective: tuple[float, float] | None = None
+    """K factors about major and minor axes. Derive KL/r and Euler lengths from installed braces."""
     flat_width: u.Length | None = None
     """Largest flat width to the fillet or bend of a single angle."""
     bending: Bending | None = None
@@ -82,10 +84,15 @@ class Member(Record):
             raise ValueError("specify a member and a valid compression category")
         if self.one_leg is not None and type(self.one_leg) is not bool:
             raise ValueError("specify whether connected by one leg")
-        if any(not isinstance(x, u.Length) or not 0 < x.si < math.inf for x in self.bracing):
-            raise ValueError("specify positive finite bracing stations")
-        if tuple(sorted(set(self.bracing))) != self.bracing:
-            raise ValueError("bracing stations must be distinct and increasing")
+        if self.effective is not None:
+            if (
+                len(self.effective) != 2
+                or self.slenderness is not None
+                or (self.bending and self.bending.lengths)
+            ):
+                raise ValueError("use K factors or prescribed slenderness and lengths")
+            for k in self.effective:
+                fraction(k)
         positive(u.Area, self.net)
         positive(u.Length, self.flat_width)
         if not isinstance(self.shear, AngleShear):
@@ -97,8 +104,6 @@ class Member(Record):
     def validate(self, piece: Piece) -> None:
         """Reject design data inconsistent with the installed section."""
         section = piece.section
-        if self.bracing and self.bracing[-1] >= piece.working_length:
-            raise ValueError("bracing stations must be interior")
         if self.role == "draw" and piece.behavior is not Behavior.TENSION_ONLY:
             raise ValueError("draw detailing requires tension-only behavior")
         if self.net is not None and self.net > section.area:
@@ -115,6 +120,73 @@ class Member(Record):
             raise ValueError(f"{self.mark} is not an angle")
 
 
+class Angles(Record):
+    """Project limits for equal angles, with a minimum net-section deduction."""
+
+    bending: u.Stress
+    shear: u.Stress
+    holes: tuple[u.Length, ...]
+    effective: tuple[float, float] = (1.0, 1.0)
+    cm: tuple[float, float] = (1.0, 1.0)
+    direct: bool = False
+
+    def __post_init__(self) -> None:
+        positive(u.Stress, self.bending, self.shear)
+        positive(u.Length, *self.holes)
+
+    def members(self, tower: Tower[Any]) -> tuple[Member, ...]:
+        """Derive panel and section properties. Chords connect through both legs."""
+        # Project drilled cuts onto the member axis. A transverse net
+        # section is charged every nominal bore it intersects.
+        events: dict[str, list[tuple[float, float]]] = defaultdict(list)
+        for joint in tower.connections:
+            for h in joint.holes:
+                if h.part in tower.pieces:
+                    piece = tower.pieces[h.part]
+                    axis = piece._placement[0][0]
+                    a, b = sorted(
+                        float((xyz(q) - xyz(piece.start)) @ axis) for q in (h.start, h.end)
+                    )
+                    d = h.diameter.si
+                    events[h.part].extend(((a - d / 2, d), (b + d / 2, -d)))
+        design = []
+        for p in tower.pieces.values():
+            section = p.section
+            if not isinstance(section, EqualAngle):
+                raise ValueError(f"{p.mark} is not an equal angle")
+            loss = sum(hole.si for hole in self.holes)
+            active = 0.0
+            for _, change in sorted(events[p.mark]):
+                active += change
+                loss = max(loss, active)
+            t = section.thickness
+            flat = section.leg - t
+            major, minor = section.moduli
+            design.append(
+                Member(
+                    mark=p.mark,
+                    one_leg=p.role != "chord",
+                    role="leg" if p.role == "chord" else "brace",
+                    effective=self.effective,
+                    flat_width=flat,
+                    net=net_area(
+                        section.area, thickness=t, holes=(u.m(loss),) if loss else (), punched=False
+                    ),
+                    bending=Bending(
+                        direct=self.direct,
+                        cm=self.cm,
+                        moments=(
+                            u.n_m(major.si * self.bending.si),
+                            u.n_m(minor.si * self.bending.si),
+                        ),
+                    ),
+                    shear=u.n(self.shear.si * flat.si * t.si),
+                    torsion=u.n_m(self.shear.si * section.torsion.si / t.si),
+                )
+            )
+        return tuple(design)
+
+
 def assess(
     response: Response, result: MemberResult, grade: type[Material], basis: Member
 ) -> list[Check]:
@@ -125,7 +197,7 @@ def assess(
         angle = section.principal.angle.si
         if piece.inertia.yz != section.inertia.yz:
             angle = -angle
-    panel = Panel(case=response.case.name, result=result, angle=angle, bracing=basis.bracing)
+    panel = Panel(case=response.case.name, result=result, angle=angle)
     row = panel.row
     if not issubclass(grade, Steel):
         return [

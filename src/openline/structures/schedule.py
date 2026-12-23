@@ -27,7 +27,7 @@ from openline.structures.sections import (
     Rectangle,
     UnequalAngle,
 )
-from openline.units import Angle, Density, Force, ForcePerLength, Length, Mass, kg, m
+from openline.units import Angle, Area, Density, Force, ForcePerLength, Length, Mass, kg, m
 
 _ZERO = Angle(0)
 
@@ -515,8 +515,12 @@ class Stay(Record, kw_only=False):
 
     joint: str
     stiffness: ForcePerLength
+    core: Circle | None = None
+    """Installed structural section, excluding insulation and fittings."""
 
     def __post_init__(self) -> None:
+        if self.core is not None and not isinstance(self.core, Circle):
+            raise ValueError("use the round load-bearing section of the stay")
         if (
             not isinstance(self.joint, str)
             or not self.joint.strip()
@@ -552,6 +556,8 @@ class Component(Record):
     """Phase label on the drawing, where given. This says nothing about voltage."""
     material: type[Material] | None = None
     """Material where specified, including its grade where known."""
+    area: Area | None = None
+    """Projected area allowance. Zero means explicitly included elsewhere."""
     mass: Mass | None = None
     """Specified mass of the whole marked item, including all its solids."""
     attachment: AttachmentPoint | None = None
@@ -568,6 +574,10 @@ class Component(Record):
             raise ValueError("invalid solid in component geometry")
         if not isinstance(self.owner, Owner):
             raise ValueError("unknown component owner")
+        if self.area is not None and (
+            not isinstance(self.area, Area) or not 0 <= self.area.si < math.inf
+        ):
+            raise ValueError("projected area must be finite and nonnegative")
         if self.mass is not None and (
             not isinstance(self.mass, Mass) or not 0 < self.mass.si < math.inf
         ):

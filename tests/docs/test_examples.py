@@ -25,8 +25,25 @@ def test_example_runs(example: Path, capsys: pytest.CaptureFixture[str]) -> None
         values = runpy.run_path(str(example), run_name="__main__")
         if example.stem == "patagotitan":
             assert len(values["study"].responses) == len(values["cases"]) == 17
-            for key in ("steel_checks", "ground", "service"):
-                assert values[key].status == "pass"
+            assert values["ground"].status == "pass"
+            steel = values["steel_checks"]
+            assert steel.status == "pass"
+            assert not steel.missing
+            assert not steel.failed
+            assert {c.rule for c in steel.checks} >= {
+                "Bolt interaction",
+                "Grip fit",
+                "Row rupture",
+                "Tube development",
+                "Weld group",
+                "Tear-out",
+                "Brace transfer",
+            }
+            service = values["service"]
+            assert service.status == "pass"
+            euler = [c for c in service.checks if c.rule == "Stay buckling"]
+            assert len(euler) == 17 * 12
+            assert max(c.utilization for c in euler) == pytest.approx(0.6814, rel=0.003)
             assert all(
                 sum(len(s.stays) for s in r.supports) == 12 for r in values["study"].responses
             )

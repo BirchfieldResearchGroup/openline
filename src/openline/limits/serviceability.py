@@ -6,12 +6,13 @@ from openline import units as u
 from openline.mechanical.loads import Movement
 from openline.mechanical.results import Response, Study
 from openline.records import Record
+from openline.structures.schedule import Stay
 from openline.structures.supports import Support
 
 from ._validation import fraction, index, positive
 from .results import Check, Checks, Inputs, Value, collect, responses
 
-__all__ = ["Hardware", "Joint", "check"]
+__all__ = ["Hardware", "Joint", "Link", "check"]
 
 
 class Joint(Record):
@@ -38,6 +39,23 @@ class Joint(Record):
             raise ValueError("specify a movement limit")
 
 
+class Link(Record):
+    """Assembled pin-ended stay, including its flexible joints and end hardware."""
+
+    modulus: u.Stress
+    fitting: u.Force
+    hub: u.Force
+    terminals: u.Length
+    """Combined uninsulated length at both ends."""
+    dry_arc: u.Length
+    """Minimum free insulating distance specified by the project."""
+
+    def __post_init__(self) -> None:
+        positive(u.Stress, self.modulus)
+        positive(u.Force, self.fitting, self.hub)
+        positive(u.Length, self.terminals, self.dry_arc)
+
+
 class Hardware(Record):
     """Project limits on movement and hardware loads at one wire support."""
 
@@ -47,6 +65,7 @@ class Hardware(Record):
     """Maximum tension per string at the lower pin."""
     reaction: u.Force | None = None
     """Resultant force limit per upper pin or fixed wire clamp."""
+    link: Link | None = None
     stay: u.Force | None = None
     """Axial limit per stay, in either tension or compression."""
     travel: u.Length | None = None
@@ -57,7 +76,8 @@ class Hardware(Record):
         positive(u.Force, self.tension, self.reaction, self.stay)
         positive(u.Length, self.travel)
         if all(
-            v is None for v in (self.swing, self.tension, self.reaction, self.stay, self.travel)
+            v is None
+            for v in (self.swing, self.tension, self.reaction, self.stay, self.travel, self.link)
         ):
             raise ValueError("specify a hardware limit")
 
@@ -163,6 +183,81 @@ def check(
                         inputs=(("Joint", critical.joint),) if critical else (),
                     )
                 )
+            if h.link:
+                spec = h.link
+                if not state or not state.stays:
+                    checks.append(
+                        Check(
+                            kind="support",
+                            mark=mark,
+                            support=h.support,
+                            case=response.case.name,
+                            rule="Stay assembly",
+                            clause="Project link",
+                            reason="No stay actions",
+                        )
+                    )
+                else:
+                    hub = math.hypot(
+                        *(
+                            sum(getattr(s.reaction, key).si for s in state.stays)
+                            for key in ("across", "along", "up")
+                        )
+                    )
+                    checks.append(
+                        Check(
+                            kind="support",
+                            mark=mark,
+                            support=h.support,
+                            case=response.case.name,
+                            rule="Common stay hub",
+                            clause="Simultaneous stay resultant",
+                            demand=u.n(hub),
+                            resistance=spec.hub,
+                        )
+                    )
+                    for stay in state.stays:
+                        length = stay.anchor.distance(state.position)
+                        link_part = source.structure.components[stay.mark].attachment
+                        core = link_part.core if isinstance(link_part, Stay) else None
+                        inertia = core.inertia.y if core else None
+                        euler = (
+                            u.n(math.pi**2 * spec.modulus.si * inertia.si / length**2)
+                            if inertia
+                            else None
+                        )
+                        for name, need, allowed in (
+                            ("Stay buckling", u.n(max(0.0, -stay.axial.si)), euler),
+                            ("Stay end fitting", abs(stay.axial), spec.fitting),
+                            (
+                                "Stay dry arc",
+                                spec.dry_arc,
+                                u.m(max(0.0, length - spec.terminals.si)),
+                            ),
+                        ):
+                            checks.append(
+                                Check(
+                                    kind="support",
+                                    mark=stay.mark,
+                                    support=h.support,
+                                    case=response.case.name,
+                                    rule=name,
+                                    clause="Project pin-ended link",
+                                    demand=need,
+                                    resistance=allowed,
+                                    reason="Specify the installed stay core"
+                                    if allowed is None
+                                    else None,
+                                    strict=name == "Stay buckling",
+                                    load=stay.reaction,
+                                    inputs=(
+                                        ("Pin distance", u.m(length)),
+                                        ("Axial", stay.axial),
+                                        ("Modulus", spec.modulus),
+                                        *((("Inertia", inertia),) if inertia else ()),
+                                    ),
+                                )
+                            )
             for rule, limit in (("Stay force", h.stay), ("Stay travel", h.travel)):
                 if limit is None:
                     continue

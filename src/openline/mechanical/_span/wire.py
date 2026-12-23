@@ -2,6 +2,7 @@
 
 import math
 from dataclasses import dataclass
+from functools import cached_property
 
 import numpy as np
 
@@ -30,6 +31,37 @@ class Span:
     @property
     def sign(self) -> int:
         return 1 if self.action.end == "start" else -1
+
+    @cached_property
+    def fittings(self) -> Array:
+        """Resolve the end share of each accessory once, outside the tangent iteration."""
+        a = self.action
+        places = (
+            self.phase.spacers
+            if self.phase
+            else next(s.dampers for s in a.line.shields if s.support == self.support)
+        )
+        load = np.zeros(3)
+        for at in places:
+            part = at.fitting
+            if part is None or part.mass is None:
+                raise Missing(f"installed accessory mass at {at.station}")
+            if (a.ice or a.wind) and part.area is None:
+                raise Missing(f"installed accessory area at {at.station}")
+            share = at.station.si / a.line.span.si
+            if a.end == "start":
+                share = 1 - share
+            area = part.area.si if part.area else 0.0
+            mass = part.mass.si
+            if a.ice:
+                mass += 2 * area * a.ice.thickness.si * a.ice.density.si
+                area *= a.ice.area_factor
+            load[2] -= share * mass * u.GRAVITY
+            if a.wind:
+                drag = share * a.wind.pressure.si * a.wind.drag * area
+                load[0] += drag * math.sin(a.wind.direction.si)
+                load[1] += drag * math.cos(a.wind.direction.si)
+        return self.factor * load
 
     def force(self, motion: Array) -> Array:
         """Move only the near end. Retain the actual bare stringing chord for strain."""
@@ -67,7 +99,7 @@ class Span:
         transverse = self.sign * h * side / plane.span
         lateral = transverse * v - against * w
         s, c = math.sin(bearing), math.cos(bearing)
-        return (
+        return self.fittings + (
             self.factor
             * self.count
             * np.array(

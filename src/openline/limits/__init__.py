@@ -1,5 +1,4 @@
-"""Published limits on conductor tension and ground clearance, by the code that sets them, and
-the limits a line's own parts set (``voltage_violations``)."""
+"""Line clearances, conductor and hardware limits, and structural design checks."""
 
 from openline.lines import Line
 from openline.units import kv

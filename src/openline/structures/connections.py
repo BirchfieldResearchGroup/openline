@@ -29,17 +29,19 @@ from openline.structures.schedule import (
     Stay,
 )
 from openline.structures.supports import Hold, Support, Wire
-from openline.units import Length, RotationalStiffness, m
+from openline.units import Force, ForcePerLength, Length, RotationalStiffness, m
 
 __all__ = [
     "Attachment",
     "BoltGroup",
+    "Brace",
     "Connection",
     "Hole",
     "Incidence",
     "Inventory",
     "Release",
     "Restraint",
+    "Weld",
 ]
 
 
@@ -110,6 +112,38 @@ class Hole(Member):
         )
 
 
+class Brace(Record):
+    """Available lateral restraint against bending about each principal axis.
+
+    Supply installed system stiffness (including the supporting steel) and
+    transverse resistance. Omit an axis when it remains unbraced.
+    """
+
+    force: Force
+    major: ForcePerLength | None = None
+    minor: ForcePerLength | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.force, Force) or not 0 < self.force.si < math.inf:
+            raise ValueError("specify positive brace resistance")
+        if (self.major is None and self.minor is None) or any(
+            k is not None and (not isinstance(k, ForcePerLength) or not 0 < k.si < math.inf)
+            for k in (self.major, self.minor)
+        ):
+            raise ValueError("specify positive stiffness on at least one brace axis")
+
+
+class Weld(Member):
+    """One straight run on the installed member, at its effective throat."""
+
+    throat: Length
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if not isinstance(self.throat, Length) or not 0 < self.throat.si < math.inf:
+            raise ValueError("specify a positive effective weld throat")
+
+
 class Incidence(Record, kw_only=False):
     """A scheduled member's place at one connection."""
 
@@ -125,12 +159,22 @@ class Incidence(Record, kw_only=False):
     """Distance along a through member from its start."""
     rigid_offset: bool = False
     """Carry the joint's motion to a noncoincident member station by a rigid arm."""
+    brace: Brace | None = None
+    """Intermediate lateral restraint supplied by this connection."""
+    welds: tuple[Weld, ...] = ()
+    """Effective runs on this member, in structure coordinates."""
     reinforcement: str | None = None
     """Mark of a part reinforcing this member at the joint."""
 
     def __post_init__(self) -> None:
         if not self.member.strip() or self.at not in ("start", "end", "through"):
             raise ValueError("an incidence needs a piece mark and a location on the piece")
+        if any(not isinstance(w, Weld) for w in self.welds) or len(
+            {frozenset((w.start, w.end)) for w in self.welds}
+        ) != len(self.welds):
+            raise ValueError("specify distinct weld runs")
+        if self.brace is not None and (not isinstance(self.brace, Brace) or self.at != "through"):
+            raise ValueError("a brace requires a through incidence")
         if self.station is not None and not (
             self.at == "through"
             and isinstance(self.station, Length)

@@ -70,9 +70,12 @@ The checks cover selected rules of
 [ASCE/SEI 10-15](https://sp360.asce.org/personifyebusiness/Merchandise/Product-Details/productId/233128914).
 A pass applies to the checks performed. It does not certify a structure.
 
-- Give intermediate lateral supports as distances in `Member.bracing`.
-  They must be through joints. Both sides enter the end moment check.
-  Use governing slenderness and effective lengths for the full mark.
+- Assign a `Brace` to a through incidence with available stiffness on each
+  supported principal axis. With `Member.effective=(1.0, 1.0)` each
+  braced station starts a new interaction panel. The two K factors act on
+  their respective lengths. A one-axis brace shortens only that length.
+  The point restraint screen uses the ASD equations in
+  [AISC 360-16 Appendix 6](https://www.aisc.org/globalassets/aisc/publications/standards/a360-16-spec-and-commentary_june-2018.pdf#page=297).
   Establish flat width to the fillet and the critical net section,
   including any short-leg adjustment.
   The column curve uses the local stress from Section 3.7 for plain angles.
@@ -82,6 +85,9 @@ A pass applies to the checks performed. It does not certify a structure.
   and end peaks. Their stations appear in `inputs` with the maximum compression
   from the same case. Amplification requires first-order forces. Supply design
   moments where lateral support or full effectiveness is unavailable.
+  For second-order studies, `Bending(direct=True)` enables a project check
+  using solved panel peaks and axial resistance without another moment
+  magnifier. Euler stability is checked separately. This is a project rule.
 - The bolt calculation uses the [elastic bolt group method](https://lwlin.me.berkeley.edu/me102B/eccentric.pdf)
   on one plane of identical bolts. It checks the drilled member, using its
   bore lengths for thickness. Opening tension requires a stated prying force.
@@ -95,6 +101,20 @@ A pass applies to the checks performed. It does not certify a structure.
   The intercepts must cover the whole attachment in every direction.
   Detail the welds, fasteners and mating parts separately.
 
+Use `Angles.members(tower)` for equal angles and `Joints` for a project
+schedule of drilled connections. Each participating incidence distributes
+its wrench through the pierced fasteners assuming equal elastic stiffness.
+Shared bolt demands add by magnitude. The installed weld group carries
+the unresolved wrench and is also checked independently for the full
+transfer. OpenLine integrates each line using its throat and checks
+traction at both ends. Missing load paths stay visible.
+The tube development check assumes full penetration around the wall.
+Check bearing and single-bolt rupture on each layer. For straight rows
+of parallel bores, sum the shear demands and check one net shear plane
+along the clear pitches, using the shortest end ligaments. Review
+staggered paths, shear across multiple gauges, gusset and splice failure
+paths, contact, weld access and load sharing on the fabrication drawings.
+
 ```{openline:api} openline.limits.asce10
 ```
 
@@ -106,6 +126,10 @@ joint at another elevation. Hardware checks use the solved string state.
 limits the largest upper pin or clamp resultant including direct equipment
 loads. For push-pull stays, `Hardware.stay` limits the absolute axial
 force per link and `Hardware.travel` limits extension and shortening.
+`Hardware.link` adds pin-ended elastic buckling, terminal loads, the summed hub
+reaction and a dry-arc length check. Buckling uses the installed
+`Stay.core`, the effective modulus and the displaced pin distance.
+Verify end stiffness and insulation performance separately.
 A suspended mass is shared equally among the upper mounts for free
 vibration of the tower.
 
@@ -147,6 +171,19 @@ Loss of full contact leaves the pressure check missing. Site resistance,
 partial contact and interaction of soil failure modes require separate evaluation.
 
 ```{openline:api} openline.limits.foundations
+```
+
+For a circular shaft, `Footing.pier` uses a compression-only tip and uniform
+shaft friction shared by axial force and torque. The lateral soil pressure
+varies linearly with depth to balance shear and moment at grade. Supply
+allowable pressures from the site investigation.
+
+## Fatigue
+
+Use stress ranges from one physical point and a project S-N curve. Open
+ranges count as half cycles. `fatigue.damage` sums the resulting life fractions.
+
+```{openline:api} openline.limits.fatigue
 ```
 
 ## NESC

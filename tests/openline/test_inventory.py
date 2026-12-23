@@ -75,7 +75,7 @@ def test_takeoff_does_not_treat_unknowns_as_zero(bill: mechanical.Takeoff) -> No
     with pytest.raises(Missing, match="1"):
         _ = without_mass.mass
     steel = bill.select(material=Steel)
-    assert len(steel.items) == 6539
+    assert len(steel.items) == 5307
     assert steel.mass.si == pytest.approx(steel.volume.si * 7850)
     members = {i.mark: i for i in steel.items if i.mark in t.pieces}
     assert members.keys() == t.pieces.keys()
@@ -87,7 +87,7 @@ def test_takeoff_does_not_treat_unknowns_as_zero(bill: mechanical.Takeoff) -> No
     assert sum(i.mass.si for i in members.values() if i.mass is not None) == pytest.approx(
         sum(schedule.mass.si for schedule in t.schedules), rel=1e-10
     )
-    assert len(steel.select(group="Bolts").items) == 4600
+    assert len(steel.select(group="Bolts").items) == 2912
     concrete = bill.select(material=Concrete)
     assert concrete.mass.si == pytest.approx(concrete.volume.si * 2400)
     material = t.components["drilled-pier-1"].material

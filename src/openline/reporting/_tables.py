@@ -1,5 +1,6 @@
 """Single source for the calculation book and machine-readable tables."""
 
+import math
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, fields, replace
 from enum import Enum
@@ -260,6 +261,28 @@ def _conductors(cases: tuple[CaseResult, ...]) -> Iterator[tuple[object, ...]]:
                     )
 
 
+def _ratio(value: float) -> str:
+    return "Zero resistance" if math.isinf(value) else f"{value:.5g}"
+
+
+def _failures(group: Group) -> Iterator[tuple[object, ...]]:
+    rows: dict[tuple[str, str], list[Check]] = {}
+    for check in group.failed:
+        rows.setdefault((check.kind, check.rule), []).append(check)
+    for (kind, rule), items in rows.items():
+        governing = max(items, key=lambda c: c.utilization or 0.0)
+        yield (
+            kind,
+            rule,
+            len(items),
+            len({c.mark for c in items}),
+            governing.case,
+            governing.mark,
+            governing.demand,
+            governing.resistance,
+        )
+
+
 def _governing(checks: Group) -> Iterator[tuple[object, ...]]:
     """A failed or missing check stays visible beside each largest known ratio."""
     rows: dict[str, dict[str, list[Check]]] = {}
@@ -278,11 +301,19 @@ def _governing(checks: Group) -> Iterator[tuple[object, ...]]:
                 worst.mark if worst else None,
                 dict(worst.inputs).get("Member") if worst else None,
                 worst.rule if worst else None,
-                f"{worst.utilization:.5g}" if worst and worst.utilization is not None else None,
+                _ratio(worst.utilization) if worst and worst.utilization is not None else None,
             )
 
 
-def _missing(checks: Group) -> Iterator[tuple[object, ...]]:
+def _missing(checks: Group, summary: bool) -> Iterator[tuple[object, ...]]:
+    if summary:
+        counts: dict[tuple[str, str, str], int] = {}
+        for item in checks.missing:
+            key3 = item.case, item.kind, item.rule
+            counts[key3] = counts.get(key3, 0) + 1
+        for (case, kind, rule), count in counts.items():
+            yield (case, kind, f"{count} checks", rule, "See individual checks")
+        return
     rows: dict[tuple[str, str, str, str | None], list[str]] = {}
     for check in checks.missing:
         if check.kind != "case":
@@ -359,7 +390,7 @@ def tables(
             (
                 "Largest evaluated ratio",
                 (
-                    f"{governing.utilization:.5g} / {governing.mark} / "
+                    f"{_ratio(governing.utilization)} / {governing.mark} / "
                     f"{governing.rule} / {governing.case}"
                 )
                 if governing and governing.utilization is not None
@@ -412,6 +443,11 @@ def tables(
         ),
     )
     yield _table(
+        "Failed checks by rule",
+        "Kind|Rule|Failed|Marks|Case|Mark|Demand|Resistance",
+        _failures(checks),
+    )
+    yield _table(
         "Governing checks by case",
         "Case|Kind|Status|Failed|Missing|Mark|Member|Rule|Ratio",
         _governing(checks),
@@ -419,7 +455,7 @@ def tables(
     yield _table(
         "Checks without a result",
         "Case|Kind|Marks|Rule|Reason",
-        _missing(checks),
+        _missing(checks, summary),
     )
     if buckling:
         yield _table(

@@ -19,7 +19,7 @@ type Seat = tuple[Support, int | None]
 type Shares = tuple[tuple[AtJoint | OnMember | Seat, float], ...]
 
 
-def placements(tower: Tower[Any]) -> dict[str, Shares]:
+def placements(tower: Tower[Any], omitted: frozenset[str] = frozenset()) -> dict[str, Shares]:
     """Locate each component once using its explicit station or unique joint."""
 
     attached: dict[str, list[str]] = defaultdict(list)
@@ -28,6 +28,9 @@ def placements(tower: Tower[Any]) -> dict[str, Shares]:
             attached[mark].append(joint.mark)
     locations: dict[str, Shares] = {}
     for mark, item in tower.components.items():
+        if mark in omitted:
+            locations[mark] = ()
+            continue
         at = item.attachment
         if anchors := item.anchors:
             locations[mark] = tuple((point, 1 / len(anchors)) for point in anchors)
@@ -51,9 +54,10 @@ def placements(tower: Tower[Any]) -> dict[str, Shares]:
 
 def masses(
     tower: Tower[Any],
+    omitted: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, float], dict[str, float], Points, dict[Seat, float]]:
     """Member masses and each concentrated mass at its physical station."""
-    locations = placements(tower)
+    locations = placements(tower, omitted)
     members = {}
     points: Points = {}
     joints: dict[str, float] = defaultdict(float)
@@ -61,6 +65,8 @@ def masses(
     quantities = takeoff(tower)
     issues = []
     for item in quantities.items:
+        if item.mark in omitted:
+            continue
         if item.mass is None:
             issues.append(Issue(mark=item.mark, reason="a mass"))
         elif item.mark in tower.pieces:

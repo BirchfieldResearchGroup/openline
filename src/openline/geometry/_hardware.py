@@ -1,10 +1,10 @@
 """Resolve support details against the equipment selected for each installation."""
 
 from collections.abc import Iterator
-from dataclasses import replace
 from typing import Any
 
-from openline.hardware import DiscString, Mounting, WireFitting
+from openline._installation import matches, mountings
+from openline.hardware import DiscString, Mounting
 from openline.lines import Line
 from openline.structures import Structure, Tower
 from openline.structures.geometry import Face, TransversePoint, apart
@@ -13,44 +13,7 @@ from openline.structures.supports import Support
 
 from ._model import Item, Segment
 from ._placement import Placement
-from ._span import phases
 from ._structure import between, point
-
-
-def mountings(
-    design: Structure[Any] | Line,
-) -> dict[int, tuple[Mounting, str | None]]:
-    """Bind equipment by support, independently of circuit order or phase names."""
-    if isinstance(design, Structure):
-        drawn = design.mountings if isinstance(design, Tower) else ()
-        return {
-            i: (replace(drawn[i], at=s) if drawn else Mounting(at=s), None)
-            for i, s in enumerate(design.supports)
-        }
-
-    found: dict[int, tuple[Mounting, str | None]] = {}
-    supports = design.structure.supports
-
-    def add(unit: Mounting, phase: str | None) -> None:
-        index = supports.index(unit.at)
-        if index in found:
-            raise ValueError("a support cannot carry two wire assemblies")
-        found[index] = unit, phase
-
-    for label, phase in phases(design):
-        for support in phase.supports:
-            add(
-                Mounting(
-                    at=support,
-                    insulator=phase.insulator,
-                    yoke=phase.yoke,
-                    conductor=phase.conductor,
-                ),
-                label,
-            )
-    for shield in design.shields:
-        add(Mounting(at=shield.support, conductor=shield.conductor), None)
-    return found
 
 
 def _aligned(at: Support, to: Support, shift: Placement) -> bool:
@@ -64,21 +27,6 @@ def _aligned(at: Support, to: Support, shift: Placement) -> bool:
             for a, b in zip(at.mounts, to.mounts, strict=True)
         )
     )
-
-
-def _matches(part: Component, drawn: Mounting, selected: Mounting) -> bool:
-    # A nominal diameter alone cannot identify the conductor a clamp was drawn for.
-    same_wire = drawn.conductor is not None and drawn.conductor == selected.conductor
-    if part.owner is Owner.SHIELD:
-        return same_wire
-    if isinstance(part.fitting, WireFitting) and not same_wire:
-        return False
-    if part.owner is Owner.STRING:
-        return drawn.insulator is not None and drawn.insulator == selected.insulator
-    if part.owner is Owner.YOKE:
-        return drawn.yoke is not None and drawn.yoke == selected.yoke
-    # The span supplies its own wires and accessories in place of the drawn stubs.
-    return False
 
 
 def _shapes(part: Component, phase: str | None, shift: Placement | None = None) -> Iterator[Item]:
@@ -186,7 +134,7 @@ def fittings(structure: Structure[Any], line: Line | None = None) -> Iterator[It
                 if index not in selected:
                     continue
                 choice, label = selected[index]
-                if not _matches(part, original, choice):
+                if not matches(part, original, choice):
                     continue
             yield from _shapes(part, label, shift)
             if not isinstance(part.attachment, Stay):

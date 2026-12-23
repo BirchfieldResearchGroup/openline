@@ -11,8 +11,8 @@ from html import escape
 from itertools import pairwise
 from typing import Any, NamedTuple
 
+from openline._installation import mountings
 from openline.geometry import Segment as Axis
-from openline.geometry._hardware import mountings
 from openline.geometry._structure import davit_axis, outline, sections, shafts
 from openline.hardware import DiscString, InsulatorString, Yoke
 from openline.lines import Line

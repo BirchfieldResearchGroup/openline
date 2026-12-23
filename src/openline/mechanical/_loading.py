@@ -7,8 +7,11 @@ from typing import Any
 import numpy as np
 
 from openline import units as u
+from openline._installation import compatible, matches, mountings
+from openline.hardware import Mounting
 from openline.structures import Tower
 from openline.structures._spatial import Array
+from openline.structures.schedule import Owner
 
 from ._errors import Unresolved
 from ._mass import Seat, masses
@@ -38,6 +41,54 @@ class Loading:
     strain: dict[str, float]
     concentrated: dict[str, dict[float, Array]] = field(default_factory=dict)
     spans: Spans | None = None
+    omitted: frozenset[str] = frozenset()
+
+
+def omitted(tower: Tower[Any], case: LoadCase | Combination) -> frozenset[str]:
+    """Span accessories replace drawing stubs even for a released termination."""
+    cases = case.cases if isinstance(case, Combination) else ((1.0, case),)
+    selected: dict[int, Mounting] = {}
+    for f, group in cases:
+        for a in group.loads:
+            if not f or not isinstance(a, SpanLoad):
+                continue
+            if a.line.structure != tower:
+                raise ValueError("the span belongs to a different structure")
+            for i, (unit, _) in mountings(a.line).items():
+                if i in selected and not compatible(selected[i], unit):
+                    raise Unresolved(
+                        [
+                            Issue(
+                                support=unit.at,
+                                reason="compatible string and yoke on adjacent spans",
+                            )
+                        ]
+                    )
+                selected[i] = unit
+    if not selected:
+        return frozenset()
+    drawn = tower.mountings or tuple(Mounting(at=s) for s in tower.supports)
+    missing = set()
+    replacements: set[int] = set()
+    for mark, c in tower.components.items():
+        idx = c.support
+        if idx is None or c.owner in (Owner.TOWER, Owner.FOUNDATION):
+            continue
+        if idx not in selected or not matches(c, drawn[idx], selected[idx]):
+            missing.add(mark)
+            if idx in selected and c.owner in (Owner.STRING, Owner.YOKE, Owner.SHIELD):
+                replacements.add(idx)
+    if replacements:
+        raise Unresolved(
+            [
+                Issue(
+                    support=tower.supports[idx],
+                    reason="installed hardware schedule for the selected wire and mounting",
+                )
+                for idx in sorted(replacements)
+            ]
+        )
+    return frozenset(missing)
 
 
 def resolve(tower: Tower[Any], case: LoadCase | Combination) -> Loading:
@@ -53,7 +104,7 @@ def resolve(tower: Tower[Any], case: LoadCase | Combination) -> Loading:
     materials = {p.mark: s.material for s in tower.schedules for p in s.pieces}
     joints = {j.mark: j for j in tower.connections}
     cases = case.cases if isinstance(case, Combination) else ((1.0, case),)
-    loading = Loading(forces, movement, line, strain, concentrated)
+    loading = Loading(forces, movement, line, strain, concentrated, omitted=omitted(tower, case))
     ice = next((a for f, c in cases if f for a in c.loads if isinstance(a, Ice)), None)
     for factor, group in cases:
         if not factor:
@@ -61,7 +112,7 @@ def resolve(tower: Tower[Any], case: LoadCase | Combination) -> Loading:
         for load in group.loads:
             if isinstance(load, SelfWeight):
                 try:
-                    members, items, carried, suspended = masses(tower)
+                    members, items, carried, suspended = masses(tower, loading.omitted)
                     for seat, total in suspended.items():
                         equipment[seat][2] -= factor * u.GRAVITY * total
                     for mark, rows in carried.items():
@@ -80,8 +131,6 @@ def resolve(tower: Tower[Any], case: LoadCase | Combination) -> Loading:
                 for mark, total in items.items():
                     forces[mark][2] -= factor * u.GRAVITY * total
             elif isinstance(load, SpanLoad):
-                if load.line.structure != tower:
-                    raise ValueError("the span belongs to a different structure")
                 actions.append((factor, load))
             elif isinstance(load, Equipment):
                 if load.support not in tower.supports:

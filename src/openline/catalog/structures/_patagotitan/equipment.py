@@ -8,6 +8,8 @@ import numpy as np
 from openline import units as u
 from openline.catalog.conductors.astm import a475_hs
 from openline.catalog.conductors.astm.b232 import TERN
+from openline.catalog.hardware.damper import STOCKBRIDGE_1_2
+from openline.hardware import Clamp
 from openline.materials import Concrete, Steel, StructuralSteel
 from openline.structures._spatial import xyz
 from openline.structures.connections import Connection, Inventory
@@ -25,6 +27,7 @@ from openline.structures.schedule import (
     Stay,
     Tube,
 )
+from openline.structures.sections import Pipe
 from openline.structures.supports import Support, Wire
 
 
@@ -67,7 +70,69 @@ def components(raw: Inventory, supports: tuple[Support, ...]) -> tuple[Component
     items = raw.by_mark
     purchased = {"disc": u.kg(8.5), "clamp": u.kg(5), "damper weight": u.kg(2)}
 
+    # Proposed assembly areas. Small fittings are included in the parent
+    # allowance or frame drag. New drawing items require a decision here.
+    areas = {
+        "disc": 0.051,
+        "bundle yoke": 1.25,
+        "shield clamp": 0.20,
+        "guard wire": 0.05,
+        "damper clamp": 0.035,
+    }
+    included = {
+        "bolt",
+        "gusset",
+        "armour rod",
+        "step bolt",
+        "splice plate",
+        "clip plate",
+        "ring filler",
+        "wire stub",
+        "clamp",
+        "filler plate",
+        "damper weight",
+        "hanger channel",
+        "adjustable link",
+        "link pin",
+        "grading ring arm",
+        "ring arm",
+        "yoke pin",
+        "fork head plate",
+        "damper cable",
+        "guard arm",
+        "guard plate",
+        "waist plate",
+        "hanger plate",
+        "V-yoke plate",
+        "shield bracket",
+        "socket clevis",
+        "clevis pin",
+        "socket barrel",
+        "ball",
+        "ball eye",
+        "shackle",
+        "grading ring",
+        "bundle shield ring",
+        "drilled pier",
+        "plan gusset",
+        "bonding lead",
+        "ground rod",
+        "ground connector",
+        "bonding plate",
+        "yoke neck",
+        "tip plate",
+        "peak cap",
+        "bracket pin",
+    }
+
     def assign(item: Component) -> Component:
+        item = replace(item, area=u.m2(0 if item.name in included else areas[item.name]))
+        if item.owner is Owner.ARMOUR:
+            item = replace(item, group="Armour")
+        if item.owner is Owner.SHIELD and isinstance(item.fitting, Clamp):
+            item = replace(item, fitting=Clamp(diameter=a475_hs.IN_1_2.diameter))
+        if item.owner is Owner.DAMPER:
+            item = replace(item, fitting=STOCKBRIDGE_1_2)
         if item.material is Steel:
             item = replace(item, material=StructuralSteel)
         if item.material is Concrete:
@@ -100,6 +165,9 @@ def components(raw: Inventory, supports: tuple[Support, ...]) -> tuple[Component
 
 def stays(joints: tuple[Connection, ...], supports: tuple[Support, ...]) -> tuple[Component, ...]:
     """Four insulated, pin-ended push-pull links at each phase."""
+    core = Pipe(u.mm(210), u.mm(20))
+    radius = core.diameter / 2
+    housing = radius + u.mm(15)
     points = {j.mark: j.point for j in joints}
     result = []
     for n, anchors in enumerate(
@@ -120,9 +188,10 @@ def stays(joints: tuple[Connection, ...], supports: tuple[Support, ...]) -> tupl
                     (u.mm(0), u.mm(0)),
                     (u.mm(18), u.mm(700)),
                     (u.mm(45), u.mm(900)),
-                    (u.mm(45), u.m(2)),
-                    (u.mm(120), u.m(2)),
-                    (u.mm(120), length),
+                    (housing, u.mm(900)),
+                    (housing, length - u.mm(900)),
+                    (u.mm(65), length - u.mm(900)),
+                    (u.mm(65), length),
                     (u.mm(0), length),
                 ),
             )
@@ -136,7 +205,8 @@ def stays(joints: tuple[Connection, ...], supports: tuple[Support, ...]) -> tupl
                     phase=phase,
                     shapes=(shape,),
                     mass=u.kg(260),
-                    attachment=Stay(mark, u.kn_per_m(2000)),
+                    area=u.m2(2.5),
+                    attachment=Stay(mark, u.kn_per_m(2000), core=core),
                 )
             )
     return tuple(result)

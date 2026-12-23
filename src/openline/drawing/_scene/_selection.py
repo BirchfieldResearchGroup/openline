@@ -9,7 +9,7 @@ from openline.hardware import Fitting
 from openline.lines import Line
 from openline.records import Missing
 from openline.structures import Tower
-from openline.structures.connections import Connection
+from openline.structures.connections import Connection, Hole
 from openline.structures.geometry import Point
 from openline.units import Length, m
 
@@ -50,6 +50,7 @@ class Index:
         self.by_station: dict[Length, set[Key]] = defaultdict(set)
         self.by_connection: dict[str, set[Key]] = defaultdict(set)
         self.joints: list[Joint] = []
+        self.holes: dict[str, list[Hole]] = defaultdict(list)
         for key, items in self.parts.items():
             first = items[0]
             self.by_mark[first.mark].add(key)
@@ -63,6 +64,9 @@ class Index:
             stations: tuple[Length | None, ...] = (
                 (None,) if self.span is None else (m(0), self.span)
             )
+            for connection in structure.connections:
+                for hole in connection.holes:
+                    self.holes[hole.part].append(hole)
             for station in stations:
                 for joint in structure.connections:
                     marks = (*(e.member for e in joint.members), *joint.parts, *joint.bolts)

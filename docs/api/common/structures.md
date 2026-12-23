@@ -81,7 +81,21 @@ only. Apply these locations to the component's `attachment` field.
 For a pin-ended restraint, set `attachment=Stay("J4", u.kn_per_m(2000))`
 on a string component. The stay connects J4 to the suspended seat, with
 zero force at its installed length. It carries tension and compression.
-Each end takes half the weight, wind and ice.
+Each end takes half the weight, wind and ice. For buckling, specify the
+load-bearing section with `core=Pipe(u.mm(210), u.mm(20))`. The spring
+stiffness represents the complete assembly, including compliant ends.
+
+Give each incidence its installed `welds`. A `Weld(start, end, throat=u.mm(6))`
+runs between two points in structure coordinates. Use effective lengths
+and throats from the fabrication detail.
+
+`drilling.drill(inventory, pieces, clearance=u.mm(2))` cuts the marked
+layers crossed by a shank axis and extends short grips to the outer faces.
+`drilling.conflicts(tower)` also searches nearby plates, members and
+reinforcement at other joints. Check head and nut clearance separately.
+
+```{openline:api} openline.structures.drilling
+```
 
 ## Suspension towers
 

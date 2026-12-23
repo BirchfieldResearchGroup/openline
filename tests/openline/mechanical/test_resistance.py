@@ -15,6 +15,7 @@ from openline.structures import Ground, Tower
 from openline.structures.connections import (
     Attachment,
     BoltGroup,
+    Brace,
     Connection,
     Hole,
     Incidence,
@@ -476,25 +477,26 @@ def test_panel_end_moments_include_physical_bracing_only() -> None:
         mark="J",
         name="Brace",
         point=_point(2.5),
-        members=(Incidence("P", "through", attachment=Attachment.PINNED),),
+        members=(
+            Incidence(
+                "P",
+                "through",
+                attachment=Attachment.PINNED,
+                brace=Brace(major=u.kn_per_m(5), minor=u.kn_per_m(5), force=u.kn(1)),
+            ),
+        ),
     )
     frame = replace(frame, inventory=Inventory(connections=(*frame.connections, mid)))
     load = mech.LoadCase(name="Panels", loads=(*_pull(-1).loads, mech.Load(joint="J", up=u.kn(-1))))
     result = mech.analyze(frame, load, divisions=2)
     b = asce10.Member(
-        mark="P",
-        slenderness=100,
-        role="brace",
-        bracing=(u.m(2.5),),
-        bending=asce10.Bending(lengths=(u.m(2.5),) * 2, cm=(1.0, 1.0)),
+        mark="P", effective=(1.0, 1.0), role="brace", bending=asce10.Bending(cm=(1.0, 1.0))
     )
-
-    def end_ratio(rule: asce10.Member) -> float:
-        checks = asce10.check(result, basis=asce10.Basis(members=(rule,)))
-        row = next(c for c in checks.checks if c.clause == "3.12-2")
-        assert row.utilization is not None
-        return row.utilization
-
-    assert end_ratio(b) > end_ratio(replace(b, bracing=()))
-    with pytest.raises(ValueError, match="through connection"):
-        end_ratio(replace(b, bracing=(u.m(1.25),)))
+    checks = asce10.check(result, basis=asce10.Basis(members=(b,))).checks
+    ends = [dict(c.inputs) for c in checks if c.clause == "3.12-2"]
+    assert len(ends) == 2
+    assert [d["Panel start"] for d in ends] == [u.m(0), u.m(2.5)]
+    assert all(d["Minor KL"] == u.m(2.5) for d in ends)
+    assert any(c.rule == "Minor brace stiffness" and c.status == "fail" for c in checks)
+    with pytest.raises(ValueError, match="K factors"):
+        replace(b, slenderness=100.0)

@@ -122,7 +122,7 @@ def test_schedule_totals_group_the_four_legs_and_two_peaks_once() -> None:
     )
     joints = blocks["Physical connections"].rows
     assert sum(int(row[1]) for row in joints) == len(PATAGOTITAN.connections)
-    assert sum(int(row[2]) for row in joints) == 4600
+    assert sum(int(row[2]) for row in joints) == 2912
 
 
 def test_independently_documented_truss_faces_keep_their_own_members() -> None:

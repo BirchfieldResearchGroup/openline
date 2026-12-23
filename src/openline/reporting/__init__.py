@@ -21,9 +21,11 @@ class Report:
     revision: str
     drawings: tuple[Drawing, ...]
     _tables: tuple[Table, ...]
+    _source: Study | Response
+    _checks: tuple[Checks, ...]
 
     def save(self, path: str | PathLike[str]) -> None:
-        """Write HTML, PDF or tabular CSV. PDF requires openline[reports]."""
+        """Write HTML, PDF, CSV or ZIP. PDF requires openline[reports]."""
         from . import _write
 
         target = Path(path)
@@ -34,8 +36,12 @@ class Report:
                 _write.csv(self, target)
             case ".pdf":
                 _write.pdf(self, target)
+            case ".zip":
+                from ._archive import save
+
+                save(self, target)
             case _:
-                raise ValueError("use a .html, .pdf or .csv file extension")
+                raise ValueError("use a .html, .pdf, .csv or .zip file extension")
 
 
 def structural(
@@ -80,4 +86,6 @@ def structural(
             )
             if t.rows
         ),
+        source,
+        checks,
     )

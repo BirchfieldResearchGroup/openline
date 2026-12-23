@@ -79,8 +79,9 @@ that end. A release calculation excludes impact and transient forces.
 
 The wire model uses a uniform load and one centerline per bundle. Each
 wire carries its own tension. Strings are inextensible, the yoke is rigid,
-and the joints turn freely. Intermediate dampers, spacers and hardware
-weight are separate from the wire forces. Use `SelfWeight()` for the
+and the joints turn freely. Each fitted spacer and damper contributes
+its share of gravity, drag and ice to the span ends. A position alone
+can be drawn but gives no mechanical load. Use `SelfWeight()` for the
 scheduled masses and `Equipment(support, up=u.n(-700))` for an additional
 known load at the bundle center. Count each item once.
 
@@ -100,7 +101,9 @@ the load must change there. Drag uses the wind component normal to each
 member and the installed profile. Ice coats the outer perimeter of round
 and convex sections and both legs of angles.
 
-Give projected `areas` on `Wind` and ice `volumes` on `Ice` as pairs of
+A component's `area` gives its projected exposure. Ice covers two faces
+and `Ice.area_factor` scales the iced area for drag. Override individual
+`areas` on `Wind` and ice `volumes` on `Ice` with pairs of
 component mark and quantity. Give zero for an excluded component. Exposure
 scales these loads at the component attachment. Supply your own drag,
 shielding and site factors. The loads describe the specified conditions
@@ -114,8 +117,22 @@ adjacent spans on a proposed 765 kV suspension tower. Its 580 angles meet
 at 704 joints, including 24 added for the analysis. Read
 `PATAGOTITAN.assumptions` before using the results. The example checks
 resized angles, reinforced attachments and four insulated stays per phase
-under 17 static cases. The assumed attachment strengths, hardware limits,
-foundation capacities and site loads still need project verification.
+under 17 static cases. The example uses trial soil values, fitted steel
+connections and assumed stay properties. A pass covers the listed checks
+and loads only. Site loads, actual fittings and fabrication details need
+independent engineering review.
+
+`LineLoads(back, ahead, drag=1.8)` applies one weather state to both spans
+and the structure. Use `loads.case("Wind", wind=wind)` or `loads.releases()`.
+`Factors.apply(cases)` returns combinations with your gravity, wind, ice and
+span factors. A span factor multiplies the complete wire-end action.
+Use the governing project load combinations and coefficients.
+
+For a monotone check, `ratings.structural(evaluate, lower=low, upper=high,
+tolerance=step)` brackets a passing and failing trial. The evaluator rebuilds
+a study at the requested speed, span, ice thickness or tension and returns
+all relevant `Checks`. A missing result stops the search. A bracket applies
+only to the input range and the checks supplied.
 
 `response.iterations` records the corrections at each load step.
 `response.force_error` and `response.moment_error` measure the largest
@@ -167,9 +184,18 @@ actions to the base in structure coordinates.
 Pass a first-order `preload` to `buckling` to hold one loading fixed as
 another increases. Pass it to `modes` for initial stress in the stiffness.
 Use the same structure and mesh. The eigenproblems require bilateral
-members, linear ground stiffness and loads independent of wire movement.
+members and linear ground stiffness. The wire and suspension tangent
+is frozen at one solved first-order equilibrium. Buckling factors scale
+member stresses. A wind-speed change requires a new equilibrium.
 Each vibration mode includes effective mass across, along and up for
 uniform base translation. Check mesh convergence separately.
+
+For a sudden release, `mechanical.transient(before, after, step=u.seconds(0.001),
+steps=2000, damping=0.02, frequency=u.hz(1), members=("B1",))` integrates
+the first-order frame from rest using implicit midpoint steps. The specified
+damping ratio applies at that frequency. Check time-step convergence. This
+models a tower with condensed support stiffness and lumped equipment masses.
+Wire inertia, impact and travelling conductor waves require separate analysis.
 
 ## Calculation reports
 
@@ -183,6 +209,7 @@ report = reporting.structural(
     drawings=(drawing.loads(governing), drawing.member(governing, "B1")),
 )
 report.save("portal.html")
+report.save("portal.zip")
 ```
 
 With checks, use `reporting.structural(study, strength, service, soil)` for
@@ -190,17 +217,25 @@ results from the same study. Set `summary=True` for a short report with
 the model assumptions, case outcomes, governing ratios and checks without
 results. The full report keeps each
 combination, its convergence history, simultaneous cuts, reactions and
-check inputs. CSV identifies every value by table, row and field. For PDF,
+check inputs. ZIP includes the unabridged checks, drilling, welds, reinforcement,
+stay sections, forces and components even with a summary book.
+CSV identifies every value by table, row and field. For PDF,
 install `openline[reports]`. See `examples/lines/benchmark.py` for a
 hand calculation and `examples/lines/coupled.py` for a suspended conductor.
 
 ```{openline:api} openline.reporting
 ```
 
+To rebuild the example in a development checkout, run
+`python tools/patagotitan.py`. For an offline viewer, first run
+`npm pack @google/model-viewer@4.4.0 --ignore-scripts` and pass the local
+package with `--viewer google-model-viewer-4.4.0.tgz`. Results go to
+`dist/structural` by default. Use `--out` for a different folder.
+
 ## Loads and calculations
 
 ```{openline:api} openline.mechanical
-:order: mass masses weight stiffness modulus expansion strength strung tension sag connectivity Connectivity takeoff Takeoff TakeoffItem readiness analyze study envelope modes buckling Load LoadCase Combination Distributed Movement Pretension SelfWeight SpanLoad WirePull Equipment Exposure Wind Ice TemperatureChange Instability Nonconvergence
+:order: mass masses weight stiffness modulus expansion strength strung tension sag connectivity Connectivity takeoff Takeoff TakeoffItem readiness analyze study envelope modes buckling transient Sample Load LoadCase LineLoads Factors Combination Distributed Movement Pretension SelfWeight SpanLoad WirePull Equipment Exposure Wind Ice TemperatureChange Instability Nonconvergence
 ```
 
 ## Results

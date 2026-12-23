@@ -17,7 +17,7 @@ from openline.structures.supports import Support
 __all__ = ["Check", "Checks", "Group", "Status"]
 
 type Kind = Literal["case", "member", "connection", "foundation", "joint", "support"]
-type Value = u.Force | u.Moment | u.Length | u.Angle | u.Stress | float
+type Value = u.Force | u.Moment | u.Length | u.Angle | u.Stress | u.ForcePerLength | float
 type Inputs = tuple[tuple[str, u.Quantity[Any] | float | str], ...]
 
 

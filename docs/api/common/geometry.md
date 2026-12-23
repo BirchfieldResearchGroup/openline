@@ -22,6 +22,12 @@ displaced axes with the original framing. The same scale on
 `drawing.scene(tower).deformed(response, scale=10)` gives a GLB of the member
 centerlines. Use the original scene for fabrication exports.
 
+STEP includes the scheduled bores. The display mesh shows the outside
+geometry. `geometry.strike(response, "A")` checks local live hardware
+against displaced steel. The recovered member curves translate each
+section, and the shown wire ends follow the seat. Check full-span
+blowout and section twist separately.
+
 ## Geometry
 
 ```{openline:api} openline.geometry
