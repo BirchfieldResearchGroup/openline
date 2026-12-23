@@ -4,7 +4,7 @@ from typing import NamedTuple
 
 from openline import materials as mat
 from openline.geometry import Item
-from openline.structures.schedule import Bolt
+from openline.structures.schedule import Bolt, Revolution
 
 
 class Finish(NamedTuple):
@@ -31,6 +31,7 @@ _GROUPS = {
     "Accessories": Finish("Accessory", 0xAF5320, 0.1, 0.52),
     "Insulators": Finish("Insulator", 0x16867C, 0.05, 0.31),
 }
+_HOUSING = Finish("Insulated housing", 0xDAE1DD, 0.0, 0.36)
 _BOLT = Finish("Fastener", 0x405C6B, 0.46, 0.43)
 _UNKNOWN = Finish("Unspecified", 0x587487, 0.0, 0.6)
 
@@ -38,6 +39,8 @@ _UNKNOWN = Finish("Unspecified", 0x587487, 0.0, 0.6)
 def finish(item: Item) -> Finish:
     if isinstance(item.shape, Bolt):
         return _BOLT
+    if item.group == "Stays" and item.material is None:
+        return _HOUSING if isinstance(item.shape, Revolution) else _STEEL
     if item.group in _GROUPS and (item.material is None or issubclass(item.material, mat.Steel)):
         return _GROUPS[item.group]
     if item.material is not None:

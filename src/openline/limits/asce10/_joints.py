@@ -3,84 +3,36 @@
 One elastic pattern per incidence uses all bolts actually crossing that member.
 Every shared bolt is checked for the sum of the magnitudes of the participating
 demands. Check installed welds independently for the full and residual actions.
-Reinforcement is checked
-independently for the entire transfer without adding its strength to the bolts.
+Check reinforcement for the entire transfer without credit for bolt strength.
 """
 
 import math
 from collections import defaultdict
 from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 
 from openline import units as u
+from openline.materials import Material
 from openline.mechanical.results import ConnectionResult, Response
-from openline.records import Record
+from openline.records import Missing
 from openline.structures import Tower
 from openline.structures._spatial import Array, unit, xyz
 from openline.structures.connections import Connection, Hole
-from openline.structures.schedule import Bolt, Prism, Revolution
+from openline.structures.drilling import intervals
+from openline.structures.schedule import Bolt, Prism, Revolution, Solid
 from openline.structures.sections import Pipe
 
-from .._validation import positive
 from ..results import Check, Inputs
-from ._equations import bearing, block_shear, bolt_stress_area
+from . import _connections
+from ._connections import Joints, TransferLimit
+from ._equations import block_shear
+from ._fasteners import Installed, Layer
 from ._pattern import Pattern, Row, ligament, pattern, weld_group
 from ._pattern import rows as rupture_rows
-
-
-class Joints(Record):
-    """Project stresses on installed bolt groups, welds and reinforcement.
-
-    The supplied tension and shear stresses apply to thread stress area.
-    Use the scheduled effective weld runs and full penetration at tube ends.
-    """
-
-    shear: u.Stress
-    tension: u.Stress
-    bolt_ultimate: u.Stress
-    plate_yield: u.Stress
-    plate_ultimate: u.Stress
-    weld: u.Stress
-    bending: u.Stress
-    diameter_ratio: float
-    fit: u.Length
-    """Maximum permitted gap or overlap between bearing faces."""
-    prying: float
-
-    def __post_init__(self) -> None:
-        positive(
-            u.Stress,
-            self.shear,
-            self.tension,
-            self.bolt_ultimate,
-            self.plate_yield,
-            self.plate_ultimate,
-            self.weld,
-            self.bending,
-        )
-        positive(u.Length, self.fit)
-        if (
-            not 0 < self.diameter_ratio < math.inf
-            or not 1 <= self.prying < math.inf
-            or self.plate_ultimate < self.plate_yield
-        ):
-            raise ValueError("invalid plate strengths, tube slenderness or prying multiplier")
-
-
-@dataclass(frozen=True)
-class _Bolt:
-    axis: Array
-    shear: float
-    tension: float
-    bearing: float
-    tear: float
-    block: float
-    part: str
-    layers: int
-    gap: float
 
 
 @dataclass(frozen=True)
@@ -91,28 +43,17 @@ class _Path:
     tube: Revolution | None
 
 
-def _stack(bolt: Bolt, holes: list[Hole]) -> float:
-    axis = unit(xyz(bolt.end) - xyz(bolt.start))
-    start = xyz(bolt.start)
-    lengths = sorted(
-        tuple(sorted(float((xyz(p) - start) @ axis) for p in (h.start, h.end))) for h in holes
-    )
-    cursor = 0.0
-    error = 0.0
-    for a, b in lengths:
-        error = max(error, abs(a - cursor))
-        cursor = max(cursor, b)
-    return max(error, bolt.grip.si - cursor)
-
-
 @dataclass
 class Joint:
     mark: str
     origin: Array
-    bolts: dict[str, _Bolt]
+    bolts: dict[str, Installed]
     paths: dict[str, _Path]
-    blocks: list[tuple[str, Row, u.Force]]
+    blocks: list[tuple[str, Row, u.Force | None]]
     design: Joints
+    joint: Connection
+    grades: Mapping[str, type[Material]]
+    details: Mapping[tuple[str, str], _connections.Connection | TransferLimit]
 
     @classmethod
     def build(
@@ -120,6 +61,8 @@ class Joint:
         tower: Tower[Any],
         joint: Connection,
         d: Joints,
+        grades: Mapping[str, type[Material]],
+        details: Mapping[tuple[str, str], _connections.Connection | TransferLimit],
         drilled: Mapping[str, tuple[Hole, ...]],
     ) -> "Joint":
         holes: dict[str, list[Hole]] = defaultdict(list)
@@ -129,75 +72,60 @@ class Joint:
             if h.bolt:
                 holes[h.bolt].append(h)
                 centers[h.part][h.bolt] = (xyz(h.start) + xyz(h.end)) / 2
+        # A whole-attachment resistance replaces its detailed load path.
+        # A shared bolt or plate must be assessed under the complete group.
+        covered = {
+            i.member
+            for i in joint.members
+            if isinstance(details.get((joint.mark, i.member)), TransferLimit)
+        }
+        excluded = {key for mark in covered for key in centers[mark]}
+        for mark, group in centers.items():
+            if not excluded.isdisjoint(group) and (
+                (mark in tower.pieces and mark not in covered) or not excluded.issuperset(group)
+            ):
+                raise ValueError(f"partial transfer limit on shared part {mark} at {joint.mark}")
         bolts = {}
         for name in joint.bolts:
+            if name in excluded:
+                continue
             (bolt,) = (s for s in tower.components[name].shapes if isinstance(s, Bolt))
-            diameter = bolt.diameter
-            # Proposed coarse metric pitches, in mm.
-            pitch = {
-                12.0: 1.75,
-                14: 2.0,
-                16: 2.0,
-                18: 2.5,
-                20: 2.5,
-                22: 2.5,
-                24: 3.0,
-                27: 3.0,
-                30: 3.0,
-            }.get(round(diameter.to(u.mm), 6))
-            if pitch is None:
-                raise ValueError(f"specify thread pitch for {name}")
-            area = bolt_stress_area(diameter, pitch=u.mm(pitch)).si
-            capacities = []
+            layers = []
             for hole in holes[name]:
                 part = hole.part
-                shape = (
-                    tower.pieces[part].solid
-                    if part in tower.pieces
-                    else tower.components[part].shapes[0]
-                )
+                shape: Solid
+                if part in tower.pieces:
+                    shape = tower.pieces[part].solid
+                else:
+                    shapes = tower.components[part].shapes
+                    if len(shapes) == 1:
+                        shape = shapes[0]
+                    else:
+                        center = (xyz(hole.start) + xyz(hole.end)) / 2
+                        station = float(
+                            (center - xyz(bolt.start)) @ unit(xyz(bolt.end) - xyz(bolt.start))
+                        )
+                        matches = [
+                            s
+                            for s in shapes
+                            if any(a <= station <= b for a, b in intervals(s, bolt))
+                        ]
+                        if len(matches) != 1:
+                            raise ValueError(f"ambiguous drilled layer on {part}")
+                        shape = matches[0]
                 gap, t = ligament(hole, shape, drilled[part])
                 if isinstance(shape, Prism):
                     flats[part].append((hole, gap, t))
-                seat = (
-                    bearing(
-                        diameter, thickness=u.m(t), plate=d.plate_ultimate, bolt=d.bolt_ultimate
-                    ).si
-                    if t
-                    else 0.0
-                )
-                # Shortest single-bolt ligament, no credit for neighboring material.
-                tear = 2 * t * gap * d.shear.si
-                block = (
-                    block_shear(
-                        shear=u.m2(2 * t * gap),
-                        tension=u.m2(t * gap),
-                        yield_strength=d.plate_yield,
-                        ultimate_strength=d.plate_ultimate,
-                    ).si
-                    if gap * t > 0
-                    else 0.0
-                )
-                capacities.append((seat, tear, block, part))
-            layers = len({h.part for h in holes[name]})
-            seat, tear, block, part = min(
-                capacities, key=lambda row: min(row[:3]), default=(0.0, 0.0, 0.0, "")
-            )
-            bolts[name] = _Bolt(
-                unit(xyz(bolt.end) - xyz(bolt.start)),
-                area * d.shear.si,
-                area * d.tension.si,
-                min((x[0] for x in capacities), default=0.0),
-                min((x[1] for x in capacities), default=0.0),
-                min((x[2] for x in capacities), default=0.0),
-                part,
-                layers,
-                _stack(bolt, holes[name]),
+                layers.append(Layer(part, t, gap, grades.get(part)))
+            bolts[name] = Installed.build(
+                bolt, tower.components[name].material, holes[name], layers, d
             )
         origin = xyz(joint.point)
         paths = {}
         for incidence in joint.members:
             mark = incidence.member
+            if mark in covered:
+                continue
             tube: Revolution | None = None
             if incidence.reinforcement:
                 (solid,) = tower.components[incidence.reinforcement].shapes
@@ -213,27 +141,32 @@ class Joint:
         blocks = []
         for part, layer in flats.items():
             for row in rupture_rows(layer):
-                capacity = (
-                    block_shear(
-                        shear=u.m2(row.shear),
-                        tension=u.m2(row.tension),
-                        yield_strength=d.plate_yield,
-                        ultimate_strength=d.plate_ultimate,
-                    )
-                    if row.shear > 0 and row.tension > 0
-                    else u.n(0)
-                )
+                grade = grades.get(part)
+                capacity = None
+                if grade:
+                    with suppress(Missing):
+                        capacity = (
+                            block_shear(
+                                shear=u.m2(row.shear),
+                                tension=u.m2(row.tension),
+                                yield_strength=grade.yield_strength,
+                                ultimate_strength=grade.ultimate_strength,
+                            )
+                            if row.shear > 0 and row.tension > 0
+                            else u.n(0)
+                        )
                 blocks.append((part, row, capacity))
-        return cls(joint.mark, origin, bolts, paths, blocks, d)
+        return cls(joint.mark, origin, bolts, paths, blocks, d, joint, grades, details)
 
-    def assess(self, response: Response, actions: ConnectionResult) -> list[Check]:
+    def assess(
+        self, response: Response, actions: ConnectionResult, redundant: set[str]
+    ) -> list[Check]:
         rows = []
         d = self.design
         case = response.case.name
         demands: dict[str, Array] = defaultdict(lambda: np.zeros(2))
         for transfer in actions.transfers:
             mark = transfer.member
-            path = self.paths[mark]
             load = transfer.load
             wrench = np.array(
                 [
@@ -246,10 +179,49 @@ class Joint:
                 ]
             )
             inputs: Inputs = (("Member", mark),)
-            for key, f in zip(path.group.bolts, path.group.forces @ wrench, strict=True):
+            detail = self.details.get((self.mark, mark))
+            if detail is not None:
+                rows.extend(
+                    _connections.assess(response, self.joint, transfer, self.grades[mark], detail)
+                )
+                if isinstance(detail, TransferLimit):
+                    continue
+            path = self.paths[mark]
+            forces = path.group.forces @ wrench
+            for key, f in zip(path.group.bolts, forces, strict=True):
                 axis = self.bolts[key].axis
-                normal = f @ axis
-                demands[key] += [np.linalg.norm(f - normal * axis), abs(normal) * d.prying]
+                normal = float(f @ axis)
+                shear = float(np.linalg.norm(f - normal * axis))
+                opening = abs(normal)
+                if detail:
+                    if detail.opening is not None:
+                        opening = normal if detail.opening == "forward" else -normal
+                    if normal and (detail.opening is None or opening < 0):
+                        rows.append(
+                            Check(
+                                kind="connection",
+                                case=case,
+                                mark=self.mark,
+                                rule="Contact",
+                                clause="4",
+                                load=load,
+                                inputs=(*inputs, ("Bolt", key)),
+                                reason="Verify contact and opening direction",
+                            )
+                        )
+                    rows.extend(
+                        _connections.distances(
+                            response,
+                            self.joint,
+                            transfer,
+                            self.grades[mark],
+                            detail,
+                            key,
+                            u.n(shear),
+                            mark in redundant,
+                        )
+                    )
+                demands[key] += [shear, max(0.0, opening)]
             residual = path.group.residual @ wrench
             if path.welds is not None:
                 tractions = path.welds @ np.column_stack((wrench, residual))
@@ -264,6 +236,7 @@ class Joint:
                         clause="Elastic line group",
                         demand=u.Stress(stress),
                         resistance=d.weld,
+                        reason=None if d.weld else "Specify weld resistance",
                         inputs=(
                             *inputs,
                             ("Runs", float(len(path.welds) // 2)),
@@ -272,7 +245,9 @@ class Joint:
                         ),
                     )
                 )
-            elif not path.group.bolts or not np.allclose(residual, 0, atol=1e-6):
+            elif np.any(wrench) and (
+                not path.group.bolts or not np.allclose(residual, 0, atol=1e-6)
+            ):
                 rows.append(
                     Check(
                         case=case,
@@ -286,6 +261,25 @@ class Joint:
                     )
                 )
             if path.tube:
+                if (
+                    d.shear is None
+                    or d.bending is None
+                    or d.weld is None
+                    or d.diameter_ratio is None
+                ):
+                    rows.append(
+                        Check(
+                            case=case,
+                            kind="connection",
+                            mark=self.mark,
+                            rule="Tube section",
+                            clause="Project reinforced transfer",
+                            load=load,
+                            inputs=inputs,
+                            reason="Specify tube and weld resistance",
+                        )
+                    )
+                    continue
                 tube = path.tube
                 pipe = tube.section
                 assert isinstance(pipe, Pipe)
@@ -327,16 +321,8 @@ class Joint:
                             ),
                         )
                     )
-        # Keep the governing bolt per rule at this joint. Every fastener participates in the search.
-        worst: dict[str, Check] = {}
-
-        def keep(row: Check) -> None:
-            current = worst.get(row.rule)
-            if current is None or (row.utilization or 0.0) > (current.utilization or 0.0):
-                worst[row.rule] = row
-
         for part, block, strength in self.blocks:
-            keep(
+            rows.append(
                 Check(
                     case=case,
                     kind="connection",
@@ -345,6 +331,7 @@ class Joint:
                     clause="Project straight shear path",
                     demand=u.n(sum(demands[key][0] for key in block.bolts)),
                     resistance=strength,
+                    reason=None if strength is not None else "Specify drilled part strength",
                     inputs=(
                         ("Part", part),
                         ("Bolts", ", ".join(block.bolts)),
@@ -354,45 +341,5 @@ class Joint:
                 )
             )
         for key, bolt in self.bolts.items():
-            shear, tension = demands[key]
-            data: Inputs = (
-                ("Bolt", key),
-                ("Part", bolt.part),
-                ("Shear", u.n(shear)),
-                ("Tension", u.n(tension)),
-                ("Layers", float(bolt.layers)),
-                ("Stack error", u.m(bolt.gap)),
-            )
-            checks = (
-                ("Bolt interaction", math.hypot(shear / bolt.shear, tension / bolt.tension), 1.0),
-                ("Grip fit", u.m(bolt.gap), d.fit),
-                ("Bearing", u.n(shear), u.n(bolt.bearing)),
-                ("Tear-out", u.n(shear), u.n(bolt.tear)),
-                ("Block shear", u.n(shear), u.n(bolt.block)),
-            )
-            for rule, demand, capacity in checks:
-                keep(
-                    Check(
-                        case=case,
-                        kind="connection",
-                        mark=self.mark,
-                        rule=rule,
-                        clause="Project drilled group",
-                        demand=demand,
-                        resistance=capacity,
-                        inputs=data,
-                    )
-                )
-            if bolt.layers < 2:
-                rows.append(
-                    Check(
-                        case=case,
-                        kind="connection",
-                        mark=self.mark,
-                        rule="Drilled layers",
-                        clause="Fastener through at least two parts",
-                        reason=f"Shank crosses {bolt.layers} assigned parts. See bolt inputs.",
-                        inputs=data,
-                    )
-                )
-        return [*rows, *worst.values()]
+            rows.extend(bolt.checks(self.mark, case, key, demands[key], d))
+        return rows

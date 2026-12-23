@@ -25,16 +25,18 @@ def structural[Q: Quantity[Any]](
     """Bisect one monotone pass-to-fail bracket, rebuilding all cases on every trial.
 
     Use a single physical variable such as wind speed, ice thickness, span or
-    tension. Missing checks or an unsolved case invalidate the bracket.
+    tension. Keep the structure, case names and design limits fixed.
+    The active rules can change as members go from tension to compression.
     """
     if type(lower) is not type(upper) or type(lower) is not type(tolerance):
         raise TypeError("use one physical dimension for a rating")
     if not 0 <= lower.si < upper.si < math.inf or not 0 < tolerance.si < math.inf:
         raise ValueError("specify an increasing nonnegative bracket and positive tolerance")
     count = 0
+    scope = None
 
     def trial(value: Q) -> Check:
-        nonlocal count
+        nonlocal count, scope
         count += 1
         result = evaluate(value)
         groups = (result,) if isinstance(result, Checks) else result
@@ -44,6 +46,20 @@ def structural[Q: Quantity[Any]](
             raise Missing(f"incomplete structural assessment at {value}")
         if any(g.source is not groups[0].source for g in groups):
             raise ValueError("combine checks for the same response or study")
+        cases = frozenset(r.case.name for r in groups[0].responses)
+        if any({c.case for c in g.checks} != cases for g in groups):
+            raise Missing(f"incomplete case coverage at {value}")
+        # Compare design inputs and evaluated items. A changing force sign may
+        # legitimately change which equations apply at the same member.
+        coverage = (
+            groups[0].structure,
+            cases,
+            tuple((g.basis, frozenset((c.case, c.kind, c.mark) for c in g.checks)) for g in groups),
+        )
+        if scope is None:
+            scope = coverage
+        elif coverage != scope:
+            raise Missing(f"structural rating coverage changed at {value}")
         return max(
             (c for g in groups for c in g.checks if c.utilization is not None),
             key=lambda c: (c.status == Status.FAIL, c.utilization or 0.0),

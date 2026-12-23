@@ -167,13 +167,13 @@ def test_component_marks_and_shapes() -> None:
     shapes = [shape for part in components.values() for shape in part.shapes]
     assert len(components) == 5283
     assert all(mark == part.mark for mark, part in components.items())
-    assert len(shapes) == 15003
+    assert len(shapes) == 15027
     assert Counter(map(type, shapes)) == {
         Bolt: 2912,
         Prism: 10482,
         Cylinder: 202,
         Revolution: 1016,
-        Tube: 391,
+        Tube: 415,
     }
     names = Counter(i.name for i in components.values())
     assert names["drilled pier"] == 4
@@ -490,6 +490,25 @@ def test_line_chooses_conductors_and_accessories_independently_of_the_tower() ->
         shields=shields,
         earth=Earth(u.ohm_m(100), 10),
     )
+    for degrees in (15, 35):
+        assembly = geometry.assemble(line, temperature=u.celsius(degrees))
+        rods = [
+            i.shape
+            for i in assembly.items
+            if i.name == "armour rod" and i.station == u.m(0) and isinstance(i.shape, Tube)
+        ]
+        assert len(rods) == 216
+        paths = np.array([[_xyz(p) for p in rod.path] for rod in rods])
+        for group in paths.reshape(18, 12, -1, 3):
+            centers = group.mean(axis=0)
+            seat = centers[len(centers) // 2]
+            wire = min(assembly.wires, key=lambda w: np.linalg.norm(_xyz(w.start) - seat))
+            for points, center in zip(group.transpose(1, 0, 2), centers, strict=True):
+                target = _xyz(wire.at(u.m(abs(center[1]))))
+                assert np.allclose(center[[0, 2]], target[[0, 2]], atol=1e-10, rtol=0)
+                radii = np.linalg.norm(points - center, axis=1)
+                assert np.allclose(radii, wire.radius.si + rods[0].radii[0].si, atol=1e-10, rtol=0)
+
     assert all(p.spacers == spacers for p in circuit.phases)
     assert all(s.dampers == dampers for s in line.shields)
     placed = [p for phase in circuit.phases for p in phase.held]
@@ -661,8 +680,12 @@ def test_each_phase_has_four_distinct_bridge_stays() -> None:
             if not isinstance(c.attachment, Stay) or c.support != tower.supports.index(phase):
                 continue
             link = c.attachment
-            (shape,) = c.shapes
+            shape, terminal, shoe = c.shapes
+            assert isinstance(shoe, Tube)
             assert isinstance(shape, Revolution)
+            assert isinstance(terminal, Tube)
+            assert link.terminals is not None
+            assert link.terminals.si == pytest.approx(2.09)
             assert shape.start == phase.point
             assert shape.end == joints[link.joint]
             assert link.stiffness == u.kn_per_m(2000)

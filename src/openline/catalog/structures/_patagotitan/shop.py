@@ -8,7 +8,6 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from openline import units as u
-from openline.materials import StructuralSteel
 from openline.structures._spatial import Array, basis, unit, xyz
 from openline.structures.connections import BoltGroup, Connection, Incidence, Inventory, Weld
 from openline.structures.geometry import Point
@@ -40,7 +39,7 @@ def _bolt(mark: str, start: Array, end: Array, d: float) -> Component:
         mark=mark,
         group="Bolts",
         name="bolt",
-        material=StructuralSteel,
+        material=FrameSteel,
         area=u.m2(0),
         shapes=(
             Bolt(_point(start), _point(end), diameter=u.m(d)),
@@ -232,11 +231,11 @@ def _ring(part: Component, face: _Flat) -> tuple[Weld, ...]:
 def _fork_head(
     j: Connection, pieces: Mapping[str, Piece], parts: _Parts, incidences: list[Incidence]
 ) -> list[Incidence]:
-    # Two 120 mm effective shear strips at the proposed 120 MPa limit.
+    # Two effective shear strips, one on each cheek.
     thickness = u.mm(20)
-    resistance = u.n(2 * u.mm(120).si * thickness.si * u.mpa(120).si)
+    area = u.m2(2 * u.mm(120).si * thickness.si)
     incidences = [
-        replace(end, brace=replace(end.brace, force=resistance)) if end.brace else end
+        replace(end, brace=replace(end.brace, force=None, shear_area=area)) if end.brace else end
         for end in incidences
     ]
     # Seat the outer cheek on the sloping fork face. Stop at the
@@ -295,7 +294,8 @@ def detail(inventory: Inventory, pieces: Mapping[str, Piece]) -> Inventory:
                 groups.append(_cleat(j, i, flat, size, parts))
             else:
                 i = replace(i, welds=flat.shop(used[i.member], j.station(p).si, i.at == "end"))
-            incidences.append(i)
+            # Splice covers, cleats and the four shop seams all engage both flats.
+            incidences.append(i if i.at == "through" else replace(i, legs=2))
         if j.name == "fork head plate":
             incidences = _fork_head(j, pieces, parts, incidences)
         joints.append(
@@ -311,4 +311,15 @@ def detail(inventory: Inventory, pieces: Mapping[str, Piece]) -> Inventory:
         )
     if cleats:
         raise ValueError(f"unknown cleat locations {sorted(cleats)}")
+    # The shop schedule specifies the installed coarse thread, including
+    # reused crossing fasteners. Strength checks never select a thread.
+    pitch: dict[float, float] = {12: 1.75, 16: 2, 18: 2.5, 20: 2.5, 24: 3}
+    for key, part in parts.items():
+        if part.group == "Bolts":
+            shank, *rest = part.shapes
+            assert isinstance(shank, Bolt)
+            thread = u.mm(pitch[round(shank.diameter.to(u.mm), 6)])
+            parts[key] = replace(
+                part, material=FrameSteel, shapes=(replace(shank, pitch=thread), *rest)
+            )
     return Inventory(components=tuple(parts.values()), connections=tuple(joints))

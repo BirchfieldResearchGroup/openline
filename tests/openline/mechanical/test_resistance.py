@@ -282,7 +282,14 @@ def test_bolt_forces_follow_the_drilling_and_member_transfer() -> None:
             group="Bolts",
             name="M20",
             material=_Grade,
-            shapes=(Bolt(start=_point(x, z=-0.025), end=_point(x, z=0.035), diameter=u.mm(20)),),
+            shapes=(
+                Bolt(
+                    start=_point(x, z=-0.025),
+                    end=_point(x, z=0.035),
+                    diameter=u.mm(20),
+                    pitch=u.mm(2.5),
+                ),
+            ),
         )
         for mark, x in zip(marks, xs, strict=True)
     )
@@ -312,17 +319,21 @@ def test_bolt_forces_follow_the_drilling_and_member_transfer() -> None:
         joint="B", across=u.kn(20), up=u.kn(10), moment_along=u.kn_m(1), moment_up=u.kn_m(1)
     )
     response = mech.analyze(tower, mech.LoadCase(name="Bracket", loads=(load,)))
-    design = asce10.Fastener(shear=u.kn(20), pitch=u.mm(2.5), proof=u.mpa(400), prying=u.kn(1))
+    design = asce10.Fastener(shear=u.kn(20), proof=u.mpa(400), prying=u.kn(1))
     detail = asce10.Connection(
         member="P",
         joint="B",
-        fastener=design,
         opening="forward",
         end=u.mm(40),
         edge=u.mm(30),
         finish="rolled",
     )
-    checks = asce10.check(response, basis=asce10.Basis(connections=(detail,))).connection("B")
+    checks = asce10.check(
+        response,
+        basis=asce10.Basis(
+            connections=asce10.Joints(fastener=design, shear=u.mpa(120), details=(detail,))
+        ),
+    ).connection("B")
     shear = [c for c in checks.checks if c.rule == "Bolt shear"]
     assert len(shear) == 2
     assert [c.utilization for c in shear] == pytest.approx([math.sqrt(2) / 2] * 2)
@@ -332,10 +343,21 @@ def test_bolt_forces_follow_the_drilling_and_member_transfer() -> None:
         [math.sqrt(0.5 + (6000 / tension) ** 2)] * 2
     )
     assert {c.rule for c in checks.missing} == {"Mating part"}
-    assert all(c.load == response.connection("B").transfers[0].load for c in checks.checks)
-    unresolved = replace(detail, fastener=replace(design, prying=None))
-    partial = asce10.check(response, basis=asce10.Basis(connections=(unresolved,)))
+    assert {dict(c.inputs)["Bolt"] for c in shear} == set(marks)
+    unresolved = asce10.Joints(details=(detail,), fastener=replace(design, prying=None))
+    partial = asce10.check(response, basis=asce10.Basis(connections=unresolved))
     assert "Bolt tension" in {c.rule for c in partial.connection("B").missing}
+    # A complete attachment envelope replaces the individual bolt checks.
+    limit = asce10.TransferLimit(joint="B", member="P", force=u.kn(50), moment=u.kn_m(10))
+    result = asce10.check(response, basis=asce10.Basis(connections=asce10.Joints(details=(limit,))))
+    connection = result.connection("B")
+    # The undrilled mating plate is still a geometric conflict on both shanks.
+    assert [row.rule for row in connection.failed] == ["Undrilled intersection"] * 2
+    (envelope,) = (
+        row for row in connection.checks if row.clause == "Specified attachment envelope"
+    )
+    assert len(connection.checks) == 3
+    assert envelope.status is Status.PASS
 
 
 def test_foundation_transport_weight_and_contact() -> None:
@@ -445,14 +467,16 @@ def test_attachment_limit_uses_both_signed_resultants_at_one_datum() -> None:
     load = mech.Load(joint="B", across=u.kn(3), up=u.kn(-4), moment_along=u.kn_m(-12))
     response = mech.analyze(frame, mech.LoadCase(name="Joint", loads=(load,)))
     end = asce10.TransferLimit(joint="B", member="P", force=u.kn(10), moment=u.kn_m(20))
-    basis = asce10.Basis(connections=(end,))
+    basis = asce10.Basis(connections=asce10.Joints(details=(end,)))
     checked = asce10.check(response, basis=basis)
     (row,) = checked.connection("B").checks
     assert row.load is not None
     assert row.load.moment_along.si == pytest.approx(-12000)
     assert row.utilization == pytest.approx(1.1)
     sleeve = replace(end, points=(_point(4), _point(6)))
-    checked_sleeve = asce10.check(response, basis=replace(basis, connections=(sleeve,)))
+    checked_sleeve = asce10.check(
+        response, basis=replace(basis, connections=asce10.Joints(details=(sleeve,)))
+    )
     (face,) = checked_sleeve.connection("B").checks
     assert face.load == row.load
     assert face.utilization == pytest.approx(5 / 10 + 16 / 20)
@@ -467,7 +491,10 @@ def test_attachment_limit_uses_both_signed_resultants_at_one_datum() -> None:
     with pytest.raises(ValueError, match="duplicate selection"):
         asce10.check(
             response,
-            basis=replace(basis, connections=(end, asce10.Connection(joint="B", member="P"))),
+            basis=replace(
+                basis,
+                connections=asce10.Joints(details=(end, asce10.Connection(joint="B", member="P"))),
+            ),
         )
 
 

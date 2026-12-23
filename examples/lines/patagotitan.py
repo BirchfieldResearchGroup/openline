@@ -125,14 +125,10 @@ angles_basis = asce10.Angles(
 
 connections = asce10.Joints(
     shear=u.mpa(120),
-    tension=u.mpa(240),
-    bolt_ultimate=u.mpa(450),
-    plate_yield=u.mpa(350),
-    plate_ultimate=u.mpa(450),
+    fastener=asce10.Fastener(shear=u.mpa(120), proof=u.mpa(240), prying=1.25),
     weld=u.mpa(120),
     bending=u.mpa(200),
     diameter_ratio=50.0,
-    prying=1.25,
     fit=u.mm(0.5),
 )
 basis = asce10.Basis(members=angles_basis.members(tower), connections=connections)
@@ -171,7 +167,6 @@ hardware = (
                 modulus=u.gpa(35),
                 fitting=u.kn(300),
                 hub=u.kn(400),
-                terminals=u.m(1.8),
                 dry_arc=u.m(5),
             ),
             stay=u.kn(300),
@@ -225,14 +220,14 @@ assumptions = (
     "percent extra area. No separate ice on small fittings.",
     "Take one restraint per 300 mm joint zone. Check each panel with K "
     "and Cm of 1. "
-    "Allow two 24 mm drilled holes at the net cut. Chords "
+    "Allow at least two 24 mm drilled holes at the net cut. All terminals "
     "connected on both legs.",
     "Proposed principal bending stress 250 MPa. Shear on one flat leg "
     "and torque at 120 MPa. Check these project intercepts separately.",
     "Equal stiffness bolt groups, coarse threads, 120 MPa shear, 240 MPa "
-    "tension, "
-    "1.25 prying factor. Sum shared demands. Allow 0.5 mm stack error. "
-    "Use 350/450 MPa plate steel with single-bolt and straight row checks.",
+    "tension, 1.25 prying factor. Sum shared demands. Allow 0.5 mm stack error. "
+    "Assume 350/450 MPa steel at drilled connections and 70/200 MPa "
+    "for the copper bonding plates.",
     "Check the scheduled weld lines at 120 MPa. Assume full penetration "
     "at tube ends and matching cleat roots. Confirm weld access, diaphragm "
     "fit and competing rupture paths against fabrication drawings.",
@@ -244,9 +239,9 @@ assumptions = (
     "Four insulated push-pull stays per phase. Allow 2.5 m2 per stay, "
     "300 kN axial force and 150 mm travel in either direction. Verify "
     "35 GPa effective flexure on 210 x 20 mm cores, 300 kN ends and "
-    "400 kN common hub. "
-    "Allow 1.8 m total for ends and require 5 m dry arc. Verify "
-    "insulation separately.",
+    "400 kN common hub. Allow 260 kg per link and require 5 m dry arc. "
+    "End fittings occupy 2.09 m on the reference axis. Check their "
+    "offset bending, attachment details and electrical clearance separately.",
     "Independent pier limits at grade, 750 kN compression, 250 kN uplift, "
     "150 kN sliding, 200 kNm overturning and 40 kNm torsion.",
     "Uniform trial soil tractions below grade. Use 400 kPa tip, 40 kPa "
@@ -263,7 +258,7 @@ report = reporting.structural(
     ground,
     service,
     title="Patagotitan proposed design",
-    revision="Trial 04",
+    revision="Trial 05",
     basis="Proposed design under unfactored trial loads. No site rating.",
     assumptions=assumptions,
     drawings=(utilization,),

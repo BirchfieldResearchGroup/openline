@@ -45,15 +45,13 @@ class Link(Record):
     modulus: u.Stress
     fitting: u.Force
     hub: u.Force
-    terminals: u.Length
-    """Combined uninsulated length at both ends."""
     dry_arc: u.Length
     """Minimum free insulating distance specified by the project."""
 
     def __post_init__(self) -> None:
         positive(u.Stress, self.modulus)
         positive(u.Force, self.fitting, self.hub)
-        positive(u.Length, self.terminals, self.dry_arc)
+        positive(u.Length, self.dry_arc)
 
 
 class Hardware(Record):
@@ -232,7 +230,9 @@ def check(
                             (
                                 "Stay dry arc",
                                 spec.dry_arc,
-                                u.m(max(0.0, length - spec.terminals.si)),
+                                u.m(max(0.0, length - link_part.terminals.si))
+                                if isinstance(link_part, Stay) and link_part.terminals is not None
+                                else None,
                             ),
                         ):
                             checks.append(
@@ -245,7 +245,11 @@ def check(
                                     clause="Project pin-ended link",
                                     demand=need,
                                     resistance=allowed,
-                                    reason="Specify the installed stay core"
+                                    reason=(
+                                        "Specify the installed stay core"
+                                        if name == "Stay buckling"
+                                        else "Specify the installed stay terminals"
+                                    )
                                     if allowed is None
                                     else None,
                                     strict=name == "Stay buckling",
@@ -338,4 +342,4 @@ def check(
                                 resistance=h.tension,
                             )
                         )
-    return collect(source, checks)
+    return collect(source, checks, basis=(*joints, *hardware))

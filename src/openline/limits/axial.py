@@ -71,4 +71,4 @@ def check(source: Response | Study) -> Checks:
                         else None,
                     )
                 )
-    return collect(source, checks)
+    return collect(source, checks, basis=())

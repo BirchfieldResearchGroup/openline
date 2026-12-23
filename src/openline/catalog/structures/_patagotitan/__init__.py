@@ -36,16 +36,20 @@ _ASSUMPTIONS = (
     "Sleeves and gusset tubes reinforce individual transfers. Carry each at its rigid joint. "
     "Assume full penetration at each tube wall. Verify development into the diaphragm.",
     "Four 260 kg insulated stays per phase. Effective stiffness 2 MN/m in tension and "
-    "compression with compliant ends. Pin the 210 x 20 mm cores at both ends. No preload.",
+    "compression with compliant ends. Use the hub-to-joint line of thrust "
+    "with 210 x 20 mm cores and zero preload. "
+    "Check the cranked lower fittings, upper seats and their local stresses independently.",
     "Flexural angles with proposed yield 350 MPa, ultimate 450 MPa, E 210 GPa, Poisson ratio"
     " 0.30 and density 7850 kg/m3.",
     "Trial crossing springs 50 kNm/rad per local axis. Proposed lateral restraint "
     "2 MN/m and 25 kN at crossings, 20 MN/m and 150 kN at diaphragms on each axis. "
-    "Fork heads use 20 mm plates with two 120 mm shear strips at 120 MPa (576 kN). "
+    "Fork heads use 20 mm plates with two 120 mm effective shear strips. "
     "Verify restraint from the assembled connection and adjacent steel.",
     "Rigid gussets and centroid offsets. Project plate datums onto continuous members. Add "
     "rigid waist ties, clips, elbows, bridge splices, hanger diaphragms and peak closures.",
     "Four fixed pier axes at grade. Gross concrete at 2400 kg/m3 included once at the supports.",
+    "Proposed drilled steel and bolts use 350 MPa yield and 450 MPa ultimate. "
+    "Copper lugs use 70 MPa yield and 200 MPa ultimate. Verify material certificates.",
     "Field bolt both legs of the cleats and double cover splices. Use 2 mm diametral "
     "clearance. Shop weld the remaining terminals to fitted diaphragms. Assume the cleat "
     "roots develop the section. Confirm diaphragm fit, weld access and local stresses.",

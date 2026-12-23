@@ -132,6 +132,8 @@ class Checks(Group):
     """Engineering checks, including any unsolved cases in the requested study."""
 
     source: Response | Study
+    basis: tuple[Record, ...] = ()
+    """Design limits held fixed across rating trials, independent of the active rules."""
 
     @property
     def structure(self) -> Tower[Any]:
@@ -196,7 +198,7 @@ def responses(source: Response | Study) -> tuple[Response, ...]:
     return (source,) if isinstance(source, Response) else source.responses
 
 
-def collect(source: Response | Study, checks: list[Check]) -> Checks:
+def collect(source: Response | Study, checks: list[Check], *, basis: tuple[Record, ...]) -> Checks:
     if not isinstance(source, Response):
         for case in source.cases:
             if case.status != "solved":
@@ -210,4 +212,4 @@ def collect(source: Response | Study, checks: list[Check]) -> Checks:
                         reason=case.reason or case.status,
                     )
                 )
-    return Checks(source=source, checks=tuple(checks))
+    return Checks(source=source, checks=tuple(checks), basis=basis)

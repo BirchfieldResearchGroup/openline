@@ -184,6 +184,8 @@ def _properties(index: Index, items: tuple[Item, ...]) -> Object:
             info.update(leg=piece.section.leg.si, thickness=piece.section.thickness.si)
     elif isinstance(shape, Bolt):
         info.update(diameter=shape.diameter.si, grip=shape.grip.si)
+        if shape.pitch is not None:
+            info["pitch"] = shape.pitch.si
     elif len(items) == 1:
         if isinstance(shape, Cylinder):
             info.update(diameter=2 * shape.radius.si, length=shape.start.distance(shape.end))
@@ -198,6 +200,8 @@ def _properties(index: Index, items: tuple[Item, ...]) -> Object:
     part = index.components.get(first.mark)
     if part and isinstance(part.attachment, Stay):
         info.update(anchor=part.attachment.joint, stiffness=part.attachment.stiffness.si)
+        if part.attachment.terminals is not None:
+            info["terminals"] = part.attachment.terminals.si
         core = part.attachment.core
         if core:
             info["core"] = {"diameter": core.diameter.si, "inertia": core.inertia.y.si}
@@ -221,6 +225,8 @@ def _joint(placed: Joint, nodes: dict[Key, int]) -> Object:
         if (end.member, station) not in nodes:
             continue
         member: Object = {"node": nodes[end.member, station], "at": end.at}
+        if end.legs is not None:
+            member["legs"] = end.legs
         if end.reinforcement and (end.reinforcement, station) in nodes:
             member["reinforcement"] = nodes[end.reinforcement, station]
         if end.welds:

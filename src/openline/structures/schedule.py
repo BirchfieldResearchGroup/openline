@@ -386,11 +386,17 @@ class Bolt(Member):
 
     diameter: Length
     """Nominal shank diameter."""
+    pitch: Length | None = None
+    """Installed thread pitch, when specified."""
 
     def __post_init__(self) -> None:
         super().__post_init__()
         if not 0 < self.diameter.si < math.inf:
             raise ValueError("invalid bolt diameter")
+        if self.pitch is not None and (
+            not isinstance(self.pitch, Length) or not 0 < self.pitch.si < self.diameter.si
+        ):
+            raise ValueError("invalid thread pitch")
 
     @property
     def grip(self) -> Length:
@@ -517,8 +523,14 @@ class Stay(Record, kw_only=False):
     stiffness: ForcePerLength
     core: Circle | None = None
     """Installed structural section, excluding insulation and fittings."""
+    terminals: Length | None = None
+    """Combined uninsulated length of the installed end fittings."""
 
     def __post_init__(self) -> None:
+        if self.terminals is not None and (
+            not isinstance(self.terminals, Length) or not 0 <= self.terminals.si < math.inf
+        ):
+            raise ValueError("specify a nonnegative combined terminal length")
         if self.core is not None and not isinstance(self.core, Circle):
             raise ValueError("use the round load-bearing section of the stay")
         if (

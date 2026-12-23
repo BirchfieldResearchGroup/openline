@@ -39,10 +39,18 @@ def centerlines(result: Response | Mode, scale: float) -> dict[str, Array]:
 
 def colors(checks: Checks) -> dict[str, int]:
     """An exceeded limit stays visible even with other missing checks."""
-    palette = {Status.FAIL: _COMPRESSION, Status.PASS: _TENSION}
-    return {
-        mark: palette.get(checks.member(mark).status, _UNKNOWN) for mark in checks.structure.pieces
-    }
+    result = {}
+    for mark in checks.structure.pieces:
+        member = checks.member(mark)
+        status = member.status
+        if status is Status.FAIL:
+            result[mark] = _COMPRESSION
+        elif status is not Status.PASS:
+            result[mark] = _UNKNOWN
+        else:
+            ratio = member.utilization or 0.0
+            result[mark] = 0x5087B0 if ratio < 0.5 else _TENSION if ratio < 0.9 else 0xD68F00
+    return result
 
 
 def _path(points: Array, color: int, width: float, title: str) -> str:
@@ -267,7 +275,7 @@ def reactions(response: Response) -> Drawing:
 
 
 def utilization(checks: Checks) -> Drawing:
-    """Governing member status over the requested checks and cases."""
+    """Governing member utilization across the requested cases."""
     if not checks.responses:
         raise ValueError("need a solved case to draw utilization")
     failed = sum(c.kind == "member" for c in checks.failed)
@@ -275,10 +283,7 @@ def utilization(checks: Checks) -> Drawing:
     return _view(
         checks.responses[0],
         "Member utilization",
-        "Teal within limit, orange over, gray unassessed",
+        "Blue <50%, teal <90%, gold to limit, orange failed, gray unknown",
         palette=colors(checks),
-        description=(
-            f"{failed} failed member checks, {missing} missing"
-            f", {len(checks.responses)} solved cases"
-        ),
+        description=(f"{len(checks.responses)} cases, {failed} failed, {missing} missing"),
     )

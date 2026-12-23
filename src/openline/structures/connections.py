@@ -29,7 +29,7 @@ from openline.structures.schedule import (
     Stay,
 )
 from openline.structures.supports import Hold, Support, Wire
-from openline.units import Force, ForcePerLength, Length, RotationalStiffness, m
+from openline.units import Area, Force, ForcePerLength, Length, RotationalStiffness, m
 
 __all__ = [
     "Attachment",
@@ -119,12 +119,22 @@ class Brace(Record):
     transverse resistance. Omit an axis when it remains unbraced.
     """
 
-    force: Force
+    force: Force | None = None
+    shear_area: Area | None = None
+    """Effective shear area in lieu of a specified force limit."""
     major: ForcePerLength | None = None
     minor: ForcePerLength | None = None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.force, Force) or not 0 < self.force.si < math.inf:
+        if (self.force is None) == (self.shear_area is None):
+            raise ValueError("specify either brace resistance or shear area")
+        if self.shear_area is not None and (
+            not isinstance(self.shear_area, Area) or not 0 < self.shear_area.si < math.inf
+        ):
+            raise ValueError("specify positive brace shear area")
+        if self.force is not None and (
+            not isinstance(self.force, Force) or not 0 < self.force.si < math.inf
+        ):
             raise ValueError("specify positive brace resistance")
         if (self.major is None and self.minor is None) or any(
             k is not None and (not isinstance(k, ForcePerLength) or not 0 < k.si < math.inf)
@@ -163,10 +173,16 @@ class Incidence(Record, kw_only=False):
     """Intermediate lateral restraint supplied by this connection."""
     welds: tuple[Weld, ...] = ()
     """Effective runs on this member, in structure coordinates."""
+    legs: Literal[1, 2] | None = None
+    """Number of angle legs engaged at a terminal."""
     reinforcement: str | None = None
     """Mark of a part reinforcing this member at the joint."""
 
     def __post_init__(self) -> None:
+        if self.legs is not None and (
+            self.at == "through" or type(self.legs) is not int or self.legs not in (1, 2)
+        ):
+            raise ValueError("specify one or two connected legs at a terminal")
         if not self.member.strip() or self.at not in ("start", "end", "through"):
             raise ValueError("an incidence needs a piece mark and a location on the piece")
         if any(not isinstance(w, Weld) for w in self.welds) or len(

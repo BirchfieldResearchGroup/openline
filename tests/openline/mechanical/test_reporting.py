@@ -1,6 +1,7 @@
 """Calculation sheets, incomplete studies and shared tabular results."""
 
 import csv
+import json
 from pathlib import Path
 from xml.etree.ElementTree import fromstring
 from zipfile import ZipFile
@@ -53,7 +54,20 @@ def test_report_keeps_incomplete_cases_and_check_origins(tmp_path: Path) -> None
             "cores.csv",
             "reinforcement.csv",
         } <= set(archive.namelist())
-        assert b"missing" in archive.read("checks.csv")
+        rows = list(csv.DictReader(archive.read("checks.csv").decode("utf8").splitlines()))
+        assert any(row["Status"] == "missing" and not row["Ratio"] for row in rows)
+        evaluated = next(row for row in rows if row["Ratio"])
+        assert float(evaluated["Ratio"]) == pytest.approx(
+            float(evaluated["Demand SI"]) / float(evaluated["Resistance SI"])
+        )
+        assert evaluated["Unit"]
+        member = next(row for row in rows if row["Kind"] == "member" and row["Ratio"])
+        assert float(member["Axial N"]) == pytest.approx(20)
+        assert member["Joint"] == ""
+        joint = next(row for row in rows if row["Kind"] == "connection")
+        assert abs(float(joint["Across N"])) == pytest.approx(20)
+        assert joint["Axial N"] == ""
+        assert isinstance(json.loads(evaluated["Inputs"]), list)
     book.save(tmp_path / "table.csv")
     with (tmp_path / "table.csv").open(encoding="utf8", newline="") as stream:
         data = list(csv.DictReader(stream))

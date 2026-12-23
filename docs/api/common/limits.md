@@ -56,13 +56,18 @@ brace = asce10.Member(
 end = asce10.Connection(
     joint="B",
     member="P",
-    fastener=asce10.Fastener(shear=u.kn(45)),
     block=asce10.Block(shear=u.mm2(600), tension=u.mm2(280)),
     end=u.mm(40),
     edge=u.mm(32),
     finish="rolled",
 )
-basis = asce10.Basis(members=(brace,), connections=(end,))
+joints = asce10.Joints(
+    fastener=asce10.Fastener(shear=u.kn(45), proof=u.mpa(240), prying=1.25),
+    shear=u.mpa(120),
+    fit=u.mm(0.5),
+    details=(end,),
+)
+basis = asce10.Basis(members=(brace,), connections=joints)
 checks = asce10.check(study, basis=basis)
 ```
 
@@ -88,11 +93,9 @@ A pass applies to the checks performed. It does not certify a structure.
   For second-order studies, `Bending(direct=True)` enables a project check
   using solved panel peaks and axial resistance without another moment
   magnifier. Euler stability is checked separately. This is a project rule.
-- The bolt calculation uses the [elastic bolt group method](https://lwlin.me.berkeley.edu/me102B/eccentric.pdf)
-  on one plane of identical bolts. It checks the drilled member, using its
-  bore lengths for thickness. Opening tension requires a stated prying force.
-  Establish the mating part, welds, anchorages, splices, redundant bracing
-  system and any out-of-plane load sharing separately.
+- Set the bolt pitch and material on the installed parts. Give shear,
+  proof stress and prying in `Fastener`. A `Connection` adds local
+  distances, edge finish, opening direction and rupture details.
 - Where a project specifies resistance for a complete attachment, give
   `asce10.TransferLimit(joint="J4", member="L2", force=F, moment=M)`.
   This checks the sum of the force and moment resultant ratios at that
@@ -102,8 +105,10 @@ A pass applies to the checks performed. It does not certify a structure.
   Detail the welds, fasteners and mating parts separately.
 
 Use `Angles.members(tower)` for equal angles and `Joints` for a project
-schedule of drilled connections. Each participating incidence distributes
-its wrench through the pierced fasteners assuming equal elastic stiffness.
+schedule of drilled connections. Give each angle end its connected leg
+count. The [elastic bolt group method](https://lwlin.me.berkeley.edu/me102B/eccentric.pdf)
+distributes the force and moment to the bolts through each member with
+equal stiffness in three directions.
 Shared bolt demands add by magnitude. The installed weld group carries
 the unresolved wrench and is also checked independently for the full
 transfer. OpenLine integrates each line using its throat and checks
@@ -129,6 +134,7 @@ force per link and `Hardware.travel` limits extension and shortening.
 `Hardware.link` adds pin-ended elastic buckling, terminal loads, the summed hub
 reaction and a dry-arc length check. Buckling uses the installed
 `Stay.core`, the effective modulus and the displaced pin distance.
+The dry-arc check subtracts `Stay.terminals` from that distance.
 Verify end stiffness and insulation performance separately.
 A suspended mass is shared equally among the upper mounts for free
 vibration of the tower.

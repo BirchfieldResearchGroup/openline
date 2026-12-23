@@ -9,14 +9,16 @@ import pytest
 from openline import geometry, ratings
 from openline import mechanical as m
 from openline import units as u
-from openline.limits import asce10, fatigue, foundations, serviceability
+from openline.limits import asce10, axial, fatigue, foundations, serviceability
 from openline.limits.asce10._pattern import pattern, rows, weld_group
 from openline.limits.results import Checks
 from openline.records import Missing
 from openline.structures._spatial import xyz
+from openline.structures.schedule import AxialCapacity
 
 from .test_coupled import CLAMP, ICE, WIND, span, steel
 from .test_equilibrium import Steel, bar
+from .test_equilibrium import tower as make_tower
 from .test_resistance import _frame, _pull
 from .test_study import case
 
@@ -72,6 +74,48 @@ def test_bracketed_rating_rechecks_the_boundary() -> None:
 
     with pytest.raises(Missing, match="incomplete"):
         ratings.structural(incomplete, lower=u.kn(1), upper=u.kn(80), tolerance=u.n(1))
+
+
+def test_rating_rejects_a_dropped_load_case() -> None:
+    tower = bar()
+    limit = serviceability.Joint(mark="B", horizontal=u.mm(1))
+
+    def evaluate(force: u.Force) -> Checks:
+        study = m.study(tower, (case("Force", force.si), case("Twice", force.si * 2)))
+        source = study if force.si <= 10_000 else study.response("Force")
+        return serviceability.check(source, joints=(limit,))
+
+    with pytest.raises(Missing, match="coverage changed"):
+        ratings.structural(evaluate, lower=u.kn(1), upper=u.kn(80), tolerance=u.n(1))
+
+
+def test_rating_rejects_a_changed_limit_on_the_same_joint() -> None:
+    tower = bar()
+
+    def evaluate(force: u.Force) -> Checks:
+        response = m.analyze(tower, case("Force", force.si))
+        limit = serviceability.Joint(mark="B", horizontal=u.mm(1 if force.si < 10000 else 1.5))
+        return serviceability.check(response, joints=(limit,))
+
+    with pytest.raises(Missing, match="coverage changed"):
+        ratings.structural(evaluate, lower=u.kn(1), upper=u.kn(80), tolerance=u.n(1))
+
+
+def test_rating_follows_a_member_from_compression_into_tension() -> None:
+    model = bar()
+    capacity = AxialCapacity(tension=u.kn(40), compression=u.kn(20))
+    p = replace(model.pieces["P"], capacity=capacity)
+    joints = [
+        replace(j, members=(replace(j.members[0], capacity=capacity),)) for j in model.connections
+    ]
+    frame = make_tower((p,), *joints)
+
+    def evaluate(force: u.Force) -> Checks:
+        return axial.check(m.analyze(frame, case("Force", force.si - 10000)))
+
+    result = ratings.structural(evaluate, lower=u.kn(1), upper=u.kn(80), tolerance=u.n(1))
+    assert result.capacity.si <= 50000 <= result.failed.si
+    assert result.failure.rule == "Tension"
 
 
 def test_linear_pier_pressure_equilibrium() -> None:
@@ -198,7 +242,13 @@ def test_line_accessories_resolve_once_in_drawings_and_gravity(
     fitted = replace(SUSPENSION_765_35, name="Fitted V")
     updated = replace(circuit, phases=tuple(replace(p, insulator=fitted) for p in circuit.phases))
     selected = replace(line, circuits=(updated,))
-    assert sum(item.name == "insulated stay" for item in geometry.assemble(selected).items) == 24
+    installed = geometry.assemble(selected)
+    assert (
+        len(
+            {(item.station, item.mark) for item in installed.items if item.name == "insulated stay"}
+        )
+        == 24
+    )
     bare = replace(line, shields=tuple(replace(s, dampers=()) for s in line.shields))
 
     def weight(design: Line) -> tuple[float, float]:

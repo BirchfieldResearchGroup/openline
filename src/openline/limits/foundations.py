@@ -199,4 +199,4 @@ def check(source: Response | Study, *, basis: tuple[Footing, ...]) -> Checks:
                 checks.extend(footing.pier._checks(case, load, inputs))
             if footing.contact is not None:
                 checks.append(_pressure(case, load, footing.contact, inputs))
-    return collect(source, checks)
+    return collect(source, checks, basis=basis)

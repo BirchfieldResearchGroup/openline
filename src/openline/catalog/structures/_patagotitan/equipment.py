@@ -10,7 +10,7 @@ from openline.catalog.conductors.astm import a475_hs
 from openline.catalog.conductors.astm.b232 import TERN
 from openline.catalog.hardware.damper import STOCKBRIDGE_1_2
 from openline.hardware import Clamp
-from openline.materials import Concrete, Steel, StructuralSteel
+from openline.materials import Concrete, Copper, Steel, StructuralSteel
 from openline.structures._spatial import xyz
 from openline.structures.connections import Connection, Inventory
 from openline.structures.geometry import Point
@@ -32,11 +32,19 @@ from openline.structures.supports import Support, Wire
 
 
 class FrameSteel(StructuralSteel):
-    """Minimum strengths specified for the proposed angles."""
+    """Minimum strengths for the proposed frame, plates and bolts."""
 
     name = "Proposed 350 MPa steel"
     yield_strength = u.mpa(350)
     ultimate_strength = u.mpa(450)
+
+
+class BondCopper(Copper):
+    """Proposed plate strengths, pending verification of temper."""
+
+    name = "Proposed copper lug"
+    yield_strength = u.mpa(70)
+    ultimate_strength = u.mpa(200)
 
 
 class PierConcrete(Concrete):
@@ -133,7 +141,11 @@ def components(raw: Inventory, supports: tuple[Support, ...]) -> tuple[Component
             item = replace(item, fitting=Clamp(diameter=a475_hs.IN_1_2.diameter))
         if item.owner is Owner.DAMPER:
             item = replace(item, fitting=STOCKBRIDGE_1_2)
-        if item.material is Steel:
+        if item.name == "bonding plate":
+            item = replace(item, material=BondCopper)
+        elif item.group == "Gussets":
+            item = replace(item, material=FrameSteel)
+        elif item.material is Steel:
             item = replace(item, material=StructuralSteel)
         if item.material is Concrete:
             return replace(item, material=PierConcrete)
@@ -163,6 +175,57 @@ def components(raw: Inventory, supports: tuple[Support, ...]) -> tuple[Component
     return tuple(map(assign, raw.components))
 
 
+def _link(seat: Point, anchor: Point, housing: u.Length) -> tuple[Revolution, Tube, Tube, u.Length]:
+    # The cast lower terminal returns to the line of thrust above the rings.
+    # The reference axis still joins the bundle centre to the frame joint.
+    length = u.m(anchor.distance(seat))
+    lower, upper = u.mm(1860), u.mm(230)
+    axis = (xyz(anchor) - xyz(seat)) / length.si
+    sx, sy = np.sign(axis[:2])
+
+    def at(x: float, y: float, z: float) -> Point:
+        return Point(seat.across + u.mm(sx * x), seat.along + u.mm(sy * y), seat.height + u.mm(z))
+
+    def station(d: float) -> Point:
+        return Point(*(u.m(a) for a in xyz(seat) + axis * d))
+
+    route = (
+        at(105, 31, 824),
+        at(105, 410, 824),
+        at(130, 500, 940),
+        at(230, 500, 1300),
+        station(1.75),
+        station(lower.si),
+    )
+    terminal = Tube(route, (u.mm(39),) * len(route), False, "galv_hw")
+    # The top shoe seats on the horizontal leg of the bridge chord.
+    bearing = Point(anchor.across, anchor.along - u.mm(sy * 32), anchor.height - u.mm(63.5))
+    shoe = Tube(
+        (
+            station(length.si - upper.si),
+            station(length.si - upper.si + 0.035),
+            bearing.raised(-u.mm(55)),
+            bearing,
+        ),
+        (u.mm(25),) * 4,
+        False,
+        "galv_hw",
+    )
+    shape = Revolution(
+        seat,
+        anchor,
+        profile=(
+            (u.mm(0), lower),
+            (u.mm(50), lower),
+            (housing, lower + u.mm(230)),
+            (housing, length - u.mm(450)),
+            (u.mm(55), length - upper),
+            (u.mm(0), length - upper),
+        ),
+    )
+    return shape, terminal, shoe, lower + upper
+
+
 def stays(joints: tuple[Connection, ...], supports: tuple[Support, ...]) -> tuple[Component, ...]:
     """Four insulated, pin-ended push-pull links at each phase."""
     core = Pipe(u.mm(210), u.mm(20))
@@ -179,22 +242,7 @@ def stays(joints: tuple[Connection, ...], supports: tuple[Support, ...]) -> tupl
         for i, number in enumerate(anchors, 1):
             mark = f"J{number:04}"
             anchor = points[mark]
-            # Clearance envelope. The lower fitting tapers into the common yoke hub.
-            length = u.m(anchor.distance(seat))
-            shape = Revolution(
-                seat,
-                anchor,
-                profile=(
-                    (u.mm(0), u.mm(0)),
-                    (u.mm(18), u.mm(700)),
-                    (u.mm(45), u.mm(900)),
-                    (housing, u.mm(900)),
-                    (housing, length - u.mm(900)),
-                    (u.mm(65), length - u.mm(900)),
-                    (u.mm(65), length),
-                    (u.mm(0), length),
-                ),
-            )
+            shape, terminal, shoe, ends = _link(seat, anchor, housing)
             result.append(
                 Component(
                     mark=f"stay-{phase}-{i}",
@@ -203,10 +251,10 @@ def stays(joints: tuple[Connection, ...], supports: tuple[Support, ...]) -> tupl
                     owner=Owner.STRING,
                     support=n,
                     phase=phase,
-                    shapes=(shape,),
+                    shapes=(shape, terminal, shoe),
                     mass=u.kg(260),
                     area=u.m2(2.5),
-                    attachment=Stay(mark, u.kn_per_m(2000), core=core),
+                    attachment=Stay(mark, u.kn_per_m(2000), core=core, terminals=ends),
                 )
             )
     return tuple(result)

@@ -2,16 +2,58 @@
 
 from collections.abc import Iterable
 from csv import writer
+from json import dumps
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from openline.limits.results import Check, Inputs, Value
 from openline.mechanical.results import Response
 from openline.structures._spatial import xyz
 from openline.structures.schedule import Revolution, Stay
 from openline.structures.sections import Pipe
+from openline.units import Quantity
 
 from . import Report, _write
+
+
+def _si(value: Value | None) -> float | None:
+    return value.si if isinstance(value, Quantity) else value
+
+
+def _dimension(value: object) -> str:
+    return value.dimension.__name__ if isinstance(value, Quantity) else ""
+
+
+def _actions(check: Check) -> tuple[str | float | None, ...]:
+    """Retain local member cuts and global joint actions with their own axes."""
+    cut: tuple[float | None, ...] = (None,) * 6
+    joint: tuple[str | float | None, ...] = (None,) * 7
+    if f := check.forces:
+        cut = (f.axial.si, f.shear_y.si, f.shear_z.si, f.torsion.si, f.moment_y.si, f.moment_z.si)
+    if q := check.load:
+        joint = (
+            q.joint,
+            q.across.si,
+            q.along.si,
+            q.up.si,
+            q.moment_across.si,
+            q.moment_along.si,
+            q.moment_up.si,
+        )
+    return (*cut, *joint)
+
+
+def _inputs(inputs: Inputs) -> str:
+    """Ordered values, including repeated keys, in the named SI units."""
+    return dumps(
+        [
+            (name, val.si if isinstance(val, Quantity) else val, _dimension(val))
+            for name, val in inputs
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
 
 
 def _table(path: Path, columns: str, rows: Iterable[tuple[object, ...]]) -> None:
@@ -33,8 +75,10 @@ def save(report: Report, target: Path) -> None:
             drawing.save(root / f"sheet-{i:02}.svg")
         _table(
             root / "checks.csv",
-            "Case|Kind|Mark|Rule|Clause|Status|Demand|Resistance|Ratio|"
-            "Station m|Side|Inputs|Reason",
+            "Case|Kind|Mark|Rule|Clause|Status|Demand SI|Resistance SI|Unit|Ratio|"
+            "Station m|Side|Axial N|Shear y N|Shear z N|Torsion Nm|Moment y Nm|Moment z Nm|"
+            "Joint|Across N|Along N|Up N|Moment across Nm|Moment along Nm|Moment up Nm|"
+            "Inputs|Reason",
             (
                 (
                     c.case,
@@ -43,12 +87,14 @@ def save(report: Report, target: Path) -> None:
                     c.rule,
                     c.clause,
                     c.status,
-                    c.demand,
-                    c.resistance,
+                    _si(c.demand),
+                    _si(c.resistance),
+                    _dimension(c.demand) or _dimension(c.resistance),
                     c.utilization,
                     c.station.si if c.station is not None else None,
                     c.side,
-                    ", ".join(f"{k}={v}" for k, v in c.inputs),
+                    *_actions(c),
+                    _inputs(c.inputs),
                     c.reason,
                 )
                 for group in report._checks
@@ -104,7 +150,7 @@ def save(report: Report, target: Path) -> None:
         )
         _table(
             root / "cores.csv",
-            "Stay|Anchor|Stiffness N/m|Diameter m|Wall m|Inertia m4",
+            "Stay|Anchor|Stiffness N/m|Diameter m|Wall m|Inertia m4|Terminal length m",
             (
                 (
                     c.mark,
@@ -113,6 +159,7 @@ def save(report: Report, target: Path) -> None:
                     a.core.diameter.si,
                     a.core.thickness.si if isinstance(a.core, Pipe) else None,
                     a.core.inertia.y.si,
+                    a.terminals.si if a.terminals is not None else None,
                 )
                 for c in tower.components.values()
                 if isinstance(a := c.attachment, Stay) and a.core

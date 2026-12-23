@@ -20,7 +20,7 @@ from openline.drawing._scene._primitives import prism, revolve, sides, sweep
 from openline.geometry._span import wire_path
 from openline.records import Missing
 from openline.structures import Structure
-from openline.structures.schedule import Owner, Tube
+from openline.structures.schedule import Bolt, Owner, Tube
 
 type Json = dict[str, Any]
 
@@ -125,7 +125,13 @@ def test_all_fasteners_and_connections_retain_identity(tower_scene: drawing.Scen
     bolts = {k for k, p in parts.items() if p["name"] == "bolt"}
     assert len(bolts) == 2912
     assert len({nodes[n]["mesh"] for k in bolts for n in nodes[k]["children"]}) <= 20
-    assert {parts[k]["material"] for k in bolts} == {"StructuralSteel"}
+    assert {parts[k]["material"] for k in bolts} == {"FrameSteel"}
+    assert {round(parts[k]["pitch"] * 1000, 2) for k in bolts} == {
+        round(s.pitch.si * 1000, 2)
+        for c in PATAGOTITAN.components.values()
+        for s in c.shapes
+        if isinstance(s, Bolt) and s.pitch is not None
+    }
     for k in bolts:
         grip, _head, _nut, _tip = nodes[k]["children"]
         matrix = np.array(nodes[grip]["matrix"]).reshape(4, 4).T
@@ -135,6 +141,7 @@ def test_all_fasteners_and_connections_retain_identity(tower_scene: drawing.Scen
     assert len(joints) == 704
     stays = [v for v in parts.values() if v["name"] == "insulated stay"]
     assert len(stays) == 12
+    assert all(x["terminals"] == pytest.approx(2.09) for x in stays)
     assert all(x["core"]["diameter"] == pytest.approx(0.210) for x in stays)
     assert all(x["core"]["thickness"] == pytest.approx(0.020) for x in stays)
     assert sum(len(i.get("welds", ())) for j in joints for i in j["members"]) == 6208
@@ -146,6 +153,8 @@ def test_all_fasteners_and_connections_retain_identity(tower_scene: drawing.Scen
     for joint in joints:
         for end in joint["members"]:
             assert parts[end["node"]]["mark"] in PATAGOTITAN.pieces
+            if end["at"] != "through":
+                assert end["legs"] == 2
         for plate in joint["parts"]:
             assert parts[plate]["mark"] in PATAGOTITAN.components
 

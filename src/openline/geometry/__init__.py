@@ -7,6 +7,7 @@ from openline.lines import Line
 from openline.structures import Structure
 from openline.units import Temperature, m
 
+from ._armour import wrap
 from ._hardware import fittings
 from ._model import Assembly, Item, Segment, SpanWire
 from ._placement import installed
@@ -38,7 +39,10 @@ def assemble(
     if not 0 < design.span.si < math.inf:
         raise ValueError("the span must be positive and finite")
     wires, curves = span(design, temperature)
-    parts = (*framing(design.structure, design.height), *fittings(design.structure, design))
+    parts = (
+        *framing(design.structure, design.height),
+        *wrap(tuple(fittings(design.structure, design)), wires, design.height),
+    )
     return Assembly(
         design=design,
         items=(

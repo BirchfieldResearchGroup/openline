@@ -38,6 +38,7 @@ def panels(
     basis: Member,
     supports: Supports,
     transfers: dict[tuple[str, str], Load],
+    shear_limit: u.Stress | None,
 ) -> list[Check]:
     """Use the actual unbraced length on each side of every physical restraint."""
     if basis.effective is None:
@@ -91,6 +92,9 @@ def panels(
     # The supplied stiffness includes the supporting framing in series.
     for x, items in supports.items():
         for mark, brace in items:
+            capacity = brace.force
+            if brace.shear_area is not None and shear_limit is not None:
+                capacity = u.n(brace.shear_area.si * shear_limit.si)
             push = 0.0
             for points, stiffness, axis in zip(
                 axes, (brace.major, brace.minor), ("Major", "Minor"), strict=True
@@ -138,7 +142,8 @@ def panels(
                     rule="Brace transfer",
                     clause="Solved transverse action",
                     demand=u.n(shear),
-                    resistance=brace.force,
+                    resistance=capacity,
+                    reason="Specify brace shear resistance" if capacity is None else None,
                     load=force,
                     inputs=(("Member", result.mark),),
                 )
@@ -151,7 +156,8 @@ def panels(
                     rule="Brace strength",
                     clause="Point restraint, A-6-3",
                     demand=u.n(0.01 * push),
-                    resistance=brace.force,
+                    resistance=capacity,
+                    reason="Specify brace shear resistance" if capacity is None else None,
                     inputs=(("Member", result.mark),),
                 )
             )

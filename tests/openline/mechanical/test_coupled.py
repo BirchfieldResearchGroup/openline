@@ -418,7 +418,7 @@ def test_stay_transfers_force_and_half_the_weight_to_its_anchor(across: int) -> 
     from openline.mechanical._mass import placements
 
     tower = steel(SINGLE)
-    anchor = Stay("A", u.kn_per_m(50))
+    anchor = Stay("A", u.kn_per_m(50), terminals=u.mm(200))
     center = B.raised(u.m(-2))
     item = Component(
         mark="S",
@@ -464,9 +464,7 @@ def test_stay_transfers_force_and_half_the_weight_to_its_anchor(across: int) -> 
         replace(anchor, stiffness=u.kn_per_m(0))
     from openline.structures.sections import Pipe
 
-    link = serviceability.Link(
-        modulus=u.gpa(35), fitting=u.kn(10), hub=u.kn(15), terminals=u.mm(200), dry_arc=u.m(1)
-    )
+    link = serviceability.Link(modulus=u.gpa(35), fitting=u.kn(10), hub=u.kn(15), dry_arc=u.m(1))
     check = serviceability.Hardware(support=SINGLE, link=link)
     no_core = serviceability.check(result, hardware=(check,))
     assert [c.rule for c in no_core.missing] == ["Stay buckling"]

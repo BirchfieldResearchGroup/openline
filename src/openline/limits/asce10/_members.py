@@ -135,11 +135,15 @@ class Angles(Record):
         positive(u.Length, *self.holes)
 
     def members(self, tower: Tower[Any]) -> tuple[Member, ...]:
-        """Derive panel and section properties. Chords connect through both legs."""
+        """Use drilled sections and the least connected terminal of each angle."""
         # Project drilled cuts onto the member axis. A transverse net
         # section is charged every nominal bore it intersects.
         events: dict[str, list[tuple[float, float]]] = defaultdict(list)
+        ends: dict[str, dict[str, int | None]] = defaultdict(dict)
         for joint in tower.connections:
+            for member in joint.members:
+                if member.at != "through":
+                    ends[member.member][member.at] = member.legs
             for h in joint.holes:
                 if h.part in tower.pieces:
                     piece = tower.pieces[h.part]
@@ -162,10 +166,11 @@ class Angles(Record):
             t = section.thickness
             flat = section.leg - t
             major, minor = section.moduli
+            legs = (ends[p.mark].get("start"), ends[p.mark].get("end"))
             design.append(
                 Member(
                     mark=p.mark,
-                    one_leg=p.role != "chord",
+                    one_leg=True if 1 in legs else None if None in legs else False,
                     role="leg" if p.role == "chord" else "brace",
                     effective=self.effective,
                     flat_width=flat,
