@@ -14,9 +14,9 @@ from numpy.typing import NDArray
 from openline import catalog, mechanical
 from openline.catalog.conductors.astm import a475_hs
 from openline.conductors import AAAC, AAC, AACSR, ACAR, ACSR, ACSS, Conductor
-from openline.electrical import _line
-from openline.electrical._parameters import solve_batch
-from openline.electrical.results import _diagonal
+from openline.electrical import layout
+from openline.electrical.batch import solve_batch
+from openline.electrical.results import sequence_diagonal
 from openline.electrical.series import internal_impedance
 from openline.environment import Earth
 from openline.hardware import InsulatorString, Yoke, bundled
@@ -382,7 +382,7 @@ def _strung_values(
     try:
         strung = mechanical.strung(conductor, FINAL_UNLOADED, span=SPAN, core=core)
         impedance = internal_impedance(conductor, temperature=temperature, frequency=frequency)
-        mean = _line.mean_sag(conductor, strung, span=SPAN, temperature=temperature)
+        mean = layout.mean_sag(conductor, strung, span=SPAN, temperature=temperature)
         middle = mechanical.sag(conductor, strung, span=SPAN, temperature=temperature)
         clear = mechanical.sag(conductor, strung, span=SPAN, temperature=GROUND.temperature)
     except ValueError:  # missing conductor data or a span too long for the tension limit
@@ -478,12 +478,12 @@ def _values(
     circuits ``blocks`` names, a column each.
 
     ``first`` is the first conductor's line; ``lift`` is each line's datum height."""
-    wires = _line.attached(first)
+    wires = layout.attached(first)
     phased = np.array([wire.phase >= 0 for wire in wires])
     held = np.array([wire.height for wire in wires]) - first.height.si
-    dry = _line.clear_above_earth(held[phased].min() + lift, phase.middle, phase.radius)
+    dry = layout.clear_above_earth(held[phased].min() + lift, phase.middle, phase.radius)
     if shield is not None:
-        dry &= _line.clear_above_earth(
+        dry &= layout.clear_above_earth(
             held[~phased].min() + lift, shield.middle[:1], shield.radius[:1]
         )
     # The shield wire's values, which no wire takes on a structure without one.
@@ -494,7 +494,7 @@ def _values(
     together = max(1, _ENTRIES // len(wires) ** 2)  # lines a chunk: its matrices' size bound
     for start in range(0, len(rows), together):
         some = rows[start : start + together]
-        at = _line.Geometry.from_wires(
+        at = layout.Geometry.from_wires(
             wires,
             base=first.height.si,
             sets=phased.astype(np.intp),
@@ -506,8 +506,8 @@ def _values(
         series, shunt = solve_batch(at, own, earth=EARTH, frequency=frequency)
         for column, block in enumerate(blocks):
             phases = slice(3 * block, 3 * block + 3)
-            z[start : start + together, column] = _diagonal(series[:, phases, phases], 1)
-            y[start : start + together, column] = _diagonal(shunt[:, phases, phases], 1)
+            z[start : start + together, column] = sequence_diagonal(series[:, phases, phases], 1)
+            y[start : start + together, column] = sequence_diagonal(shunt[:, phases, phases], 1)
     return dry, z, y
 
 

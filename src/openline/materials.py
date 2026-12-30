@@ -180,19 +180,6 @@ class Material(metaclass=_Named):
     """Young's modulus in the member direction, final modulus for wire."""
     expansion: ClassVar[PerKelvin]
     """Coefficient of linear thermal expansion."""
-    poisson: ClassVar[float]
-    """Poisson's ratio for an isotropic material."""
-    yield_strength: ClassVar[Stress]
-    """Yield stress for the structural product and thickness."""
-    ultimate_strength: ClassVar[Stress]
-    """Ultimate tensile stress for the structural product and thickness."""
-
-    @classmethod
-    def shear_modulus(cls) -> Stress:
-        """Elastic shear modulus of an isotropic material."""
-        if not -1 < cls.poisson < 0.5:
-            raise ValueError("Poisson's ratio must lie between -1 and 0.5")
-        return cls.modulus / (2 * (1 + cls.poisson))
 
 
 class Metal(Material):
@@ -487,13 +474,10 @@ class Steel(Metal):
 class StructuralSteel(Steel):
     """Isotropic structural steel. EN 1993-1-1, 3.2.6. Density and modulus
     from bauforumstahl, Structural Steel Sections and Plates, EPD (2018), p. 3.
-
-    Choose a product grade separately for strength checks.
     """
 
     name = "Structural steel"
     modulus = gpa(210)
-    poisson = 0.3
     expansion = per_kelvin(12e-6)
     density = kg_per_m3(7850)
 
@@ -1106,6 +1090,13 @@ class Concrete(Material):
     """Concrete."""
 
     name = "Concrete"
+
+
+class PierConcrete(Concrete):
+    """Concrete for cast foundation piers."""
+
+    name = "Pier concrete"
+    density = kg_per_m3(2400)
 
 
 class Ceramic(Material):

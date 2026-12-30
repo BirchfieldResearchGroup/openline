@@ -14,8 +14,8 @@ from OCP.TopoDS import TopoDS_Shape
 
 from openline import geometry
 from openline.catalog.structures.tower import PATAGOTITAN
-from openline.geometry._brep import place
-from openline.structures.schedule import Stay
+from openline.geometry.brep import place
+from openline.structures.attachments import Stay
 
 type Solids = list[tuple[str, TopoDS_Shape, Bnd_Box]]
 

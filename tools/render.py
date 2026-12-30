@@ -11,13 +11,15 @@ import mitsuba as mi
 import numpy as np
 from PIL import Image
 
-from openline import geometry, mechanical
+from openline import drawing, geometry
 from openline.catalog.structures import frame, pole, tower
 from openline.drawing._scene._materials import finish
 from openline.drawing._scene._mesh import Mesher
-from openline.drawing._scene._primitives import sweep
-from openline.structures._spatial import xyz
-from openline.structures.geometry import Face, Point
+from openline.structures.components import Owner
+from openline.structures.geometry import Point
+from openline.structures.solids import Revolution
+from openline.structures.spatial import xyz
+from openline.structures.supports import Hold, Wire
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,33 +30,19 @@ def _surfaces(items):
     batches = defaultdict(list)
     for n, item in enumerate(items):
         shape = item.shape
-        if isinstance(shape, Point) or item.face is Face.LONGITUDINAL:
+        if isinstance(shape, Point):
             continue
-        if isinstance(shape, geometry.Segment):
-            # Visible strokes in a diagram. Never assign sections to a catalog entry.
-            radius = (
-                0.16
-                if item.group == "Poles"
-                else 0.055
-                if item.name in ("beam", "chord")
-                else 0.032
-            )
-            start, end = xyz(shape.start), xyz(shape.end)
-            if np.linalg.norm(end - start) < 1e-8:
-                continue
-            mesh = sweep(np.stack((start, end)), np.full(2, radius), 12, False)
-            vertices = mesh.points
-            normals = mesh.normals
-        else:
-            part = mesher.place(item, None, n)
-            mesh = part.mesh
-            vertices = mesh.points
-            normals = mesh.normals
-            if part.axes is not None:
-                vertices = vertices @ part.axes.T
-                normals = normals @ np.linalg.inv(part.axes)
-                normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
-            vertices = vertices + part.origin
+        if isinstance(shape, geometry.Segment) or item.face is not None:
+            raise ValueError(f"unresolved framing in {item.mark}")
+        part = mesher.place(item, None, n)
+        mesh = part.mesh
+        vertices = mesh.points
+        normals = mesh.normals
+        if part.axes is not None:
+            vertices = vertices @ part.axes.T
+            normals = normals @ np.linalg.inv(part.axes)
+            normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+        vertices = vertices + part.origin
         batches[finish(item)].append((vertices, normals, mesh.triangles))
     return batches
 
@@ -110,9 +98,10 @@ def _lighting(warm):
     }
 
 
-def render(items, target, size, samples, *, warm=False, focus=None, distance=None, direction=None):
-    """Render real solids or a marked diagram from one fixed perspective."""
-    batches = _surfaces(items)
+def render(
+    batches, target, size, samples, *, warm=False, focus=None, distance=None, direction=None
+):
+    """Render one view of the shared solid meshes."""
     if not batches:
         raise ValueError("no drawable surfaces")
     bounds = np.vstack([np.stack((v.min(0), v.max(0))) for b in batches.values() for v, _, _ in b])
@@ -167,17 +156,46 @@ def render(items, target, size, samples, *, warm=False, focus=None, distance=Non
     # Smooth highlight rolloff, then linear RGB to sRGB.
     linear = 1.0 - np.exp(-np.maximum(image, 0) * 1.4)
     srgb = np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055)
-    target.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(np.uint8(np.clip(srgb, 0, 1) * 255 + 0.5)).save(target)
+
+
+def details(structure):
+    """Frame the outer string and a bolted connection using installed coordinates."""
+    index = max(
+        (i for i, s in enumerate(structure.supports) if s.wire is Wire.PHASE),
+        key=lambda i: structure.supports[i].point.across.si,
+    )
+    start = structure.supports[index]
+    points = np.stack(
+        [
+            xyz(p)
+            for part in structure.components.values()
+            if part.support == index and part.owner is Owner.STRING
+            for shape in part.shapes
+            if isinstance(shape, Revolution)
+            for p in (shape.start, shape.end)
+        ]
+    )
+    if start.hold is Hold.STRAIN:
+        points = points[points[:, 1] <= 0]
+    lo, hi = points.min(0), points.max(0)
+    focus = (lo + hi) / 2
+    yield "insulators", focus, (0.64, -1.0, 0.17), max(hi - lo + [1.2, 1.2, 1.45]) * 2.15
+    j = max(
+        (j for j in structure.connections if j.bolts),
+        key=lambda j: (len(j.members), -j.point.along.si, j.point.height.si),
+    )
+    yield "joint", xyz(j.point), (0.54, -1.0, 0.34), 2.45
 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("names", nargs="*", type=str.upper)
-    cli.add_argument("--out", type=Path, default=ROOT / "dist/structural/catalog")
+    cli.add_argument("--out", type=Path, default=ROOT / "dist/catalog")
     cli.add_argument("--size", type=int, default=1200)
     cli.add_argument("--samples", type=int, default=16)
     cli.add_argument("--day-only", action="store_true")
+    cli.add_argument("--glb", action="store_true", help="Save each 3D model beside its renderings")
     cli.add_argument(
         "--resume",
         action="store_true",
@@ -186,7 +204,7 @@ def main():
     cli.add_argument(
         "--details",
         action="store_true",
-        help="Include views of the center suspension and lower stays",
+        help="Include close-ups of the insulators and a bolted joint for each entry",
     )
     args = cli.parse_args()
     mi.set_variant("scalar_rgb")
@@ -196,92 +214,78 @@ def main():
         cli.error("unknown catalog entry")
     if args.size <= 0 or args.samples <= 0:
         cli.error("size and samples must be positive")
+    args.out.mkdir(exist_ok=True, parents=True)
     coverage = []
     rows = []
     for key in args.names or catalog:
         entry = catalog[key]
         model = geometry.assemble(entry)
         images = []
-        for warm in [False] if args.day_only else [False, True]:
-            file = key.lower() + ("-evening" if warm else "") + ".png"
+        views = [("", entry.name, {"warm": False})]
+        if not args.day_only:
+            views.append(("-evening", "Evening", {"warm": True}))
+        if args.details:
+            views.extend(
+                ("-" + name, name, {"focus": focus, "direction": direction, "distance": reach})
+                for name, focus, direction, reach in details(model.structure)
+            )
+        batches = None
+        for suffix, caption, options in views:
+            file = key.lower() + suffix + ".png"
             if not args.resume or not (args.out / file).is_file():
+                if batches is None:
+                    batches = _surfaces(model.items)
+                ratio = 0.8 if "focus" in options else 1.18
                 render(
-                    model.items,
+                    batches,
                     args.out / file,
-                    (args.size, round(args.size * 1.18)),
+                    (args.size, round(args.size * ratio)),
                     args.samples,
-                    warm=warm,
+                    **options,
                 )
-            images.append(f'<a href="{file}"><img loading="lazy" src="{file}" alt="{key}"></a>')
-        if args.details and key == "PATAGOTITAN":
-            for name, focus, direction, reach in (
-                ("suspension", (0, 0, 35.7), (0.55, -1.0, 0.12), 14.5),
-                ("terminals", (0, 0, 33.91), (0.72, -1.0, 0.48), 4.4),
-                ("bridge", (-11.10, -0.986, 39.44), (-0.2, -1.0, -0.62), 3.6),
-                ("splice", (-2.3, 0, 9.7), (0.65, -1.0, 0.22), 5.4),
-            ):
-                if name == "splice":
-                    joint = next(j for j in entry.connections if j.mark == "J0001")
-                    focus = xyz(joint.point)
-                file = name + ".png"
-                if not args.resume or not (args.out / file).is_file():
-                    render(
-                        model.items,
-                        args.out / file,
-                        (args.size, round(args.size * 0.8)),
-                        args.samples,
-                        focus=focus,
-                        direction=direction,
-                        distance=reach,
-                    )
-                images.append(
-                    f'<a href="{file}"><img loading="lazy" src="{file}" alt="{name}"></a>'
-                )
-        linework = {i.mark for i in model.items if isinstance(i.shape, geometry.Segment)}
-        elevations = {i.mark for i in model.items if i.face is not None}
-        solids = {i.mark for i in model.items if not isinstance(i.shape, geometry.Segment | Point)}
-        result = mechanical.readiness(entry)
-        note = "Diagram with line weights" if linework or elevations else "Model solids"
+            images.append(
+                f'<a href="{file}"><img loading="lazy" src="{file}" '
+                f'alt="{html.escape(caption)}"></a>'
+            )
+        count = len(entry.pieces)
+        joints = len(entry.connections)
+        note = f"{count:,} members, {len(entry.components):,} components, {joints:,} joints"
         coverage.append(
             (
                 key,
                 type(entry).__name__,
-                len(elevations),
-                len(linework),
-                len(solids),
-                len(getattr(entry, "pieces", ())),
-                len(getattr(entry, "connections", ())),
-                result.ready,
-                str(result),
+                count,
+                len(entry.components),
+                joints,
+                sum(len(j.bolts) for j in entry.connections),
             )
         )
-        rows.append(f"<h2>{html.escape(entry.name)}</h2><p>{note}</p>" + "".join(images))
+        link = ""
+        if args.glb:
+            output = args.out / (key.lower() + ".glb")
+            drawing.scene(model).save(output)
+            link = f' <a download href="{output.name}">Download 3D model</a>'
+        rows.append(
+            f"<h2>{html.escape(entry.name)}</h2><p>{note}{link}</p><section>"
+            + "".join(images)
+            + "</section>"
+        )
         print(key, note, flush=True)
     with (args.out / "inventory.csv").open("w", newline="", encoding="utf8") as handle:
         table = csv.writer(handle)
-        table.writerow(
-            (
-                "Entry",
-                "Family",
-                "Elevation marks",
-                "Centerline marks",
-                "Solid marks",
-                "Scheduled members",
-                "Joints",
-                "Unloaded model ready",
-                "Readiness",
-            )
-        )
+        table.writerow(("Entry", "Family", "Members", "Components", "Joints", "Bolts"))
         table.writerows(coverage)
     (args.out / "index.html").write_text(
         """<!DOCTYPE html><html lang="en"><meta charset="utf-8">
 <title>OpenLine structure catalog</title>
 <style>body{font:16px system-ui;margin:3% auto;width:min(94%,1100px);color:#183340}
-h2{margin:2em 0 0}p{margin:.35em 0 1em}img{width:49%;margin-right:1%}</style>
+h2{margin:2em 0 0}p{margin:.35em 0 1em}
+section{display:grid;grid-template-columns:1.35fr 1fr;gap:8px}
+img{width:100%;display:block}section:has(a:nth-child(3):last-child) a:first-child{grid-row:span 2}
+@media(max-width:660px){section{display:block}}</style>
 <h1>OpenLine structure catalog</h1>
-<p>Illustrative views. Line weights do not specify member sections.
-Where the catalog supplies separate elevations, the transverse view is shown.</p>
-<a href="inventory.csv">Download physical inventory and analysis readiness</a>"""
+<p>Synthetic reference installations. Select a view for the full-size rendering.</p>
+<a href="inventory.csv">Download physical inventory</a>"""
         + "".join(rows)
         + "</html>",
         encoding="utf8",

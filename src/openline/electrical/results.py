@@ -116,8 +116,8 @@ class Parameters(Record):
         self._phase_circuits()
         if len(self.impedance) != 3:
             raise ValueError("sequence values are of one circuit: select it with circuit(name)")
-        z = complex(_diagonal(self.impedance.to(ohm_per_m), index))
-        y = complex(_diagonal(self.admittance.to(s_per_m), index))
+        z = complex(sequence_diagonal(self.impedance.to(ohm_per_m), index))
+        y = complex(sequence_diagonal(self.admittance.to(s_per_m), index))
         impedance = impedance_value(z)
         admittance = admittance_value(y)
         return Sequence(impedance=impedance, admittance=admittance)
@@ -149,7 +149,7 @@ class Parameters(Record):
         return cls(impedance=impedance_matrix(z, labels), admittance=admittance_matrix(y, labels))
 
 
-def _diagonal(matrix: Matrix, index: int) -> Matrix:
+def sequence_diagonal(matrix: Matrix, index: int) -> Matrix:
     """The zero-, positive- or negative-sequence term, ``index`` 0, 1 or 2, of each three-phase
     matrix in a stack (``Parameters.positive``)."""
     turns = np.arange(3)[:, None] - np.arange(3)

@@ -1,10 +1,9 @@
 """Rigid translations from drawing coordinates to an installation."""
 
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from openline.structures.geometry import Point
-from openline.structures.schedule import Prism, Solid, Tube
+from openline.structures.solids import Prism, Solid, Tube
 from openline.units import Length, m
 
 from ._model import Item, Segment
@@ -29,20 +28,13 @@ class Placement:
     def shape(self, shape: Solid | Segment | Point) -> Solid | Segment | Point:
         if not (self.across.si or self.along.si or self.up.si):
             return shape
-        return transform(shape, self.point)
-
-
-def transform(
-    shape: Solid | Segment | Point, point: Callable[[Point], Point]
-) -> Solid | Segment | Point:
-    """Apply one rigid motion to all defining points, preserving section properties."""
-    if isinstance(shape, Point):
-        return point(shape)
-    if isinstance(shape, Prism):
-        return Prism(tuple(map(point, shape.first)), tuple(map(point, shape.last)))
-    if isinstance(shape, Tube):
-        return replace(shape, path=tuple(map(point, shape.path)))
-    return replace(shape, start=point(shape.start), end=point(shape.end))
+        if isinstance(shape, Point):
+            return self.point(shape)
+        if isinstance(shape, Prism):
+            return Prism(tuple(map(self.point, shape.first)), tuple(map(self.point, shape.last)))
+        if isinstance(shape, Tube):
+            return replace(shape, path=tuple(map(self.point, shape.path)))
+        return replace(shape, start=self.point(shape.start), end=self.point(shape.end))
 
 
 def installed(items: tuple[Item, ...], station: Length, height: Length) -> tuple[Item, ...]:

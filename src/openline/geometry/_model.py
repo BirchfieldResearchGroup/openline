@@ -9,9 +9,10 @@ from openline.lines import Line, Strung
 from openline.materials import Material
 from openline.records import Record
 from openline.structures import Structure
+from openline.structures.components import Owner
 from openline.structures.geometry import Face, Point
 from openline.structures.members import Member
-from openline.structures.schedule import Owner, Solid
+from openline.structures.solids import Solid
 from openline.units import Force, Length, Temperature
 
 
@@ -102,6 +103,8 @@ class Assembly(Record):
 
     design: Structure[Any] | Line
     """The input structure or line."""
+    structure: Structure[Any]
+    """Local framing and equipment for this installation."""
     items: tuple[Item, ...]
     """Located shapes. The two structures on a line share marks and differ by station."""
     wires: tuple[SpanWire, ...] = ()

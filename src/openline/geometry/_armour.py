@@ -4,8 +4,9 @@ from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import replace
 
+from openline.structures.components import Owner
 from openline.structures.geometry import Point
-from openline.structures.schedule import Owner, Tube
+from openline.structures.solids import Tube
 from openline.units import Length, m
 
 from ._model import Item, SpanWire

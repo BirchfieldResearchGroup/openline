@@ -4,8 +4,8 @@ from openline.catalog._group import Group
 from openline.catalog.conductors.astm import a475_hs
 from openline.hardware import Damper
 from openline.structures.geometry import Point
-from openline.structures.schedule import Prism, Revolution, Solid, Tube
-from openline.units import kg, m2, mm
+from openline.structures.solids import Prism, Revolution, Solid, Tube
+from openline.units import kg, mm
 
 
 def _stockbridge() -> tuple[Solid, ...]:
@@ -38,7 +38,7 @@ def _stockbridge() -> tuple[Solid, ...]:
     return clamp, cable, *weights
 
 
-STOCKBRIDGE_11_5 = Damper(mass=kg(4.762), area=m2(0.035), diameter=mm(11.5), shapes=_stockbridge())
+STOCKBRIDGE_11_5 = Damper(mass=kg(4.762), diameter=mm(11.5), shapes=_stockbridge())
 
 # Proposed half-inch clamp on the same body and messenger.
 STOCKBRIDGE_1_2 = Damper(
@@ -46,7 +46,6 @@ STOCKBRIDGE_1_2 = Damper(
     conductor=a475_hs.IN_1_2,
     shapes=_stockbridge(),
     mass=kg(4.762),
-    area=m2(0.035),
 )
 
 group = Group(

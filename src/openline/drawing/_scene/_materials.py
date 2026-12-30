@@ -4,7 +4,7 @@ from typing import NamedTuple
 
 from openline import materials as mat
 from openline.geometry import Item
-from openline.structures.schedule import Bolt, Revolution
+from openline.structures.solids import Bolt, Revolution
 
 
 class Finish(NamedTuple):

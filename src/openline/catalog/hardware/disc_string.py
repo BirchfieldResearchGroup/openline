@@ -3,7 +3,7 @@
 from openline.catalog._group import Group
 from openline.hardware import DiscProfile, DiscString, Fittings
 from openline.materials import Glass
-from openline.structures.schedule import Meridian
+from openline.structures.solids import Meridian
 from openline.structures.supports import Hold
 from openline.units import Length, ft_in, inch, kv, m, mm
 

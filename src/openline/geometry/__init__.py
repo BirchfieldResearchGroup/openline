@@ -11,9 +11,9 @@ from ._armour import wrap
 from ._hardware import fittings
 from ._model import Assembly, Item, Segment, SpanWire
 from ._placement import installed
-from ._span import span
 from ._strike import Separation, Strike, separation, strike
-from ._structure import framing
+from .framing import framing as _framing
+from .span import span as _span
 
 __all__ = [
     "Assembly",
@@ -33,7 +33,7 @@ def assemble(
     *,
     temperature: Temperature | None = None,
 ) -> Assembly:
-    """Place the parts of a structure or span.
+    """Place a structure or a complete level span.
 
     Heights are above the structure datum for a structure and above ground for a line.
     Wires hang as strung unless you give a temperature for the span.
@@ -41,20 +41,28 @@ def assemble(
     if isinstance(design, Structure):
         if temperature is not None:
             raise ValueError("temperature applies to a line with strung wires")
-        drawing = design.reference_installation
-        return Assembly(design=design, items=(*framing(drawing), *fittings(drawing)))
+        local = design.reference_installation
+        return Assembly(
+            design=design, structure=local, items=(*_framing(local), *fittings(local, local))
+        )
 
     if not isinstance(design, Line):
         raise TypeError("assemble expects a structure or a line")
     if not 0 < design.span.si < math.inf:
         raise ValueError("the span must be positive and finite")
-    wires, curves = span(design, temperature)
+    wires, curves = _span(design, temperature)
+    local = design.structure.installed(design.height)
     parts = (
-        *framing(design.structure, design.height),
-        *wrap(tuple(fittings(design.structure, design)), wires, design.height),
+        *_framing(local, design.height),
+        *wrap(
+            tuple(fittings(design, local)),
+            wires,
+            design.height,
+        ),
     )
     return Assembly(
         design=design,
+        structure=local,
         items=(
             *installed(parts, m(0), design.height),
             *installed(parts, design.span, design.height),

@@ -106,7 +106,7 @@ def test_scheduled_tower_draws_the_envelope_and_both_pins_of_every_leg() -> None
 def test_schedule_totals_group_the_four_legs_and_two_peaks_once() -> None:
     sheet = pages.sheet(PATAGOTITAN)
     blocks = {b.title: b for b in sheet.blocks}
-    assert blocks["Angle schedule"].rows == [
+    assert blocks["Member schedule"].rows == [
         ["Legs", "8", "92.566", "7376.38"],
         ["BodyBracing", "164", "595.769", "11512.09"],
         ["Fork", "144", "488.466", "17529.55"],

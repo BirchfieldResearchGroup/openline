@@ -1,6 +1,7 @@
 """Inspect assembly labels and boundary representations after STEP reimport."""
 
 import math
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -21,11 +22,11 @@ from OCP.TopAbs import TopAbs_SOLID
 from OCP.TopExp import TopExp_Explorer
 from OCP.XCAFDoc import XCAFDoc_ColorSurf, XCAFDoc_DocumentTool, XCAFDoc_ShapeTool
 
-from openline import drawing, geometry, mechanical
+from openline import drawing, geometry
 from openline import units as u
 from openline.catalog.structures.tower import PATAGOTITAN
 from openline.structures.geometry import Point
-from openline.structures.schedule import Bolt, Prism
+from openline.structures.solids import Bolt, Prism, Revolution
 
 
 def read(view: drawing.Scene, path: Path) -> TDocStd_Document:
@@ -147,8 +148,16 @@ def test_revolved_disc_preserves_its_recesses(tower_scene: drawing.Scene, tmp_pa
     doc = read(tower_scene.select(mark=disc.mark), tmp_path / "disc.step")
     bodies = volumes(doc)
     assert len(bodies) == 3
-    row = next(i for i in mechanical.takeoff(PATAGOTITAN).items if i.mark == disc.mark)
-    assert sum(bodies) * 1e-9 == pytest.approx(row.volume.si, rel=1e-8)
+    expected = []
+    for shape in disc.shapes:
+        assert isinstance(shape, Revolution)
+        # Signed frustum volumes subtract each recess along the meridian.
+        volume = sum(
+            math.pi * (b - a).si * (r.si**2 + r.si * s.si + s.si**2) / 3
+            for (r, a), (s, b) in pairwise(shape.profile)
+        )
+        expected.append(volume)
+    assert sorted(v * 1e-9 for v in bodies) == pytest.approx(sorted(expected), rel=1e-8)
 
 
 def test_multisolid_part_keeps_its_mark(tower_scene: drawing.Scene, tmp_path: Path) -> None:
@@ -177,7 +186,9 @@ def test_invalid_solid_identifies_mark_and_preserves_file(tmp_path: Path) -> Non
     )
     warped = Prism(first, tuple(p.raised(u.m(1)) for p in first))
     item = geometry.Item(mark="P42", group="Plates", name="plate", shape=warped)
-    scene = drawing.scene(geometry.Assembly(design=PATAGOTITAN, items=(item,)))
+    scene = drawing.scene(
+        geometry.Assembly(design=PATAGOTITAN, structure=PATAGOTITAN, items=(item,))
+    )
     target = tmp_path / "plate.step"
     target.write_bytes(b"original")
     with pytest.raises(ValueError, match=r"P42.*planar"):

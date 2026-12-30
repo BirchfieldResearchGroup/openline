@@ -11,10 +11,13 @@ from openline.structures.sections import Rectangle
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import Length, Voltage, ft, ft_in, inch, kv
 
+from . import _poles
+
 _entries: dict[str, Frame[Any, Any]] = {}
 
 
 PROTOCERATOPS = _entries["PROTOCERATOPS"] = Frame(
+    inventory=_poles.build,
     name="Protoceratops",
     datum=PoleTop(()),
     voltages=(kv(34.5), kv(46), kv(69)),
@@ -41,6 +44,7 @@ PROTOCERATOPS = _entries["PROTOCERATOPS"] = Frame(
 )
 
 CENTROSAURUS = _entries["CENTROSAURUS"] = Frame(
+    inventory=_poles.build,
     name="Centrosaurus",
     datum=PoleTop(()),
     voltages=(kv(115), kv(138), kv(161)),
@@ -69,6 +73,7 @@ CENTROSAURUS = _entries["CENTROSAURUS"] = Frame(
 )
 
 CHASMOSAURUS = _entries["CHASMOSAURUS"] = Frame(
+    inventory=_poles.build,
     name="Chasmosaurus",
     datum=PoleTop(()),
     voltages=(kv(115),),
@@ -97,6 +102,7 @@ CHASMOSAURUS = _entries["CHASMOSAURUS"] = Frame(
 )
 
 TOROSAURUS = _entries["TOROSAURUS"] = Frame(
+    inventory=_poles.build,
     name="Torosaurus",
     datum=PoleTop(()),
     voltages=(kv(34.5), kv(46), kv(69)),
@@ -125,6 +131,7 @@ TOROSAURUS = _entries["TOROSAURUS"] = Frame(
 )
 
 TRICERATOPS = _entries["TRICERATOPS"] = Frame(
+    inventory=_poles.build,
     name="Triceratops",
     # RUS 1728F-811, note 5: TH-230X is TH-230 "with one additional X-Brace"; X-braces are not
     # entered.
@@ -194,6 +201,7 @@ def _h_frame(
     )
     top = arm - x_brace
     return Frame(
+        inventory=_poles.build,
         name=name,
         datum=PoleTop(()),
         voltages=voltages,

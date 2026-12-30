@@ -7,19 +7,21 @@ from typing import TYPE_CHECKING, Any
 from openline.records import Record
 
 if TYPE_CHECKING:
-    from openline.structures import Tower
+    from openline.structures import Structure
 from dataclasses import replace
 from itertools import pairwise
 
 import numpy as np
 
 from openline import units as u
+from openline.structures.components import Component
+from openline.structures.schedule import Piece
+from openline.structures.solids import Bolt, Cylinder, Prism, Revolution, Solid
 
-from ._spatial import Array, unit, xyz
 from .connections import Connection, Hole, Inventory
 from .geometry import Point
-from .schedule import Bolt, Component, Cylinder, Piece, Prism, Revolution, Solid
 from .sections import Pipe
+from .spatial import Array, unit, xyz
 
 __all__ = ["Conflict", "conflicts", "drill"]
 
@@ -184,7 +186,9 @@ def drill(inventory: Inventory, pieces: Mapping[str, Piece], *, clearance: u.Len
         raise ValueError("specify finite nonnegative diametral clearance")
     parts = dict(inventory.by_mark)
     joints = tuple(_drill(j, pieces, parts, clearance) for j in inventory.connections)
-    return Inventory(components=tuple(parts.values()), connections=joints)
+    return Inventory(
+        schedules=inventory.schedules, components=tuple(parts.values()), connections=joints
+    )
 
 
 class Conflict(Record):
@@ -196,7 +200,7 @@ class Conflict(Record):
     depth: u.Length
 
 
-def conflicts(tower: "Tower[Any]") -> tuple[Conflict, ...]:
+def conflicts(tower: "Structure[Any]") -> tuple[Conflict, ...]:
     """Find undrilled shank crossings in scheduled steel, plates and pipe walls.
 
     Test finite grip axes against all candidate parts, including other joints.

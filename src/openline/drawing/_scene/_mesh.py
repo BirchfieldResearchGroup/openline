@@ -5,10 +5,10 @@ from dataclasses import dataclass
 import numpy as np
 
 from openline.geometry import Item, Segment, SpanWire
-from openline.geometry._span import wire_path
-from openline.structures._spatial import Array, basis, prism_frame, xyz
+from openline.geometry.span import wire_path
 from openline.structures.geometry import Point
-from openline.structures.schedule import Cylinder, Meridian, Prism, Revolution, Tube
+from openline.structures.solids import Cylinder, Meridian, Prism, Revolution, Tube
+from openline.structures.spatial import Array, basis, prism_frame, xyz
 
 from ._primitives import Mesh, prism, revolve, sides, sweep
 

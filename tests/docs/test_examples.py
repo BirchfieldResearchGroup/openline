@@ -13,7 +13,9 @@ from docutils import nodes
 
 from openline_sphinx.directives import example_code, without_docstring
 
-EXAMPLES = sorted((Path(__file__).parents[2] / "examples").rglob("*.py"))
+EXAMPLES = sorted(
+    p for p in (Path(__file__).parents[2] / "examples").rglob("*.py") if p.name != "__init__.py"
+)
 
 
 @pytest.mark.filterwarnings("ignore:.*cannot be shown:UserWarning")
@@ -24,35 +26,24 @@ def test_example_runs(example: Path, capsys: pytest.CaptureFixture[str]) -> None
     try:
         values = runpy.run_path(str(example), run_name="__main__")
         if example.stem == "patagotitan":
-            assert len(values["study"].responses) == len(values["cases"]) == 17
-            assert values["ground"].status == "pass"
-            steel = values["steel_checks"]
-            assert steel.status == "pass"
-            assert not steel.missing
-            assert not steel.failed
-            assert {c.rule for c in steel.checks} >= {
-                "Bolt interaction",
-                "Grip fit",
-                "Row rupture",
-                "Tube development",
-                "Weld group",
-                "Tear-out",
-                "Brace transfer",
-            }
-            service = values["service"]
-            assert service.status == "pass"
-            euler = [c for c in service.checks if c.rule == "Stay buckling"]
-            assert len(euler) == 17 * 12
-            assert max(c.utilization for c in euler) == pytest.approx(0.67765, rel=0.003)
-            assert all(
-                sum(len(s.stays) for s in r.supports) == 12 for r in values["study"].responses
-            )
+            assert values["groups"] == 1
+            assert values["open_ends"] == 0
+            assert values["phase_sag"].si == pytest.approx(17.64467067)
+            assert values["shield_sag"].si == pytest.approx(18.23908769)
+            assert values["clearance"].si > 0
+        if example.stem == "lattice":
+            assert values["tall_mass"] > values["standard_mass"]
+            assert values["groups"] == 1
+            assert values["open_ends"] == 0
         code = without_docstring(example.read_text(encoding="utf-8"))
         blocks = example_code(code, values)
         results = [
             block for block in blocks if isinstance(block, (nodes.table, nodes.definition_list))
         ]
         assert results
+        for block in blocks:
+            if isinstance(block, nodes.literal_block):
+                compile(block.astext(), str(example), "exec")
         assert all("# Results:" not in block.astext() for block in blocks)
         for result in results:
             if isinstance(result, nodes.table):

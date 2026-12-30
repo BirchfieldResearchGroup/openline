@@ -11,16 +11,17 @@ from html import escape
 from itertools import pairwise
 from typing import Any, NamedTuple
 
-from openline._installation import mountings
 from openline.geometry import Segment as Axis
-from openline.geometry._structure import davit_axis, outline, sections, shafts
+from openline.geometry.framing import davit_axis, outline, sections, shafts
+from openline.geometry.installation import mountings
 from openline.hardware import DiscString, InsulatorString, Yoke
 from openline.lines import Line
 from openline.structures import Frame, Ground, Pole, Structure, Tower
 from openline.structures.geometry import Face, Point, TransversePoint, apart
 from openline.structures.members import Bar, Beam, Davit, Truss
 from openline.structures.panels import PanelRun
-from openline.structures.schedule import Prism, Schedule, Tube
+from openline.structures.schedule import Schedule
+from openline.structures.solids import Prism, Tube
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import Length, ft, m
 

@@ -337,13 +337,13 @@ def spacings(structure: Structure[Any]) -> Block | None:
     )
 
 
-def angles(schedules: tuple[Schedule, ...]) -> Block:
+def member_schedule(schedules: tuple[Schedule, ...]) -> Block:
     """Totals per drawing group, including every physical leg and peak once."""
     groups: dict[str, list[Schedule]] = {}
     for schedule in schedules:
         groups.setdefault(schedule.group, []).append(schedule)
     return Block(
-        "Angle schedule",
+        "Member schedule",
         [("Group", ""), ("Pieces", ""), ("Cut length", m.symbol), ("Mass", kg.symbol)],
         [
             [
@@ -359,7 +359,7 @@ def angles(schedules: tuple[Schedule, ...]) -> Block:
     )
 
 
-def inventory(tower: Tower[Any]) -> list[Block]:
+def inventory(tower: Structure[Any]) -> list[Block]:
     """Physical components and their shapes have different totals. Count bolts by joint."""
     blocks = []
     if tower.components:
@@ -542,9 +542,9 @@ def sheet(structure: Structure[Any]) -> Sheet:
             blocks.append(beams("Braces", structure.braces))
         if arms := [arm for arm in structure.crossarms if isinstance(arm, Davit)]:
             blocks.append(davits(arms))
-    if isinstance(structure, Tower) and structure.schedules:
-        blocks.append(angles(structure.schedules))
-    if isinstance(structure, Tower) and structure.inventory is not None:
+    if structure.schedules:
+        blocks.append(member_schedule(structure.schedules))
+    if structure.inventory is not None:
         blocks.extend(inventory(structure))
     if block := bars(structure.parts):
         blocks.append(block)

@@ -36,7 +36,22 @@ def fingerprint() -> str:
     """Identify the exact catalog, numerical model and defaults used to build the tables."""
     package = Path(__file__).resolve().parents[1]
     digest = hashlib.sha256()
-    sources = [*package.rglob("*.py"), *package.joinpath("catalog").rglob("*.json")]
+    # Drawing, tessellation and shop details have no effect on electrical matches.
+    sources = (
+        path
+        for path in package.rglob("*.py")
+        if path.relative_to(package).parts[0] not in {"geometry", "drawing"}
+        and path.stem
+        not in {
+            "_shop",
+            "_equipment",
+            "_lattice",
+            "_poles",
+            "_drawing",
+            "drilling",
+            "_connectivity",
+        }
+    )
     for path in sorted(sources, key=lambda p: p.relative_to(package).as_posix()):
         digest.update(path.relative_to(package).as_posix().encode())
         digest.update(b"\0")

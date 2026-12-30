@@ -5,9 +5,10 @@ from dataclasses import replace
 import pytest
 
 from openline.catalog.structures.tower import PATAGOTITAN
+from openline.structures.components import Component, Owner
 from openline.structures.connections import BoltGroup, Connection, Hole, Incidence, Inventory
 from openline.structures.geometry import Point
-from openline.structures.schedule import Bolt, Component, Owner, Prism
+from openline.structures.solids import Bolt, Prism
 from openline.units import mm
 
 # These fixtures replace the entire joint schedule, including the wire mounts.
@@ -78,7 +79,7 @@ def test_validate_member_marks_and_ownership_even_when_loaded_lazily() -> None:
     with pytest.raises(ValueError, match="unknown piece"):
         replace(FRAME, inventory=Inventory(components=hardware(), connections=(alternate,)))
 
-    def load() -> Inventory:
+    def load(structure: object, height: object) -> Inventory:
         return Inventory(components=(replace(plate, support=5),))
 
     tower = replace(FRAME, inventory=load)
@@ -105,7 +106,7 @@ def test_invalid_part_and_fastener_references() -> None:
     with pytest.raises(ValueError, match="distinct marks"):
         replace(joint, parts=("BO001",))
     with pytest.raises(ValueError, match="at least two"):
-        replace(joint, parts=())
+        replace(joint, members=())
     with pytest.raises(ValueError, match="bolt group needs"):
         BoltGroup(bolts=("B",))
     with pytest.raises(ValueError, match="distinct marks"):

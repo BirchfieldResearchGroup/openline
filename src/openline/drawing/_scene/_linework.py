@@ -33,7 +33,7 @@ def project(
     from OCP.TopExp import TopExp_Explorer
     from OCP.TopoDS import TopoDS, TopoDS_Shape
 
-    from openline.geometry._brep import place
+    from openline.geometry.brep import place
 
     from ._step import _bore
 

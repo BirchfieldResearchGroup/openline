@@ -6,8 +6,8 @@ from openline.catalog._group import Group
 from openline.catalog.conductors.astm.b232 import TERN
 from openline.hardware import Bundle, Spacer
 from openline.structures.geometry import Point
-from openline.structures.schedule import Cylinder, Solid, Tube
-from openline.units import kg, m, m2, mm
+from openline.structures.solids import Cylinder, Solid, Tube
+from openline.units import kg, m, mm
 
 
 def _spacer(bundle: Bundle) -> tuple[Solid, ...]:
@@ -43,8 +43,6 @@ def _spacer(bundle: Bundle) -> tuple[Solid, ...]:
 
 
 _SIX = Bundle(6, mm(381))
-SIX_381 = Spacer(
-    mass=kg(12), area=m2(0.10), conductor=TERN, diameter=mm(27), bundle=_SIX, shapes=_spacer(_SIX)
-)
+SIX_381 = Spacer(mass=kg(12), conductor=TERN, diameter=mm(27), bundle=_SIX, shapes=_spacer(_SIX))
 
 group = Group("hardware.spacer", Spacer, __file__, {"SIX_381": SIX_381})

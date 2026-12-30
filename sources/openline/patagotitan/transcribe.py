@@ -21,7 +21,7 @@ from numpy.typing import NDArray
 from steelwork import attachments, profiles
 
 REPO = Path(__file__).resolve().parents[3]
-DATA = REPO / "src/openline/catalog/structures/_data/patagotitan"
+DATA = Path(__file__).resolve().parent
 DOCUMENT = tomllib.loads(Path(__file__).with_name("document.toml").read_text("utf8"))
 CONDITIONS = DOCUMENT["conditions"]
 

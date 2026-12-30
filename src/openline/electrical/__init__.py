@@ -8,9 +8,9 @@ from openline.electrical.waves import Propagation, PropagationSweep
 from openline.lines import Line
 from openline.units import Frequency, Length, Temperature
 
-from ._line import wires
-from ._parameters import parameters
 from ._propagation import calculate
+from .batch import parameters
+from .layout import wires
 from .series import (
     gmr,
     impedance,

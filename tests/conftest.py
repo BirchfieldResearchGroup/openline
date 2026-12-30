@@ -3,12 +3,13 @@
 The tests mirror the code: ``openline/`` the library, ``docs/`` what readers see (the Sphinx
 extension, figures, examples, and the validation of the catalog against its sources)."""
 
-import runpy
 from pathlib import Path
 
 import pytest
 
+from examples.lines.patagotitan import build_line
 from openline import drawing, geometry
+from openline import units as u
 from openline.catalog.structures.tower import PATAGOTITAN
 
 
@@ -30,7 +31,5 @@ def tower_scene() -> drawing.Scene:
 
 
 @pytest.fixture(scope="session")
-def installed_span(root: Path) -> geometry.Assembly:
-    model = runpy.run_path(str(root / "examples/lines/patagotitan.py"))["assembly"]
-    assert isinstance(model, geometry.Assembly)
-    return model
+def installed_span() -> geometry.Assembly:
+    return geometry.assemble(build_line(), temperature=u.celsius(35))

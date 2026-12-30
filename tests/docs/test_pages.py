@@ -45,7 +45,7 @@ def test_each_catalog_module_has_a_table_and_each_design_a_specification(collect
 def test_each_example_has_a_page_titled_by_its_docstring(root: Path, tmp_path: Path) -> None:
     examples = root / "examples"
     written = pages.example_pages(examples, tmp_path)
-    scripts = sorted(examples.glob("*/*.py"))
+    scripts = sorted(p for p in examples.glob("*/*.py") if p.name != "__init__.py")
     assert sorted(written) == sorted(
         [f"{script.parent.name}/{script.stem}.md" for script in scripts]
         + [f"{readme.parent.name}/index.md" for readme in examples.glob("*/README.md")]

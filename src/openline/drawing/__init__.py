@@ -8,35 +8,20 @@ from openline.structures import Structure
 from openline.units import Length, Temperature, mm
 
 from . import _elevation
-from ._actions import connection, convergence, swing
-from ._engineering import buckling, foundation, gaps, member
+from ._gaps import gaps
 from ._projection import View, render
 from ._scene import Scene
 from ._sheet import Drawing, sheet
-from ._structural import axial, deformed, loads, mode, moment, reactions, utilization
 
 __all__ = [
     "Drawing",
     "Scene",
-    "axial",
-    "buckling",
-    "connection",
-    "convergence",
-    "deformed",
     "elevation",
-    "foundation",
     "gaps",
     "isometric",
-    "loads",
-    "member",
-    "mode",
-    "moment",
     "plan",
     "profile",
-    "reactions",
     "scene",
-    "swing",
-    "utilization",
 ]
 
 _TOLERANCE = mm(0.5)

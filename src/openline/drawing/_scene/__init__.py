@@ -3,19 +3,14 @@
 import math
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-from itertools import pairwise
 from os import PathLike
 from pathlib import Path
 
-from openline.geometry import Assembly, Segment
+from openline.geometry import Assembly
 from openline.hardware import Fitting
-from openline.limits.results import Checks
-from openline.mechanical.results import Mode, Response
 from openline.records import Missing
-from openline.structures.geometry import Point
-from openline.units import Length, m
+from openline.units import Length
 
-from .._structural import centerlines, colors
 from ._linework import Linework, View, project
 from ._selection import Index, Key
 
@@ -30,8 +25,6 @@ class Scene:
     """Chord tolerance for meshes and sampled analytic wires."""
     _index: Index = field(repr=False)
     _keys: tuple[Key, ...] = field(repr=False)
-    _colors: dict[str, int] | None = field(default=None, repr=False)
-    _displaced: bool = field(default=False, repr=False)
 
     @classmethod
     def _build(cls, assembly: Assembly, tolerance: Length) -> "Scene":
@@ -68,8 +61,6 @@ class Scene:
         curves on that plane. The view itself shows the complete selection.
         Use the scene chord tolerance to sample curves. Requires openline[step].
         """
-        if self._displaced:
-            raise ValueError("project the original solids")
         if cut is not None and (not isinstance(cut, Length) or not math.isfinite(cut.si)):
             raise ValueError("a cut needs a finite coordinate")
         try:
@@ -79,50 +70,11 @@ class Scene:
                 raise
             raise ImportError("solid projection requires openline[step]") from exc
 
-    def deformed(self, response: Response | Mode, *, scale: float = 1.0) -> "Scene":
-        """Show displaced member centerlines in a GLB. Keep the selection by mark."""
-        if response.structure != self._index.design:
-            raise ValueError("deform the structure used for this result")
-        if self._displaced:
-            raise ValueError("apply displacement to the original scene")
-        curves = centerlines(response, scale)
-        items = []
-        for key in self._keys:
-            if key[0] not in curves:
-                continue
-            original = self._index.parts[key][0]
-            points = (Point(m(x), m(y), m(z)) for x, y, z in curves[key[0]])
-            for a, b in pairwise(points):
-                items.append(replace(original, shape=Segment(a, b), axis=None))
-        if not items:
-            raise Missing("the selection has no analyzed members")
-        index = Index(Assembly(design=response.structure, items=tuple(items)))
-        movements = {d.joint: d for d in response.displacements}
-        for i, joint in enumerate(index.joints):
-            d = movements[joint.connection.mark]
-            pos = joint.point
-            point = Point(
-                pos.across + d.across * scale,
-                pos.along + d.along * scale,
-                pos.height + d.up * scale,
-            )
-            index.joints[i] = replace(joint, point=point)
-        index.title = f"{self.title}, displacements scaled by {scale:g}"
-        return replace(
-            self, title=index.title, _index=index, _keys=tuple(index.parts), _displaced=True
-        )
-
-    def colored(self, checks: Checks) -> "Scene":
-        """Color members by the governing result of their applicable checks."""
-        if checks.structure != self._index.design:
-            raise ValueError("color the structure used for this result")
-        return replace(self, _colors=colors(checks))
-
     @cached_property
     def _binary(self) -> bytes:
         from ._glb import encode
 
-        return encode(self._index, self._keys, self.tolerance.si, self._colors)
+        return encode(self._index, self._keys, self.tolerance.si)
 
     def glb(self) -> bytes:
         """Return the self-contained binary glTF 2.0 asset, in meters."""
@@ -135,8 +87,6 @@ class Scene:
         and Z up. DXF uses the members' working lines and STEP their cut faces.
         """
         target = Path(path)
-        if (self._displaced or self._colors is not None) and target.suffix.lower() != ".glb":
-            raise ValueError("structural result scenes require .glb")
         match target.suffix.lower():
             case ".glb":
                 target.write_bytes(self.glb())

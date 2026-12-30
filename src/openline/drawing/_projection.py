@@ -11,7 +11,7 @@ from openline.lines import Line
 from openline.records import Missing
 from openline.structures import Frame, Pole, Tower
 from openline.structures.geometry import Face, Point
-from openline.structures.schedule import Bolt, Cylinder, Prism, Revolution, Tube
+from openline.structures.solids import Bolt, Cylinder, Prism, Revolution, Tube
 
 from ._sheet import Drawing, sheet
 from ._svg import XY, dimension
@@ -305,7 +305,7 @@ def render(assembly: Assembly, view: View) -> Drawing:
             notes.append("Support locations only")
     elif all(p.item.group == "Poles" and isinstance(p.item.shape, Segment) for p in projected):
         notes.append("Pole axes only")
-    elif isinstance(design, Frame | Pole):
+    elif isinstance(design, Frame | Pole) and not design.schedules:
         notes.append("Upper structure only")
     elif isinstance(design, Tower) and all(
         isinstance(p.item.shape, Point)

@@ -356,3 +356,22 @@ def test_a_span_too_long_for_a_limit_is_refused() -> None:
 def test_a_limit_takes_the_grade_of_a_core_its_design_leaves_open() -> None:
     with pytest.raises(Missing, match="CoatedSteel's extension stress"):
         strung(DRAKE, FINAL_UNLOADED, span=SPAN)
+
+
+@pytest.mark.parametrize("degrees", [15, 75])
+def test_inclined_sag_follows_the_chord_in_either_direction(degrees: int) -> None:
+    rise = m(30)
+    temperature = celsius(degrees)
+    horizontal = tension(DRAKE, STRUNG, SPAN, temperature, rise=rise)
+    assert horizontal == tension(DRAKE, STRUNG, SPAN, temperature, rise=-rise)
+    c = horizontal.si / weight(DRAKE).si
+    half = SPAN.si / (2 * c)
+    shift = math.asinh(rise.si / (2 * c * math.sinh(half)))
+    for at in (0.0, 0.15, 0.5, 0.85, 1.0):
+        height = c * (math.cosh((2 * at - 1) * half + shift) - math.cosh(shift - half))
+        drop = sag(DRAKE, STRUNG, SPAN, temperature, rise=rise, at=at)
+        assert drop.si == pytest.approx(at * rise.si - height)
+        reverse = sag(DRAKE, STRUNG, SPAN, temperature, rise=-rise, at=1 - at)
+        assert reverse.si == pytest.approx(drop.si)
+    with pytest.raises(ValueError, match="rise"):
+        tension(DRAKE, STRUNG, SPAN, temperature, rise=m(math.inf))

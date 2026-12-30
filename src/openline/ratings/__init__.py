@@ -1,4 +1,4 @@
-"""Conductor thermal ratings and structural limits."""
+"""Conductor thermal ratings."""
 
 from datetime import timedelta
 from functools import lru_cache
@@ -12,9 +12,8 @@ from openline.units import Current, Frequency, Temperature, celsius, j_per_m_k
 from ..mechanical import masses
 from . import _heat
 from ._ieee738 import Rated
-from ._structural import Rating, structural
 
-__all__ = ["Rating", "ampacity", "structural", "temperature"]
+__all__ = ["ampacity", "temperature"]
 
 
 def ampacity(

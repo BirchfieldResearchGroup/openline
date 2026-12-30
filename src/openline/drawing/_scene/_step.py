@@ -21,9 +21,9 @@ from OCP.TopoDS import TopoDS_Shape
 from OCP.XCAFDoc import XCAFDoc_ColorGen, XCAFDoc_DocumentTool
 
 from openline.geometry import Item
-from openline.geometry._brep import Placed, _cylinder, place
-from openline.structures._spatial import unit, xyz
+from openline.geometry.brep import Placed, cylinder, place
 from openline.structures.connections import Hole
+from openline.structures.spatial import unit, xyz
 
 from ._materials import finish
 from ._selection import Index, Key
@@ -44,7 +44,7 @@ def _bore(placed: Placed, holes: list[Hole], item: Item, index: Index) -> TopoDS
         a, b = (1000 * (xyz(p) + shift) for p in (hole.start, hole.end))
         radius = hole.diameter.si * 500
         overrun = unit(b - a) * radius
-        tool = _cylinder(a - overrun, b + overrun, radius)
+        tool = cylinder(a - overrun, b + overrun, radius)
         tools.Append(tool.build().Moved(local.Multiplied(tool.location)))
     args = List_TopoDS_Shape()
     args.Append(placed.build())

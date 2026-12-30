@@ -11,8 +11,7 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/BirchfieldResearchGroup/openline/blob/main/LICENSE)
 
 OpenLine is a Python library for modeling overhead transmission lines. It calculates line
-impedance, admittance, conductor ampacity, sag and tension. The same line
-supplies the span loads for a structural analysis of its supports.
+impedance, admittance, conductor ampacity, sag and tension.
 
 [Documentation](https://openline.readthedocs.io): examples, conductors, structures, hardware,
 and API.
@@ -32,25 +31,20 @@ mass = mechanical.mass(DRAKE)  # 1.63 kg/m
 | Module | Purpose |
 | --- | --- |
 | `catalog` | Shipped designs, exact references, lookup by type and name |
-| `conductors`, `structures`, `hardware` | Construction rules, geometry and fittings |
+| `conductors`, `structures`, `hardware` | Construction rules, tower connectivity, geometry and fittings |
 | `lines` | Line assembly, circuits, shield wires and stringing conditions |
-| `geometry` | Structures and their installed spans |
+| `geometry` | Installed equipment, span geometry and static clearances |
 | `drawing` | Structure diagrams and 3D drawings |
 | `matching` | Fit catalog lines to a branch equivalent |
 | `electrical` | Line impedance and admittance, sequence values, wave propagation, and conductor resistance |
-| `ratings` | IEEE 738 ampacity and temperature, structural rating searches |
-| `mechanical` | Sag and tension, load cases, frame analysis, buckling and vibration |
-| `limits` | Tension, clearance, voltage, steel, hardware, foundations and fatigue |
-| `reporting` | Structural calculation books and schedules |
+| `ratings` | IEEE 738 ampacity and temperature |
+| `mechanical` | Conductor properties, sag and tension |
+| `limits` | Conductor tension, ground clearance and voltage |
 | `materials` | Metal, wood and concrete properties, by class and grade |
 | `environment` | Weather, sun and earth |
 | `records` | Designs and records, and the `Missing` error |
 | `units` | Typed quantities and scalar, complex, or matrix unit conversion |
 
-[Patagotitan](examples/lines/patagotitan.py) follows a 765 kV suspension tower
-from its catalog entry through 17 trial load cases. The
-[analysis guide](docs/api/mechanical/index.md) shows how to inspect the proposed
-connections, stay forces and foundation checks.
 
 Conductor calculations take a conductor's construction, its materials and its standard alone. The catalog
 holds no reported values. The

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 import numpy.typing as npt
 
-from openline.structures._spatial import Array, basis, frames, unit
+from openline.structures.spatial import Array, basis, frames, unit
 
 type Indices = npt.NDArray[np.int64]
 

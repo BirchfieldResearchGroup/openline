@@ -68,10 +68,10 @@ def test_spatial_drawings_keep_part_identity_and_omit_unknown_depth() -> None:
     names = Counter(e.get("data-mark") for e in root.findall(".//*[@data-mark]"))
     assert names == Counter(i.mark for i in model.items if i.face is None)
     for view in (drawing.plan, drawing.isometric):
-        heels = ET.fromstring(view(CAMARASAURUS).svg())
+        heels = ET.fromstring(view(replace(CAMARASAURUS, inventory=None)).svg())
         assert [p.get("data-name") for p in heels.findall(".//*[@data-mark]")] == ["heel"] * 4
         with pytest.raises(Missing, match="spatial"):
-            view(replace(CAMARASAURUS, bases=()))
+            view(replace(CAMARASAURUS, inventory=None, bases=()))
     assert drawing.elevation(CAMARASAURUS).svg()
 
 
@@ -87,7 +87,7 @@ def test_a_plan_is_insensitive_to_elevation_but_an_isometric_view_is_not() -> No
                 )
             )
         )
-        return geometry.Assembly(design=TRICERATOPS, items=tuple(marks))
+        return geometry.Assembly(design=TRICERATOPS, structure=TRICERATOPS, items=tuple(marks))
 
     plan = drawing.plan(at(1)).svg()
     assert 'data-mark="pin0"' in plan

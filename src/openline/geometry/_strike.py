@@ -1,4 +1,6 @@
-"""Installed and displaced separation of specified phase hardware from tower steel."""
+"""Static separation of specified phase hardware from tower steel."""
+
+from __future__ import annotations
 
 import math
 from typing import Any
@@ -7,12 +9,12 @@ import numpy as np
 
 from openline.hardware import Ring
 from openline.materials import Steel
-from openline.mechanical.results import Response
 from openline.records import Missing, Record
-from openline.structures import Tower
-from openline.structures._spatial import Array, xyz
+from openline.structures import Structure
+from openline.structures.components import Owner
 from openline.structures.geometry import Point
-from openline.structures.schedule import Bolt, Cylinder, Owner, Prism, Revolution, Tube
+from openline.structures.solids import Bolt, Cylinder, Prism, Revolution, Tube
+from openline.structures.spatial import Array, xyz
 from openline.units import Length, m, mm
 
 from ._model import Item, Segment
@@ -96,22 +98,17 @@ def _separation(tube: Tube, solid: Prism | Bolt | Cylinder) -> float:
     return float(((direction @ corners.T).min(axis=1) - outer).min()) - radius
 
 
-def strike(tower: Tower[Any] | Response, phase: str) -> Strike:
-    """Shortest local gap from phase hardware to steel, installed or under load.
+def strike(tower: Structure[Any], phase: str) -> Strike:
+    """Shortest clearance between phase hardware and tower steel as drawn.
 
     Includes the conductors, armour, yoke fittings and rings shown on the tower.
-    With a response, translate fittings with their attachments and carry
-    sections along the recovered member curves. The tower wire stubs follow
-    the seat. This excludes section twist, in-span blowout and string interiors.
-    Requires ``openline[step]``.
+    Requires openline[step].
     """
     from . import assemble
 
-    response = tower if isinstance(tower, Response) else None
-    design = tower.structure if isinstance(tower, Response) else tower
     live: list[Item] = []
     steel: list[Item] = []
-    for item in assemble(design).items:
+    for item in assemble(tower).items:
         if item.face is not None or isinstance(item.shape, Point | Segment):
             continue
         if item.owner is Owner.TOWER and item.material and issubclass(item.material, Steel):
@@ -121,11 +118,6 @@ def strike(tower: Tower[Any] | Response, phase: str) -> Strike:
             or isinstance(item.fitting, Ring)
         ):
             live.append(item)
-    if response:
-        from ._displaced import moved
-
-        live = list(moved(response, live))
-        steel = list(moved(response, steel))
     if not live or not steel:
         raise Missing(f"strike distance needs live solids for phase {phase} and tower steel")
     gap = _nearest(live, steel)
@@ -150,29 +142,24 @@ class Separation(Record):
 
 
 def separation(
-    source: Tower[Any] | Response, first: tuple[str, ...], second: tuple[str, ...]
+    source: Structure[Any], first: tuple[str, ...], second: tuple[str, ...]
 ) -> Separation:
-    """Minimum installed or displaced CAD distance over two disjoint sets of marks.
+    """Minimum static CAD distance over two disjoint sets of marks.
 
-    Every requested mark must have spatial solids. Uses the same solved poses
-    as strike distance. Requires Open CASCADE through openline[step].
+    Every requested mark must have spatial solids. Requires Open CASCADE through openline[step].
     """
     from . import assemble
-    from ._displaced import moved
 
     if not first or not second or set(first).intersection(second):
         raise ValueError("select two nonempty, disjoint groups of marks")
-    design = source.structure if isinstance(source, Response) else source
     marks = set(first).union(second)
-    selected = [item for item in assemble(design).items if item.mark in marks]
+    selected = [item for item in assemble(source).items if item.mark in marks]
     missing = marks.difference(item.mark for item in selected)
     if missing:
         raise Missing(f"no geometry for {sorted(missing)}")
     for item in selected:
         if item.face is not None or isinstance(item.shape, Point | Segment):
             raise Missing(f"{item.mark} needs a spatial solid")
-    if isinstance(source, Response):
-        selected = list(moved(source, selected))
     group = set(first)
     return _nearest(
         [x for x in selected if x.mark in group], [x for x in selected if x.mark not in group]
@@ -184,7 +171,7 @@ def _nearest(live: list[Item], steel: list[Item]) -> Separation:
         from OCP.BRepExtrema import BRepExtrema_DistShapeShape
         from OCP.TopoDS import TopoDS_Shape
 
-        from ._brep import place
+        from .brep import place
     except ModuleNotFoundError as exc:
         if exc.name != "OCP":
             raise

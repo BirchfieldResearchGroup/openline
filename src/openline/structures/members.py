@@ -2,7 +2,7 @@
 
 import math
 from abc import ABC
-from enum import Enum, auto
+from enum import StrEnum
 from functools import cached_property
 from itertools import pairwise
 
@@ -13,16 +13,7 @@ from openline.structures.sections import Rectangle
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import Length, m
 
-__all__ = ["Bar", "Beam", "Behavior", "Chord", "Davit", "Member", "PoleProfile", "Role", "Truss"]
-
-
-class Behavior(Enum):
-    """How a member carries load, independent of its position in the framing."""
-
-    AXIAL = auto()
-    FLEXURAL = auto()
-    TENSION_ONLY = auto()
-    COMPRESSION_ONLY = auto()
+__all__ = ["Bar", "Beam", "Chord", "Davit", "Member", "PoleProfile", "Role", "Truss"]
 
 
 class Member(Record, ABC, kw_only=False):
@@ -38,14 +29,14 @@ class Member(Record, ABC, kw_only=False):
             raise ValueError(f"a member needs two ends apart: {self.start}")
 
 
-class Role(Enum):
+class Role(StrEnum):
     """What a bar of a truss does."""
 
-    CHORD = auto()
+    CHORD = "chord"
     """A main member, along an edge of the part."""
-    DIAGONAL_BRACE = auto()
+    DIAGONAL_BRACE = "brace"
     """A brace across a panel, between the chords."""
-    TRANSVERSE_BRACE = auto()
+    TRANSVERSE_BRACE = "strut"
     """A brace straight across the part, from chord to chord."""
 
 

@@ -20,23 +20,30 @@ from openline.environment import Earth
 from openline.hardware import Damper, Spacer, bundled
 from openline.lines import At, Circuit, Line, Phase, Shield, Strung
 from openline.matching import candidates
-from openline.materials import Concrete, Glass, Steel
+from openline.materials import Concrete, Glass, Steel, StructuralSteel
 from openline.records import Missing
 from openline.structures import Tower
+from openline.structures.attachments import OnMember, Stay
+from openline.structures.components import Owner
 from openline.structures.geometry import Point
-from openline.structures.schedule import (
-    Bolt,
-    Cylinder,
-    OnMember,
-    Owner,
-    Prism,
-    Revolution,
-    Schedule,
-    Stay,
-    Tube,
-)
+from openline.structures.schedule import Schedule
 from openline.structures.sections import EqualAngle, Pipe
+from openline.structures.solids import Bolt, Cylinder, Prism, Revolution, Tube
 from openline.structures.supports import Hold, VSeat
+from sources.openline.patagotitan.builder import _drawing, equipment
+
+
+def test_equipment_design_is_independent_of_drawing_captions() -> None:
+    raw = _drawing.inventory("patagotitan")
+    renamed = replace(
+        raw,
+        components=tuple(replace(c, name="New label", group="New group") for c in raw.components),
+    )
+    original = equipment.components(raw, PATAGOTITAN.supports)
+    revised = equipment.components(renamed, PATAGOTITAN.supports)
+    assert len(original) == len(raw.components)
+    for before, after in zip(original, revised, strict=True):
+        assert replace(after, name=before.name, group=before.group) == before
 
 
 def test_catalog_identity_and_geometry() -> None:
@@ -288,7 +295,6 @@ def test_joint_inventory_retains_documented_incidences_and_unique_bolt_groups() 
     pieces = {p.mark: p for s in tower.schedules for p in s.pieces}
     participants = {i.member for j in joints for i in j.members}
     assert set(pieces) == participants
-    assert all(i.rigid_offset for j in joints for i in j.members)
     assert all((i.station is not None) == (i.at == "through") for j in joints for i in j.members)
     for i, (x, z) in enumerate(
         ((-1.655, 22.48), (-1.655, 22.08), (1.655, 22.48), (1.655, 22.08)), start=25
@@ -370,8 +376,6 @@ def test_each_footing_and_its_ground_bond_are_attached_to_one_leg() -> None:
         assert isinstance(leg.construction, Schedule)
         start = leg.construction.pieces[0].mark
         assert [(i.member, i.at) for i in footing.members] == [(start, "start")]
-        assert footing.restraint is not None
-        assert all(footing.restraint.directions)
         assert [(i.member, i.at) for i in bond.members] == [(start, "through")]
         pier = tower.components[footing.parts[0]]
         assert pier.owner is Owner.FOUNDATION
@@ -571,7 +575,7 @@ def test_reject_inconsistent_drawings_and_hardware() -> None:
 
 
 def test_proposed_framing_retains_the_marked_members_and_plates() -> None:
-    from openline.catalog.structures import _drawing
+    from sources.openline.patagotitan.builder import _drawing
 
     tower = PATAGOTITAN
     original = _drawing.inventory("patagotitan")
@@ -602,17 +606,14 @@ def test_proposed_framing_retains_the_marked_members_and_plates() -> None:
             support.mounts or (support.point,)
         )
     for schedule in tower.schedules:
-        assert schedule.material.yield_strength == u.mpa(350)
-        assert schedule.material.ultimate_strength == u.mpa(450)
+        assert schedule.material is StructuralSteel
 
 
 def test_sleeves_fit_their_members_without_sharing_steel() -> None:
-    from openline.catalog.structures import _drawing
-    from openline.catalog.structures._patagotitan.equipment import FrameSteel
-    from openline.structures.members import Behavior
+    from sources.openline.patagotitan.builder import _drawing
 
     tower = PATAGOTITAN
-    _, schedules = _drawing.steel("patagotitan", material=FrameSteel, behavior=Behavior.FLEXURAL)
+    _, schedules = _drawing.steel("patagotitan", material=StructuralSteel)
     original = {p.mark: p for s in schedules.values() for p in s.pieces}
     assert sum(s.mass.si for s in schedules.values()) == pytest.approx(30132.18520985)
     assert sum(original[k].section != p.section for k, p in tower.pieces.items()) == 398
@@ -688,7 +689,6 @@ def test_each_phase_has_four_distinct_bridge_stays() -> None:
             assert link.terminals.si == pytest.approx(2.09)
             assert shape.start == phase.point
             assert shape.end == joints[link.joint]
-            assert link.stiffness == u.kn_per_m(2000)
             assert c.mass == u.kg(465)
             assert link.ends is not None
             assert [e.path for e in link.ends] == [1, 2]

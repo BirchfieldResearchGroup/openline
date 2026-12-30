@@ -8,7 +8,6 @@ from openline.geometry import Assembly, Item
 from openline.hardware import Fitting
 from openline.lines import Line
 from openline.records import Missing
-from openline.structures import Tower
 from openline.structures.connections import Connection, Hole
 from openline.structures.geometry import Point
 from openline.units import Length, m
@@ -30,12 +29,12 @@ class Index:
     def __init__(self, assembly: Assembly) -> None:
         design = assembly.design
         self.design = design
-        structure = design.structure if isinstance(design, Line) else design
+        structure = assembly.structure
         self.title = structure.name
         self.span = design.span if isinstance(design, Line) else None
         self.height = design.height if isinstance(design, Line) else m(0)
-        self.pieces = structure.pieces if isinstance(structure, Tower) else {}
-        self.components = structure.components if isinstance(structure, Tower) else {}
+        self.pieces = structure.pieces
+        self.components = structure.components
         self.wires = {w.mark: w for w in assembly.wires}
         grouped: dict[Key, list[Item]] = defaultdict(list)
         for item in assembly.items:
@@ -60,7 +59,7 @@ class Index:
             if first.station is not None:
                 self.by_station[first.station].add(key)
 
-        if isinstance(structure, Tower):
+        if structure.connections:
             stations: tuple[Length | None, ...] = (
                 (None,) if self.span is None else (m(0), self.span)
             )

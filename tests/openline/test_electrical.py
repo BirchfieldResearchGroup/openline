@@ -25,12 +25,12 @@ from openline.conductors.astm import B232, B779
 from openline.conductors.designations import Mm2
 from openline.conductors.strands import Helix, Round
 from openline.electrical import (
-    _line,
     _wires,
     admittance,
     gmr,
     impedance,
     internal_impedance,
+    layout,
     parameters,
     resistance,
     resistivity,
@@ -541,9 +541,9 @@ def test_a_sagging_line_s_admittance_is_at_its_mean_catenary_height() -> None:
 
 def test_a_wire_s_mean_height_is_its_sag_averaged_along_its_span() -> None:
     given = line()
-    wires = _line.held(given, celsius(75))
+    wires = layout.held(given, celsius(75))
     count = 2000  # midpoints of equal steps along the span
-    at = _line.geometry(given, wires, celsius(75))
+    at = layout.geometry(given, wires, celsius(75))
     for wire, mean in zip(wires, at.sags[0, at.sets], strict=True):
         sags = (
             sag(

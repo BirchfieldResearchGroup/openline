@@ -8,7 +8,7 @@ import math
 import numpy as np
 from numpy.typing import NDArray
 
-from openline.electrical import _earth, _line, _wires
+from openline.electrical import _earth, _wires, layout
 from openline.electrical.matrices import Phases, admittance_matrix
 from openline.environment import Earth
 from openline.lines import Line, Placed
@@ -44,8 +44,8 @@ def admittance(line: Line, temperature: Temperature, frequency: Frequency) -> Ph
     frequency. :func:`correction` gives the added matrix in S/m. This
     enforces pointwise dissipation only. It does not establish broadband
     causality or extend the physical range of the earth model."""
-    wires = _line.held(line, temperature)
-    at = _line.geometry(line, wires, temperature)
+    wires = layout.held(line, temperature)
+    at = layout.geometry(line, wires, temperature)
     (rows,) = _admittances(at, earth=line.earth, frequency=frequency)
     return admittance_matrix(rows, line.labels)
 
@@ -55,7 +55,7 @@ def correction(line: Line, temperature: Temperature, frequency: Frequency) -> Ph
 
     Subtract this from the reported admittance to inspect the unmodified integral.
     """
-    at = _line.geometry(line, _line.held(line, temperature), temperature)
+    at = layout.geometry(line, layout.held(line, temperature), temperature)
     raw = _wise(at, earth=line.earth, frequency=frequency)
     return admittance_matrix(_loss(raw)[0].astype(complex), line.labels)
 
@@ -69,14 +69,14 @@ def _loss(y: NDArray[np.complex128]) -> NDArray[np.float64]:
 
 
 def _admittances(
-    at: _line.Geometry, *, earth: Earth, frequency: Frequency
+    at: layout.Geometry, *, earth: Earth, frequency: Frequency
 ) -> NDArray[np.complex128]:
     y = _wise(at, earth=earth, frequency=frequency)
     y.real += _loss(y)
     return y
 
 
-def _wise(at: _line.Geometry, *, earth: Earth, frequency: Frequency) -> NDArray[np.complex128]:
+def _wise(at: layout.Geometry, *, earth: Earth, frequency: Frequency) -> NDArray[np.complex128]:
     """Phase admittance matrices per length, in S/m, one for each line of a geometry
     (``admittance``). The earth's corrections are integrated on shared panels, to a tolerance
     relative to the smallest external coefficient; across many lines, they are interpolated in
@@ -106,7 +106,7 @@ def _wise(at: _line.Geometry, *, earth: Earth, frequency: Frequency) -> NDArray[
 def external(a: Placed, b: Placed) -> PotentialCoefficient:
     """Potential coefficient of two wires over a perfectly conducting earth: the logarithm term
     of ``admittance``."""
-    near, image = _line.images(a, b)
+    near, image = layout.images(a, b)
     real = Elastance(math.log(image / near) / (2 * math.pi * EPSILON_0))
     return PotentialCoefficient(real, Elastance(0))
 

@@ -289,13 +289,23 @@ class Line(Record):
             ):
                 raise ValueError("accessory positions must increase within the span")
 
-        held = self.structure.supports  # searched in order: a structure's own supports match first
+        held = self.structure.supports
+        occupied: set[Support] = set()
+
+        def occupy(support: Support) -> None:
+            if support in occupied:
+                raise ValueError("a support cannot carry two wire assemblies")
+            occupied.add(support)
+
         for circuit in self.circuits:
             for phase in circuit.phases:
                 check_stations(phase.spacers)
                 if any(support not in held for support in phase.supports):
                     raise ValueError(f"{name} holds no phase there")
+                for support in phase.supports:
+                    occupy(support)
         for shield in self.shields:
             check_stations(shield.dampers)
             if shield.support not in held or shield.support.wire is not Wire.SHIELD:
                 raise ValueError(f"{name} holds no shield wire there")
+            occupy(shield.support)

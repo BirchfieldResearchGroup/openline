@@ -4,31 +4,28 @@ from dataclasses import replace
 
 import pytest
 
-from openline import mechanical
-from openline import units as u
-from openline.catalog.structures import _drawing
+from openline import structures
 from openline.catalog.structures.tower import CAMARASAURUS, PATAGOTITAN
 from openline.records import Missing
 from openline.structures import Ground, Tower
-from openline.structures.connections import Connection, Incidence, Inventory, Restraint
-from openline.structures.schedule import AxialCapacity
+from openline.structures.connections import Connection, Incidence, Inventory
+from sources.openline.patagotitan.builder import _drawing
 
 
 @pytest.fixture(scope="module")
 def drawing() -> Tower[Ground]:
-    """The drawing alone has no proposed attachments or foundation restraints."""
+    """Read the original drawing before adding the supplementary connections."""
     return replace(
         PATAGOTITAN,
         supports=tuple(replace(s, joints=()) for s in PATAGOTITAN.supports),
         mountings=(),
-        assumptions=(),
         inventory=_drawing.inventory("patagotitan"),
     )
 
 
 def test_unassigned_ends_are_distinct_from_isolated_members(drawing: Tower[Ground]) -> None:
     tower = drawing
-    graph = mechanical.connectivity(tower)
+    graph = structures.connectivity(tower)
     assert graph.unconnected == ("BO025", "BO026", "BO027", "BO028")
     assert len(graph.open_ends) == 76
     assert Incidence("LE002", "end") in graph.open_ends
@@ -40,7 +37,7 @@ def test_unassigned_ends_are_distinct_from_isolated_members(drawing: Tower[Groun
     assert len(marks) == len(tower.pieces)
     assert set(marks) == tower.pieces.keys()
     with pytest.raises(Missing, match="scheduled"):
-        mechanical.connectivity(CAMARASAURUS)
+        structures.connectivity(replace(CAMARASAURUS, inventory=None))
 
 
 def test_only_shared_parts_link_joints_at_the_same_point(drawing: Tower[Ground]) -> None:
@@ -55,53 +52,59 @@ def test_only_shared_parts_link_joints_at_the_same_point(drawing: Tower[Ground])
     )
     second = replace(joint, mark="B", members=(Incidence("LE002", "through"),))
     inventory = Inventory(components=(plate, other), connections=(joint, second))
-    joined = mechanical.connectivity(replace(tower, inventory=inventory))
+    joined = structures.connectivity(replace(tower, inventory=inventory))
     assert ("LE001", "LE002") in joined.groups
     assert "LE002" not in joined.unconnected
     assert Incidence("LE002", "end") in joined.open_ends
     assert Incidence("LE002", "start") in joined.open_ends
     apart = replace(inventory, connections=(joint, replace(second, parts=(other.mark,))))
-    separate = mechanical.connectivity(replace(tower, inventory=apart))
+    separate = structures.connectivity(replace(tower, inventory=apart))
     assert ("LE001",) in separate.groups
     assert ("LE002",) in separate.groups
 
 
-def test_a_load_needs_a_path_to_a_restraint_in_its_direction(drawing: Tower[Ground]) -> None:
-    # Supply restraints and ratings for this test alone. The drawing gives neither.
-    tower = drawing
-    splice, base = tower.connections[:2]
-    assert splice.name == "leg splice"
-    assert base.name == "footing"
-    assert base.restraint is None
-    fixed = replace(base, restraint=Restraint(up=True))
-    rating = AxialCapacity(tension=u.kn(20))
-    end = replace(splice.members[0], capacity=rating)
-    joint = replace(splice, members=(end, *splice.members[1:]))
-    inventory = Inventory(components=tuple(tower.components.values()), connections=(joint, fixed))
-    restrained = replace(tower, inventory=inventory)
-    load = mechanical.Load(joint=splice.mark, up=u.kn(-2))
-    case = mechanical.LoadCase(name="Vertical", loads=(load,))
-    assert mechanical.connectivity(tower, case).unrestrained == (splice.mark,)
-    graph = mechanical.connectivity(restrained, case)
-    assert not graph.unrestrained
-    assert Incidence(end.member, end.at) not in graph.open_ends
-    assert joint.members[0].capacity == rating
-    assert tower.pieces[end.member].capacity is None
-    side = replace(load, along=u.kn(3))
-    combined = mechanical.LoadCase(name="Combined", loads=(load, side))
-    assert mechanical.connectivity(restrained, combined).unrestrained == (splice.mark,)
-    with pytest.raises(ValueError, match="unknown joint"):
-        mechanical.connectivity(restrained, replace(case, loads=(replace(load, joint="J0"),)))
+def test_complete_drawing_has_one_group_and_no_missing_ends() -> None:
+    graph = structures.connectivity(PATAGOTITAN)
+    assert graph.groups == (tuple(PATAGOTITAN.pieces),)
+    assert len(graph.groups[0]) == 580
+    assert not graph.unconnected
+    assert not graph.unattached
+    assert not graph.open_ends
 
 
-def test_structural_inputs_have_explicit_directions_and_units() -> None:
-    with pytest.raises(ValueError, match="direction"):
-        Restraint()
-    with pytest.raises(ValueError, match="finite"):
-        mechanical.Load(joint="J1", up=u.kn(float("inf")))
-    with pytest.raises(ValueError, match="forces"):
-        mechanical.LoadCase(name="Empty", loads=())
-    with pytest.raises(ValueError, match="limit"):
-        AxialCapacity()
-    with pytest.raises(ValueError, match="nonnegative"):
-        AxialCapacity(compression=u.kn(-2))
+def test_gap_drawing_locates_unassigned_ends(drawing: Tower[Ground]) -> None:
+    from xml.etree import ElementTree
+
+    from openline.drawing import gaps
+
+    svg = ElementTree.fromstring(gaps(drawing).svg())
+    titles = [node.text for node in svg.findall(".//{*}circle/{*}title")]
+    assert titles.count("LE002 end") == 2
+    assert "LE002 start" not in titles
+
+
+def test_endpoint_inventory_leaves_single_ends_open() -> None:
+    first, second = tuple(PATAGOTITAN.pieces.values())[:2]
+    second = replace(first, mark=second.mark)
+    assert len(Inventory.at_ends([first, second]).connections) == 2
+    assert not Inventory.at_ends([first]).connections
+    (mount,) = Inventory.at_ends([first], terminals=[first.start]).connections
+    assert mount.members == (Incidence(first.mark, "start"),)
+    with pytest.raises(ValueError, match="endpoint"):
+        Inventory.at_ends([first], terminals=[first.centroid(first.working_length / 2)])
+    with pytest.raises(ValueError, match="duplicate"):
+        Inventory.at_ends([first, first])
+    with pytest.raises(ValueError, match="piece"):
+        Inventory.at_ends([])
+
+
+def test_spatial_truss_needs_no_sections_to_trace_its_working_ends() -> None:
+    from openline import drawing
+    from openline.catalog.structures.tower import BRACHIOSAURUS
+
+    frame = replace(BRACHIOSAURUS, inventory=None)
+    assert not frame.pieces
+    graph = structures.connectivity(frame)
+    assert len(graph.groups) == 1
+    assert set(graph.groups[0]) == frame.working_lines.keys()
+    assert "bar/1/1" in drawing.gaps(frame).svg()

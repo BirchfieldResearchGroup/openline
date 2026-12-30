@@ -2,6 +2,7 @@
 
 from collections import Counter
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -18,9 +19,11 @@ from openline.catalog.structures.tower import CAMARASAURUS, DEINONYCHUS, PATAGOT
 from openline.environment import Earth
 from openline.hardware import Bundle, Clamp, Mounting, Spacer
 from openline.lines import At, Circuit, Line, Shield, Strung
-from openline.structures import Structure
+from openline.structures import Structure, connectivity
+from openline.structures.components import Owner
 from openline.structures.geometry import Face, Point
-from openline.structures.schedule import Bolt, Cylinder, Owner, Prism, Revolution, Tube
+from openline.structures.solids import Bolt, Cylinder, Prism, Revolution, Tube
+from openline.structures.supports import Wire
 
 
 def tower_line() -> Line:
@@ -51,17 +54,36 @@ def tower_line() -> Line:
     )
 
 
-def test_catalog_assemblies_respect_partial_elevations() -> None:
-    for design in catalog.of(Structure):
-        assembly = geometry.assemble(design)
-        assert assembly.design is design
-        assert assembly.items
-        assert not assembly.wires
-        assert all(item.mark and item.station is None for item in assembly.items)
+@pytest.mark.parametrize("design", catalog.of(Structure), ids=lambda s: s.name)
+def test_catalog_reference_model(design: Structure[Any]) -> None:
+    assembly = geometry.assemble(design)
+    assert assembly.design is design
+    assert not assembly.wires
+    assert all(item.mark and item.station is None and item.face is None for item in assembly.items)
+    assert not any(isinstance(item.shape, geometry.Segment) for item in assembly.items)
+    assert {
+        i.mark for i in assembly.items if not isinstance(i.shape, Point)
+    } == design.pieces.keys() | design.components.keys()
+    assert {i.support for i in design.components.values() if i.support is not None} == set(
+        range(len(assembly.structure.supports))
+    )
+    assert all(p.material for p in design.schedules)
+    assert {i.support for i in design.components.values() if i.phase} == {
+        k for k, a in enumerate(assembly.structure.supports) if a.wire is Wire.PHASE
+    }
+    assert any(c.owner is Owner.FOUNDATION for c in design.components.values())
+    assert any(j.bolts and j.holes for j in design.connections)
+    graph = connectivity(design)
+    assert graph.groups == (tuple(design.pieces),)
+    assert not graph.open_ends
+    assert not graph.unattached
+    assert not graph.unconnected
 
-    front = replace(CAMARASAURUS, bases=())
+
+def test_schematic_assemblies_respect_partial_elevations() -> None:
+    front = replace(CAMARASAURUS, inventory=None, bases=())
     assert all(i.face is Face.TRANSVERSE for i in geometry.assemble(front).items)
-    sides = geometry.assemble(DEINONYCHUS)
+    sides = geometry.assemble(replace(DEINONYCHUS, inventory=None))
     assert {item.face for item in sides.items} >= set(Face)
     for item in sides.items:
         if isinstance(item.shape, geometry.Segment) and item.face is Face.LONGITUDINAL:
@@ -317,15 +339,20 @@ def test_installed_frame_and_temperature() -> None:
     assert w.start.height == line.height + circuit.phases[0].held[0].height
     drop = mechanical.sag(DRAKE, strung, line.span, u.celsius(60), at=0.25)
     assert w.at(u.m(75)).height.si == pytest.approx(w.start.height.si - drop.si)
-    poles = [i.shape for i in hot.items if i.name == "pole"]
+    poles = [i.shape for i in hot.items if i.group == "Poles"]
     assert len(poles) == 4
-    assert all(isinstance(p, geometry.Segment) and p.start.height == u.m(0) for p in poles)
-    # The pair straddles a pole of unspecified diameter. Its working axis is known.
-    (arm,) = TRICERATOPS.crossarms
-    (beam,) = [i for i in hot.items if i.name == "beam" and i.station == u.m(0)]
-    assert beam.shape == geometry.Segment(
-        arm.start.raised(line.height), arm.end.raised(line.height)
+    assert all(
+        isinstance(p, Revolution) and p.start.height == u.m(0) and p.end.height == line.height
+        for p in poles
     )
+    (arm,) = TRICERATOPS.crossarms
+    beams = [i.axis for i in hot.items if i.group == "Crossarms" and i.station == u.m(0)]
+    assert len(beams) == 2
+    for axis in beams:
+        assert axis is not None
+        assert axis.start.transverse == arm.start.raised(line.height).transverse
+        assert axis.end.transverse == arm.end.raised(line.height).transverse
+    assert beams[0] != beams[1]
 
 
 def test_invalid_placements() -> None:

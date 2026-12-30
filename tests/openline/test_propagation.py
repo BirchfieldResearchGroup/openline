@@ -15,7 +15,7 @@ from openline import electrical
 from openline import units as u
 from openline.catalog import conductors, hardware, structures
 from openline.electrical import _propagation
-from openline.electrical._parameters import PreparedLine
+from openline.electrical.batch import PreparedLine
 from openline.electrical.matrices import Phases
 from openline.electrical.results import Parameters
 from openline.electrical.waves import Propagation, PropagationSweep
@@ -494,15 +494,15 @@ def test_delays_take_three_frequencies_or_more() -> None:
 
 
 def test_frequency_sweep_prepares_wire_pairs_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    from openline.electrical import _line
+    from openline.electrical import layout
 
     layouts = []
-    original = _line.pairs
+    original = layout.pairs
 
-    def counted(at: _line.Geometry) -> _line.Pairs:
+    def counted(at: layout.Geometry) -> layout.Pairs:
         layouts.append(at)
         return original(at)
 
-    monkeypatch.setattr(_line, "pairs", counted)
+    monkeypatch.setattr(layout, "pairs", counted)
     assert len(swept()) == 3
     assert len(layouts) == 1

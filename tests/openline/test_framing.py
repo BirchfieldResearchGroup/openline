@@ -1,4 +1,4 @@
-"""Spatial framing stays within the dimensions supplied by each drawing."""
+"""Partial user drawings retain their schematic axes without a physical inventory."""
 
 import math
 from dataclasses import replace
@@ -40,7 +40,7 @@ from openline.structures import Ground, Pole, Structure, Tower
 from openline.structures.geometry import Face, Point
 from openline.structures.members import Beam, Davit, Truss
 from openline.structures.panels import Base
-from openline.structures.schedule import Prism, Tube
+from openline.structures.solids import Prism, Tube
 
 
 def installed(structure: Structure[Any], height: u.Length) -> geometry.Assembly:
@@ -67,7 +67,7 @@ def installed(structure: Structure[Any], height: u.Length) -> geometry.Assembly:
     ],
 )
 def test_square_over_heels_locates_only_the_ground_points(tower: Tower[Any], width: int) -> None:
-    model = geometry.assemble(tower)
+    model = geometry.assemble(replace(tower, inventory=None))
     half = u.mm(width) / 2
     heels = [i.shape for i in model.items if i.group == "Bases" and i.face is None]
     assert len(heels) == 4
@@ -79,7 +79,10 @@ def test_square_over_heels_locates_only_the_ground_points(tower: Tower[Any], wid
 def test_base_variants_are_selected_at_the_installed_height() -> None:
     base = Base(u.m(3), u.m(16))
     tower = replace(
-        SALTASAURUS, datum=Ground((u.m(0), u.m(3), u.m(6))), bases=(*SALTASAURUS.bases, base)
+        SALTASAURUS,
+        inventory=None,
+        datum=Ground((u.m(0), u.m(3), u.m(6))),
+        bases=(*SALTASAURUS.bases, base),
     )
     assert all(p.height == u.m(-3) for p in base.heels)
     model = installed(tower, u.m(3))
@@ -97,7 +100,7 @@ def test_planar_masts_retain_one_working_plane_for_members_and_supports() -> Non
     ]
     assert len(planar) == 19
     for tower in planar:
-        for item in geometry.assemble(tower).items:
+        for item in geometry.assemble(replace(tower, inventory=None)).items:
             if isinstance(item.shape, Point):
                 assert item.shape.along == u.m(0)
             elif isinstance(item.shape, geometry.Segment):
@@ -119,7 +122,7 @@ def test_ts_pair_locations_follow_the_bolt_dimensions(pole: Pole[Any, Any], a: i
 
 
 def test_reference_tapers_and_davit_reaches_use_their_documented_levels() -> None:
-    poles = [s for s in catalog.of(Pole) if s.reference_pole]
+    poles = [replace(s, inventory=None) for s in catalog.of(Pole) if s.reference_pole]
     assert len(poles) == 12
     for pole in poles:
         profile = pole.reference_pole
@@ -151,7 +154,7 @@ def test_reference_tapers_and_davit_reaches_use_their_documented_levels() -> Non
 
 
 def test_local_radius_alone_does_not_specify_a_shaft() -> None:
-    local = AGILISAURUS.fitted(u.inch(5))
+    local = replace(AGILISAURUS, inventory=None).fitted(u.inch(5))
     assert local.profile is local.reference_pole is None
     assert all(not isinstance(i.shape, Tube) for i in geometry.assemble(local).items)
     profile = AGILISAURUS.reference_pole
@@ -164,7 +167,7 @@ def test_local_radius_alone_does_not_specify_a_shaft() -> None:
 
 @pytest.mark.parametrize("feet", [40, 54, 56])
 def test_installed_profile_stops_at_grade_or_last_measurement(feet: int) -> None:
-    pole = AGILISAURUS.reference_installation
+    pole = replace(AGILISAURUS, inventory=None).reference_installation
     profile = pole.profile
     assert profile is not None
     height = u.ft(feet)
@@ -186,7 +189,7 @@ def test_a_specified_pair_has_distinct_axes_and_each_section_has_its_own_width()
     (arm,) = TRICERATOPS.crossarms
     with pytest.raises(ValueError, match="spacing"):
         replace(arm, spacing=arm.section.width / 2)
-    frame = replace(TRICERATOPS, crossarms=(replace(arm, spacing=u.m(0.4)),))
+    frame = replace(TRICERATOPS, inventory=None, crossarms=(replace(arm, spacing=u.m(0.4)),))
     beams = [i for i in geometry.assemble(frame).items if i.name == "beam"]
     for item, offset in zip(beams, (-0.2, 0.2), strict=True):
         assert item.axis is not None
@@ -214,6 +217,7 @@ def test_a_specified_pair_has_distinct_axes_and_each_section_has_its_own_width()
     ],
 )
 def test_upright_axis_is_known_but_pole_face_offsets_are_not(pole: Pole[Any, Any]) -> None:
+    pole = replace(pole, inventory=None)
     model = geometry.assemble(pole)
     (shaft,) = [i for i in model.items if i.face is None]
     assert isinstance(shaft.shape, geometry.Segment)
@@ -227,6 +231,7 @@ def test_upright_axis_is_known_but_pole_face_offsets_are_not(pole: Pole[Any, Any
 
 @pytest.mark.parametrize("pole", [SATURNALIA, BURIOLESTES])
 def test_post_levels_alone_locate_no_longitudinal_offset(pole: Pole[Any, Any]) -> None:
+    pole = replace(pole, inventory=None)
     model = geometry.assemble(pole)
     assert all(i.face is Face.TRANSVERSE for i in model.items)
     (axis,) = [i.shape for i in model.items if i.group == "Poles"]

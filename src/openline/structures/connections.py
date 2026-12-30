@@ -2,76 +2,35 @@
 
 A marked connection relates scheduled steel to the hardware drawn with it.
 Incidences preserve the difference between a member ending at a connection
-and a member passing through. Neither implies fixity or an analysis node.
+and a member passing through.
 """
 
 import math
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from enum import Enum, auto
 from functools import cached_property
 from types import MappingProxyType
 from typing import Literal
 
 from openline.records import Record
-from openline.structures._spatial import xyz
-from openline.structures.foundations import Springs
+from openline.structures.attachments import AtJoint, OnMember, Stay
+from openline.structures.components import Component, Owner
 from openline.structures.geometry import Point
 from openline.structures.members import Member
-from openline.structures.schedule import (
-    AtJoint,
-    AxialCapacity,
-    Bolt,
-    Component,
-    OnMember,
-    OnSupport,
-    Owner,
-    Piece,
-    Stay,
-)
+from openline.structures.schedule import Piece, Schedule
+from openline.structures.solids import Bolt
+from openline.structures.spatial import xyz
 from openline.structures.supports import Hold, Support, Wire
-from openline.units import Area, Force, ForcePerLength, Length, RotationalStiffness, m
+from openline.units import Length, m
 
 __all__ = [
-    "Attachment",
     "BoltGroup",
-    "Brace",
     "Connection",
     "Hole",
     "Incidence",
     "Inventory",
-    "Release",
-    "Restraint",
     "Weld",
 ]
-
-
-class Attachment(Enum):
-    """Transfer translation only, or translation and rotation, at the member axis."""
-
-    PINNED = auto()
-    RIGID = auto()
-
-
-class Release(Record):
-    """Rotations about local member axes. True frees a rotation, a stiffness springs it.
-
-    x runs from start to end. y and z are the installed section axes.
-    Omitted rotations follow the joint.
-    """
-
-    x: bool | RotationalStiffness = False
-    y: bool | RotationalStiffness = False
-    z: bool | RotationalStiffness = False
-
-    def __post_init__(self) -> None:
-        for k in (self.x, self.y, self.z):
-            if not isinstance(k, bool) and not (
-                isinstance(k, RotationalStiffness) and 0 < k.si < math.inf
-            ):
-                raise ValueError("invalid release stiffness")
-        if not any((self.x, self.y, self.z)):
-            raise ValueError("release at least one rotation")
 
 
 def _distance(point: Point, axis: Member) -> float:
@@ -113,37 +72,6 @@ class Hole(Member):
         )
 
 
-class Brace(Record):
-    """Available lateral restraint against bending about each principal axis.
-
-    Supply installed system stiffness (including the supporting steel) and
-    transverse resistance. Omit an axis when it remains unbraced.
-    """
-
-    force: Force | None = None
-    shear_area: Area | None = None
-    """Effective shear area in lieu of a specified force limit."""
-    major: ForcePerLength | None = None
-    minor: ForcePerLength | None = None
-
-    def __post_init__(self) -> None:
-        if (self.force is None) == (self.shear_area is None):
-            raise ValueError("specify either brace resistance or shear area")
-        if self.shear_area is not None and (
-            not isinstance(self.shear_area, Area) or not 0 < self.shear_area.si < math.inf
-        ):
-            raise ValueError("specify positive brace shear area")
-        if self.force is not None and (
-            not isinstance(self.force, Force) or not 0 < self.force.si < math.inf
-        ):
-            raise ValueError("specify positive brace resistance")
-        if (self.major is None and self.minor is None) or any(
-            k is not None and (not isinstance(k, ForcePerLength) or not 0 < k.si < math.inf)
-            for k in (self.major, self.minor)
-        ):
-            raise ValueError("specify positive stiffness on at least one brace axis")
-
-
 class Weld(Member):
     """One straight run on the installed member, at its effective throat."""
 
@@ -162,46 +90,26 @@ class Incidence(Record, kw_only=False):
     """Piece mark."""
     at: Literal["start", "end", "through"]
     """Which working end participates, or ``through`` for a continuous member."""
-    capacity: AxialCapacity | None = None
-    """Axial force the attachment can transfer along this member, where specified."""
-    attachment: Attachment | Release | None = None
-    """How the member is attached. Through members remain continuous."""
     station: Length | None = None
     """Distance along a through member from its start."""
-    rigid_offset: bool = False
-    """Carry the joint's motion to a noncoincident member station by a rigid arm."""
-    brace: Brace | None = None
-    """Intermediate lateral restraint supplied by this connection."""
     welds: tuple[Weld, ...] = ()
     """Effective runs on this member, in structure coordinates."""
-    legs: Literal[1, 2] | None = None
-    """Number of angle legs engaged at a terminal."""
     reinforcement: str | None = None
     """Mark of a part reinforcing this member at the joint."""
 
     def __post_init__(self) -> None:
-        if self.legs is not None and (
-            self.at == "through" or type(self.legs) is not int or self.legs not in (1, 2)
-        ):
-            raise ValueError("specify one or two connected legs at a terminal")
         if not self.member.strip() or self.at not in ("start", "end", "through"):
             raise ValueError("an incidence needs a piece mark and a location on the piece")
         if any(not isinstance(w, Weld) for w in self.welds) or len(
             {frozenset((w.start, w.end)) for w in self.welds}
         ) != len(self.welds):
             raise ValueError("specify distinct weld runs")
-        if self.brace is not None and (not isinstance(self.brace, Brace) or self.at != "through"):
-            raise ValueError("a brace requires a through incidence")
         if self.station is not None and not (
             self.at == "through"
             and isinstance(self.station, Length)
             and 0 < self.station.si < math.inf
         ):
             raise ValueError("a station needs a positive distance on a through member")
-        if self.attachment is not None and not isinstance(self.attachment, Attachment | Release):
-            raise ValueError("invalid attachment")
-        if type(self.rigid_offset) is not bool:
-            raise ValueError("specify whether the offset is rigid")
 
 
 class BoltGroup(Record):
@@ -222,37 +130,6 @@ class BoltGroup(Record):
             raise ValueError("a bolt group needs distinct marks")
 
 
-class Restraint(Record):
-    """Motions prevented at a joint, in the structure's coordinates."""
-
-    across: bool = False
-    """Restrained across the line."""
-    along: bool = False
-    """Restrained along the line."""
-    up: bool = False
-    """Restrained vertically."""
-    rotation_across: bool = False
-    rotation_along: bool = False
-    rotation_up: bool = False
-
-    @property
-    def directions(self) -> tuple[bool, ...]:
-        """Translations followed by rotations."""
-        return (
-            self.across,
-            self.along,
-            self.up,
-            self.rotation_across,
-            self.rotation_along,
-            self.rotation_up,
-        )
-
-    def __post_init__(self) -> None:
-        directions = self.directions
-        if not all(isinstance(x, bool) for x in directions) or not any(directions):
-            raise ValueError("a restraint needs a restrained direction")
-
-
 class Connection(Record):
     """A physical joint and the items known to participate in it."""
 
@@ -270,29 +147,14 @@ class Connection(Record):
     """Bolt assignments to the members and components of this joint."""
     holes: tuple[Hole, ...] = ()
     """Drilling pattern where explicitly dimensioned."""
-    restraint: Restraint | None = None
-    """External restraint where specified, including at foundations."""
-    springs: Springs | None = None
-    """Elastic support in unrestrained directions."""
 
     def __post_init__(self) -> None:
         if not self.mark.strip() or not self.name.strip():
             raise ValueError("a connection requires a mark and a name")
         if len(self.members) + len(self.parts) < 2 and not (
-            self.members and (self.restraint or self.springs or self.members[0].attachment)
+            self.members and self.members[0].at != "through"
         ):
-            raise ValueError("a connection needs at least two items or a defined member terminal")
-        if (
-            self.restraint
-            and self.springs
-            and any(
-                fixed and spring is not None
-                for fixed, spring in zip(
-                    self.restraint.directions, self.springs.directions, strict=True
-                )
-            )
-        ):
-            raise ValueError("a fixed direction cannot also have a spring")
+            raise ValueError("a connection needs at least two items or a member terminal")
         members = tuple(end.member for end in self.members)
         items = (*members, *self.parts)
         marks = (*items, *self.bolts)
@@ -367,8 +229,10 @@ class Connection(Record):
 
 
 class Inventory(Record):
-    """A tower's component schedule and the connections documented for it."""
+    """The members, hardware and connections of a structure."""
 
+    schedules: tuple[Schedule, ...] = ()
+    """Scheduled members when the structure does not assign them to individual parts."""
     components: tuple[Component, ...] = ()
     """Marked items in drawing order."""
     connections: tuple[Connection, ...] = ()
@@ -377,39 +241,40 @@ class Inventory(Record):
     @classmethod
     def at_ends(
         cls,
-        pieces: Iterable[Piece],
+        pieces: Iterable[Piece] | Mapping[str, Member],
         *,
-        attachment: Attachment | None,
-        restraints: Mapping[Point, Restraint] | None = None,
+        terminals: Iterable[Point] = (),
     ) -> "Inventory":
-        """Join explicitly scheduled members at equal working endpoints.
+        """Join scheduled pieces or named bars at equal working endpoints.
 
         Points are matched exactly and numbered in first appearance order.
-        No intersection, offset, support or through connection is inferred.
-        Supply the joint model and the restraints at their actual points.
+        Single ends stay open unless listed in terminals, for example at
+        a wire support. A crossing alone does not create a joint.
         """
         ends: dict[Point, list[Incidence]] = defaultdict(list)
         marks: set[str] = set()
-        for piece in pieces:
-            if piece.mark in marks:
-                raise ValueError(f"duplicate member mark {piece.mark}")
-            marks.add(piece.mark)
-            ends[piece.start].append(Incidence(piece.mark, "start", attachment=attachment))
-            ends[piece.end].append(Incidence(piece.mark, "end", attachment=attachment))
-        boundary = restraints or {}
-        if not marks or boundary.keys() - ends.keys():
-            raise ValueError("specify members and locate restraints at their endpoints")
+        rows = pieces.items() if isinstance(pieces, Mapping) else ((p.mark, p) for p in pieces)
+        for mark, piece in rows:
+            if mark in marks:
+                raise ValueError(f"duplicate member mark {mark}")
+            marks.add(mark)
+            ends[piece.start].append(Incidence(mark, "start"))
+            ends[piece.end].append(Incidence(mark, "end"))
+        if not marks:
+            raise ValueError("specify at least one piece")
+        mounts = set(terminals)
+        if mounts - ends.keys():
+            raise ValueError("each terminal must be at a piece endpoint")
         return cls(
             connections=tuple(
                 Connection(
                     mark=f"J{i:04}",
-                    name="panel joint",
+                    name="panel joint" if len(group) > 1 else "terminal",
                     point=p,
                     members=tuple(group),
-                    restraint=boundary.get(p),
                 )
                 for i, (p, group) in enumerate(ends.items(), 1)
-                if len(group) > 1 or attachment is not None or p in boundary
+                if len(group) > 1 or p in mounts
             )
         )
 
@@ -460,7 +325,7 @@ class Inventory(Record):
         return MappingProxyType(self._index)
 
     def check(self, pieces: Mapping[str, Piece], supports: tuple[Support, ...]) -> None:
-        """Check the drawing's references against the tower that carries it."""
+        """Check the drawing's references against the structure that carries it."""
         if pieces.keys() & self._index.keys() or any(j.mark in pieces for j in self.connections):
             raise ValueError("piece marks cannot be reused for components or connections")
         marks = {j.mark for j in self.connections}
@@ -494,16 +359,6 @@ class Inventory(Record):
                     or not at.joints
                 ):
                     raise ValueError(f"{item.mark} needs a joint and a suspended seat")
-            if isinstance(attachment, OnSupport):
-                support = supports[item.support]
-                if not support.joints or (
-                    attachment.leg is not None
-                    and (
-                        attachment.leg >= len(support.joints)
-                        or support.hold not in (Hold.SUSPENSION, Hold.V_STRING, Hold.STRAIN)
-                    )
-                ):
-                    raise ValueError(f"{item.mark} needs a valid supporting mount")
             wire = supports[item.support].wire
             if wire is not Wire.PHASE and (
                 item.phase is not None or item.owner in (Owner.STRING, Owner.YOKE, Owner.SPACER)

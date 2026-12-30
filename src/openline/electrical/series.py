@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 
 from openline.conductors import Conductor
 from openline.conductors.strands import Center, Hand, HelicalBand, Helix
-from openline.electrical import _earth, _line, _wires
+from openline.electrical import _earth, _wires, layout
 from openline.electrical.matrices import Phases, impedance_matrix, impedance_value
 from openline.environment import Earth
 from openline.lines import Line, Placed
@@ -55,15 +55,15 @@ def impedance(line: Line, temperature: Temperature, frequency: Frequency) -> Pha
     .. math::  \mathbf Z_\phi = \left(\mathbf U^\mathsf T\mathbf Z^{-1}\mathbf U\right)^{-1}
 
     with :math:`U_{i\phi} = 1` where wire :math:`i` belongs to phase :math:`\phi`, else 0."""
-    wires = _line.held(line, temperature)
-    at = _line.geometry(line, wires, temperature)
+    wires = layout.held(line, temperature)
+    at = layout.geometry(line, wires, temperature)
     own = internal_by_wire(wires, temperature=temperature, frequency=frequency)
     (rows,) = _impedances(at, own, earth=line.earth, frequency=frequency)
     return impedance_matrix(rows, line.labels)
 
 
 def internal_by_wire(
-    wires: list[_line.Held], *, temperature: Temperature, frequency: Frequency
+    wires: list[layout.Held], *, temperature: Temperature, frequency: Frequency
 ) -> NDArray[np.complex128]:
     """One row of internal impedance values in wire order, in ohms per meter."""
     own = [
@@ -74,7 +74,7 @@ def internal_by_wire(
 
 
 def _impedances(
-    at: _line.Geometry, internal: NDArray[np.complex128], *, earth: Earth, frequency: Frequency
+    at: layout.Geometry, internal: NDArray[np.complex128], *, earth: Earth, frequency: Frequency
 ) -> NDArray[np.complex128]:
     """Phase impedance matrices per length, in Ω/m, one for each line of a geometry
     (``impedance``). ``internal`` is each wire's internal impedance in each line. Across many
@@ -132,7 +132,7 @@ def resistance(
 def external(a: Placed, b: Placed, frequency: Frequency) -> Impedance:
     """External impedance per unit length of two wires over a perfectly conducting earth: the
     logarithm term of ``impedance``."""
-    near, image = _line.images(a, b)
+    near, image = layout.images(a, b)
     reactance = ReactancePerLength(_earth.external(near, image, frequency.si))
     return Impedance(ResistancePerLength(0), reactance)
 

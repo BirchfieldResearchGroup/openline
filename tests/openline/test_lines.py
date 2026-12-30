@@ -144,9 +144,21 @@ def test_a_named_circuit_labels_its_phases_with_its_name() -> None:
 
 
 def test_unnamed_circuits_are_numbered() -> None:
-    line = frame(hung(), hung())
+    line = frame(Circuit(phases=hung().phases[:1]), Circuit(phases=hung().phases[1:]))
     assert line.circuit_names == ("1", "2")
-    assert line.labels == tuple(f"{name}.{phase}" for name in "12" for phase in "ABC")
+    assert line.labels == ("1.1", "2.1", "2.2")
+
+
+def test_each_support_can_be_occupied_once() -> None:
+    circuit = hung()
+    a, b, c = circuit.phases
+    with pytest.raises(ValueError, match="two wire assemblies"):
+        frame(replace(circuit, phases=(a, replace(b, supports=a.supports), c)))
+    with pytest.raises(ValueError, match="two wire assemblies"):
+        frame(hung("east"), hung("west"))
+    shield = Shield(conductor=TURKEY, support=FRAME.shields[0], strung=STRUNG)
+    with pytest.raises(ValueError, match="two wire assemblies"):
+        frame(shields=(shield, shield))
 
 
 def test_a_line_s_circuit_names_are_distinct() -> None:

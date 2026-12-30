@@ -12,7 +12,7 @@ from openline.catalog.conductors.astm.b232 import DRAKE, MM2_50_12_7, TERN
 from openline.catalog.hardware import damper, disc_string, spacer, yoke
 from openline.hardware import Bundle, CompositeString, DiscString, Hardware, InsulatorString, Yoke
 from openline.structures.geometry import Point
-from openline.structures.schedule import Cylinder, Prism, Revolution, Tube
+from openline.structures.solids import Cylinder, Prism, Revolution, Tube
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import Length, degrees, ft_in, inch, kv, m, mm
 

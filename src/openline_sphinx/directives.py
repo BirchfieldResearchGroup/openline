@@ -5,6 +5,7 @@ import hashlib
 import os
 import runpy
 from pathlib import Path
+from textwrap import dedent
 from typing import Any, ClassVar
 from urllib.parse import urlparse
 
@@ -224,15 +225,16 @@ def example_code(code: str, values: dict[str, Any]) -> list[nodes.Node]:
     regions: list[tuple[str, list[str]]] = [("Calculation", [])]
     outputs: list[nodes.Node] = []
     for line in code.splitlines():
-        if line.startswith("# Results: "):
-            outputs.append(example_result(line.removeprefix("# Results: "), values))
-        elif line in ("# %% Setup", "# %% Calculation", "# %% Plot"):
-            regions.append((line.removeprefix("# %% "), []))
+        marker = line.lstrip()
+        if marker.startswith("# Results: "):
+            outputs.append(example_result(marker.removeprefix("# Results: "), values))
+        elif marker in ("# %% Setup", "# %% Calculation", "# %% Plot"):
+            regions.append((marker.removeprefix("# %% "), []))
         else:
             regions[-1][1].append(line)
     shown: list[nodes.Node] = []
     for name, lines in regions:
-        text = "\n".join(lines).strip()
+        text = dedent("\n".join(lines)).strip()
         if not text:
             continue
         if name != "Calculation":

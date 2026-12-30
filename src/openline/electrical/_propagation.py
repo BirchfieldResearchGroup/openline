@@ -21,7 +21,7 @@ from openline.units import (
     Temperature,
 )
 
-from ._parameters import prepare
+from .batch import prepare
 
 type Matrix = NDArray[np.complex128]
 

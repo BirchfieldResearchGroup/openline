@@ -1,32 +1,23 @@
 """Resolve support details against the equipment selected for each installation."""
 
 from collections.abc import Iterator
+from dataclasses import replace
 from typing import Any
 
-from openline._installation import matches, mountings
-from openline.hardware import DiscString, Mounting
+from openline.hardware import DiscString, Mounting, WireFitting
 from openline.lines import Line
-from openline.structures import Structure, Tower
-from openline.structures.geometry import Face, TransversePoint, apart
-from openline.structures.schedule import Component, Cylinder, OnSupport, Owner, Stay
-from openline.structures.supports import Support
+from openline.structures import Structure
+from openline.structures.attachments import Stay
+from openline.structures.components import Component, Owner
+from openline.structures.geometry import Face, Point, TransversePoint, apart
+from openline.structures.solids import Cylinder
+from openline.structures.supports import Support, Wire
+from openline.units import m
 
 from ._model import Item, Segment
 from ._placement import Placement
-from ._structure import between, point
-
-
-def _aligned(at: Support, to: Support, shift: Placement) -> bool:
-    """A rigid translation may move the pins but must not change the string axes."""
-    return (
-        at.hold == to.hold
-        and at.seat == to.seat
-        and len(at.mounts) == len(to.mounts)
-        and all(
-            shift.point(point(a)).distance(point(b)) < 1e-9
-            for a, b in zip(at.mounts, to.mounts, strict=True)
-        )
-    )
+from .framing import between, point
+from .installation import mountings
 
 
 def _shapes(part: Component, phase: str | None, shift: Placement | None = None) -> Iterator[Item]:
@@ -40,7 +31,7 @@ def _shapes(part: Component, phase: str | None, shift: Placement | None = None) 
             material=part.material,
             owner=part.owner,
             fitting=part.fitting,
-            wire=part.attachment.wire if isinstance(part.attachment, OnSupport) else None,
+            wire=part.wire,
         )
 
 
@@ -114,32 +105,77 @@ def _yoke(index: int, unit: Mounting, phase: str | None) -> Iterator[Item]:
             )
 
 
-def fittings(structure: Structure[Any], line: Line | None = None) -> Iterator[Item]:
-    """Keep permanent parts and use only those hardware shapes matching the selection."""
-    drawn = structure.mountings if isinstance(structure, Tower) else ()
-    selected = mountings(line if line is not None else structure)
+def _matches(part: Component, drawn: Mounting, selected: Mounting) -> bool:
+    """Retain the permanent fittings on an occupied support, including stay links."""
+    if isinstance(part.attachment, Stay):
+        return True
+    if part.owner in (Owner.CONDUCTOR, Owner.DAMPER, Owner.SPACER):
+        return False
+    same_wire = drawn.conductor is not None and drawn.conductor == selected.conductor
+    if part.owner in (Owner.SHIELD, Owner.ARMOUR):
+        return same_wire
+    if isinstance(part.fitting, WireFitting) and not same_wire:
+        return False
+    if part.owner is Owner.STRING:
+        return (
+            drawn.insulator is not None
+            and selected.insulator is not None
+            and replace(drawn.insulator, name=selected.insulator.name) == selected.insulator
+        )
+    if part.owner is Owner.YOKE:
+        return (
+            drawn.yoke is not None
+            and selected.yoke is not None
+            and replace(drawn.yoke, name=selected.yoke.name) == selected.yoke
+        )
+    return True
+
+
+def _aligned(original: Support, current: Support) -> bool:
+    """Only a rigid translation preserves the detail drawing's pin layout."""
+
+    def relative(at: Support, p: Point | TransversePoint) -> Point:
+        along = p.along if isinstance(p, Point) else m(0)
+        base = at.point.along if isinstance(at.point, Point) else m(0)
+        return Point(p.across - at.point.across, along - base, p.height - at.point.height)
+
+    return (
+        original.hold == current.hold
+        and original.seat == current.seat
+        and len(original.mounts) == len(current.mounts)
+        and all(
+            relative(original, a).distance(relative(current, b)) < 1e-9
+            for a, b in zip(original.mounts, current.mounts, strict=True)
+        )
+    )
+
+
+def fittings(design: Structure[Any] | Line, structure: Structure[Any]) -> Iterator[Item]:
+    """Place the selected equipment, filling in schematic strings and yokes."""
+    selected = mountings(design)
+    drawn = structure.mountings
+    originals = {
+        i: drawn[i] if drawn else Mounting(at=unit.at) for i, (unit, _) in selected.items()
+    }
+    aligned = {i for i, (unit, _) in selected.items() if _aligned(originals[i].at, unit.at)}
     covered: set[tuple[int, Owner]] = set()
-    if isinstance(structure, Tower):
-        for part in structure.components.values():
-            index = part.support
-            if part.owner in (Owner.TOWER, Owner.FOUNDATION) or index is None:
-                yield from _shapes(part, part.phase)
-                continue
-            support = structure.supports[index]
-            original = drawn[index] if drawn else Mounting(at=support)
-            shift = Placement.between(point(original.at.point), point(support.point))
-            if not _aligned(original.at, support, shift):
-                continue
-            label = part.phase
-            if line is not None:
-                if index not in selected:
-                    continue
-                choice, label = selected[index]
-                if not matches(part, original, choice):
-                    continue
-            yield from _shapes(part, label, shift)
-            if not isinstance(part.attachment, Stay):
-                covered.add((index, part.owner))
+    for part in structure.components.values():
+        index = part.support
+        if part.owner in (Owner.TOWER, Owner.FOUNDATION) or index is None:
+            if index is not None and structure.supports[index].wire is Wire.JUMPER:
+                covered.add((index, Owner.STRING))
+            yield from _shapes(part, part.phase)
+            continue
+        if index not in aligned:
+            continue
+        unit, label = selected[index]
+        original = originals[index]
+        if isinstance(design, Line) and not _matches(part, original, unit):
+            continue
+        shift = Placement.between(point(original.at.point), point(unit.at.point))
+        yield from _shapes(part, label if isinstance(design, Line) else part.phase, shift)
+        if not isinstance(part.attachment, Stay):
+            covered.add((index, part.owner))
 
     for index, (unit, label) in selected.items():
         if (index, Owner.STRING) not in covered:

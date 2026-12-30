@@ -9,9 +9,10 @@ import numpy as np
 
 from openline.geometry import Item
 from openline.hardware import Armour, Ring, Spacer
-from openline.structures._spatial import Array, xyz
-from openline.structures.schedule import Bolt, Cylinder, Revolution, Stay, Tube
-from openline.structures.sections import EqualAngle, Pipe
+from openline.structures.attachments import AtJoint, Stay
+from openline.structures.sections import Circle, EqualAngle, Pipe, Rectangle
+from openline.structures.solids import Bolt, Cylinder, Revolution, Tube
+from openline.structures.spatial import Array, xyz
 
 from ._materials import Finish, finish
 from ._mesh import Mesher, Placed
@@ -180,8 +181,17 @@ def _properties(index: Index, items: tuple[Item, ...]) -> Object:
     shape = first.shape
     if piece is not None:
         info.update(cut=piece.cut.si, working=piece.working_length.si)
+        info["role"] = piece.role.value
         if isinstance(piece.section, EqualAngle):
             info.update(leg=piece.section.leg.si, thickness=piece.section.thickness.si)
+        elif isinstance(piece.section, Rectangle):
+            info.update(width=piece.section.width.si, depth=piece.section.depth.si)
+        elif isinstance(piece.section, Circle) and isinstance(shape, Revolution):
+            info.update(diameter=piece.section.diameter.si)
+            if isinstance(piece.section, Pipe):
+                info["thickness"] = piece.section.thickness.si
+            elif shape.profile[1][0] != shape.profile[2][0]:
+                info["endDiameter"] = shape.profile[2][0].si * 2
     elif isinstance(shape, Bolt):
         info.update(diameter=shape.diameter.si, grip=shape.grip.si)
         if shape.pitch is not None:
@@ -198,8 +208,12 @@ def _properties(index: Index, items: tuple[Item, ...]) -> Object:
                 length=shape.start.distance(shape.end),
             )
     part = index.components.get(first.mark)
+    if part and part.support is not None:
+        info["support"] = part.support
+    if part and isinstance(part.attachment, AtJoint):
+        info["anchor"] = part.attachment.joint
     if part and isinstance(part.attachment, Stay):
-        info.update(anchor=part.attachment.joint, stiffness=part.attachment.stiffness.si)
+        info["anchor"] = part.attachment.joint
         if part.attachment.terminals is not None:
             info["terminals"] = part.attachment.terminals.si
         if part.attachment.ends is not None:
@@ -209,7 +223,7 @@ def _properties(index: Index, items: tuple[Item, ...]) -> Object:
             ]
         core = part.attachment.core
         if core:
-            info["core"] = {"diameter": core.diameter.si, "inertia": core.inertia.y.si}
+            info["core"] = {"diameter": core.diameter.si}
             if isinstance(core, Pipe):
                 info["core"]["thickness"] = core.thickness.si
     wire = index.wires.get(first.mark)
@@ -230,8 +244,6 @@ def _joint(placed: Joint, nodes: dict[Key, int]) -> Object:
         if (end.member, station) not in nodes:
             continue
         member: Object = {"node": nodes[end.member, station], "at": end.at}
-        if end.legs is not None:
-            member["legs"] = end.legs
         if end.reinforcement and (end.reinforcement, station) in nodes:
             member["reinforcement"] = nodes[end.reinforcement, station]
         if end.welds:
@@ -264,9 +276,7 @@ def _joint(placed: Joint, nodes: dict[Key, int]) -> Object:
     return record
 
 
-def encode(
-    index: Index, keys: tuple[Key, ...], tolerance: float, colors: dict[str, int] | None
-) -> bytes:
+def encode(index: Index, keys: tuple[Key, ...], tolerance: float) -> bytes:
     asset = _Asset()
     mesher = Mesher(tolerance)
     # One right-handed rotation maps (across, along, up) to (across, up, -along).
@@ -292,8 +302,6 @@ def encode(
                 target = asset.node({"name": f"{item.mark}/{i + 1}"}, node)
             placement = mesher.place(part, index.wires.get(part.mark), i)
             style = finish(part)
-            if colors and part.mark in colors:
-                style = Finish("Axial utilization", colors[part.mark], 0.0, 0.6)
             asset.attach(target, placement, style)
 
     metadata: Object = {

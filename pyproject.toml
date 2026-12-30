@@ -27,7 +27,6 @@ dependencies = ["numpy>=2", "scipy>=1.15"]
 
 [project.optional-dependencies]
 drawing = ["resvg-py>=0.5"]
-reports = ["matplotlib>=3.9", "resvg-py>=0.5", "reportlab>=4.2"]
 render = ["mitsuba>=3.6", "pillow>=11"]
 dxf = ["ezdxf>=1.4"]
 step = ["cadquery-ocp-novtk>=8"]
@@ -38,7 +37,6 @@ Repository = "https://github.com/BirchfieldResearchGroup/openline"
 Issues = "https://github.com/BirchfieldResearchGroup/openline/issues"
 
 [dependency-groups]
-validation = ["pynitefea>=3.3"]
 docs = [  # what Read the Docs installs, including the examples' plotting tool
     "furo>=2025.12.19", "myst-parser>=5", "sphinx>=9,<10", "sphinx-copybutton>=0.5.2",
     "matplotlib>=3.9",
@@ -61,6 +59,7 @@ packages = ["src/openline"]
 dev-mode-dirs = ["src"]  # an editable install reaches openline_sphinx, the docs' own
 
 [tool.pytest]
+pythonpath = ["."]  # import the standalone example constructors in repository tests
 testpaths = ["tests"]
 addopts = ["--import-mode=importlib", "-ra"]
 strict = true

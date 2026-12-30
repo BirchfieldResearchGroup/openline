@@ -9,12 +9,6 @@ cited_by = [
     "openline.catalog.hardware.spacer",
     "openline.catalog.hardware.yoke",
 ]
-pending = [
-    "Verify proposed sections, bracing, rigid fixity, load paths, installed hardware and masses",
-    "Detail holes, fasteners, plates, welds, diaphragms and foundations for the site",
-    "Confirm shield, stringing, earth, weather and project design combinations",
-    "Independent insulation coordination and electrical verification",
-]
 
 # Run transcribe.py with the directory containing the original design files.
 [conditions.source]
@@ -24,17 +18,17 @@ members_sha256 = "8821ce936737dab1abb1df07924a8f24ff148b010218737379c3538de6ec3a
 spec = "pylon_765kV_spec.json"
 spec_sha256 = "3c213d1701372dad048032561b94f5d6f485df6115c47ce814c34096ce384ad8"
 
-[conditions.analysis]
-status = "Proposed design for analysis. The original generator sized members by proportion and provided no connection or load-case design."
+[conditions.drawing]
+status = "Synthetic reference installation with proportional framing and detailed hardware."
 source = "pylon765/README.md lines 46-48"
 framing = "J0001 through J0680 retain all original participants. Extend 48 clips and six waist plates. Connect all 76 free ends and six hanger diaphragms. Add eight elbows, four upper splices, two tips, eight peak feet and two shield supports."
 datums = "Move hanger datums to the upper pins and footing datums to the pier axes at grade. Retain the working points, angle heel cuts, leg directions and bolt groups."
-materials = "Proposed flexural angle steel Fy 350 MPa, Fu 450 MPa. Structural steel for gross fittings and guard wires. Concrete 2400 kg/m3."
-equipment = "Assume 8.5 kg per disc, 5 kg per phase clamp and 2 kg per damper weight. Project the first solid center onto each leg. Include the pier once and let adjacent spans carry wire."
-design = "design.json lists proposed changes to the transcribed drawing in millimetres. Angles give leg, thickness and piece marks. Reinforcement gives outside diameter and wall, then joint, member, station from working start and signed offset along the line."
-reinforcement = "Rigid joint loads. Split sleeves around angles or offset tubes welded to gussets. Length 200 mm, or 150 mm on cuts shorter than 410 mm. Require full development of the assumed transfer envelope into the steel. Detail welds and check fit."
-stays = "Four insulated links per phase, each 260 kg and 2 MN/m with no preload. The yoke hub is a common ideal pin. Solid envelopes exclude end fitting details. Verify push-pull capacity, stability, travel and insulation."
-basis = "examples/lines/patagotitan.py specifies proposed loads and resistance checks. The reported and profile masses below refer to the source drawing before the changes in design.json."
+materials = "Steel angles, fittings and guard wires. Concrete density 2400 kg/m3."
+equipment = "Masses are 8.5 kg per disc, 5 kg per phase clamp and 2 kg per damper weight. The equipment table also pairs guard arms and assigns each armour rod to its bundle wire."
+design = "design.json gives the dimensions applied to the transcribed drawing in millimetres. Angles give leg, thickness and piece marks. Reinforcement gives outside diameter and wall, then joint, member, station from working start and signed offset along the line."
+reinforcement = "Split sleeves around angles or offset tubes at gussets. Length 200 mm, or 150 mm on cuts shorter than 410 mm."
+stays = "Four insulated links per phase, each with a 210 mm outside diameter and 20 mm wall core, two end fittings and a mass of 465 kg."
+basis = "The reported and profile masses below refer to the source drawing before the changes in design.json."
 
 [conditions.geometry]
 axes = ["across", "along", "up"]
@@ -71,7 +65,7 @@ runs = [["LE007", "LE008", "FO015", "FO016"], ["LE001", "LE002", "FO003", "FO004
 steps_per_member = [11, 32, 22, 16]
 guard_legs = ["LE007", "LE003", "LE001", "LE005", "LE005", "LE007", "LE003", "LE001"]
 guards = "Each guard arm starts on the inner face of its matching mounting plate 50 mm above center, 100 mm inward and 2 mm outward from the leg working line at height 4.4 m. The guard wires run between arms and have no specified weight."
-transfer = "Apply the step or arm and plate weights at the member centroid at the station where the working line reaches the mounting elevation. These marks establish neither drilling nor bolt capacity."
+stations = "The step and guard arm mounting marks use the station where the member working line reaches the mounting elevation."
 
 # The default drawing geometry below is a manual transcription of the pinned
 # generator. The member table and design sheet give no independent dimensions

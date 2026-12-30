@@ -11,6 +11,8 @@ from openline.structures.sections import Rectangle
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import Length, Voltage, ft, ft_in, inch, kv, m
 
+from . import _poles
+
 _entries: dict[str, Pole[Any, Any]] = {}
 
 # The pole a davit pole is drawn on where its drawing leaves the pole to the line. USBR
@@ -30,6 +32,7 @@ def _single_circuit(name: str, drop: Length, apart: Length) -> Pole[Wood, PoleTo
     """The paired TS framing in RUS 1728F-810, p. 64, sheets TS-2 and TS-2X."""
     upper, lower = -drop, -drop - apart
     return Pole(
+        inventory=_poles.build,
         name=name,
         datum=PoleTop(()),
         voltages=(kv(34.5), kv(46), kv(69)),
@@ -77,6 +80,7 @@ def _double_circuit(name: str, apart: Length, arms: int) -> Pole[Wood, PoleTop]:
     levels = (-inch(9), -inch(9) - apart, -inch(9) - 2 * apart)
     reaches, lengths = (ft_in(3, 6), ft_in(4, 6), ft_in(3, 6)), (ft(8), ft(10), ft(8))
     return Pole(
+        inventory=_poles.build,
         name=name,
         datum=PoleTop(()),
         voltages=(kv(34.5), kv(46), kv(69)),
@@ -124,6 +128,7 @@ ANKYLOSAURUS = _entries["ANKYLOSAURUS"] = _double_circuit("Ankylosaurus", ft(7),
 
 # RUS 1728F-811, p. 64, TU-1, minimum dimensions at 69 kV.
 AGILISAURUS = _entries["AGILISAURUS"] = Pole(
+    inventory=_poles.build,
     name="Agilisaurus",
     reference_pole=_REFERENCE_POLE,
     supports=(_TOP_SHIELD,),
@@ -140,6 +145,7 @@ AGILISAURUS = _entries["AGILISAURUS"] = Pole(
 
 # RUS 1728F-811, p. 64, TU-1, minimum dimensions at 115 kV.
 DRYOSAURUS = _entries["DRYOSAURUS"] = Pole(
+    inventory=_poles.build,
     name="Dryosaurus",
     reference_pole=_REFERENCE_POLE,
     supports=(_TOP_SHIELD,),
@@ -156,6 +162,7 @@ DRYOSAURUS = _entries["DRYOSAURUS"] = Pole(
 
 # RUS 1728F-811, p. 64, TU-1, minimum dimensions at 138 kV.
 ORODROMEUS = _entries["ORODROMEUS"] = Pole(
+    inventory=_poles.build,
     name="Orodromeus",
     reference_pole=_REFERENCE_POLE,
     supports=(_TOP_SHIELD,),
@@ -172,6 +179,7 @@ ORODROMEUS = _entries["ORODROMEUS"] = Pole(
 
 # RUS 1728F-811, p. 64, TU-1, minimum dimensions at 161 kV.
 ZEPHYROSAURUS = _entries["ZEPHYROSAURUS"] = Pole(
+    inventory=_poles.build,
     name="Zephyrosaurus",
     reference_pole=_REFERENCE_POLE,
     supports=(_TOP_SHIELD,),
@@ -188,6 +196,7 @@ ZEPHYROSAURUS = _entries["ZEPHYROSAURUS"] = Pole(
 
 # RUS 1728F-811, p. 64, TU-1A, minimum dimensions at 69 kV.
 HYPSILOPHODON = _entries["HYPSILOPHODON"] = Pole(
+    inventory=_poles.build,
     name="Hypsilophodon",
     reference_pole=_REFERENCE_POLE,
     supports=(_TOP_SHIELD,),
@@ -204,6 +213,7 @@ HYPSILOPHODON = _entries["HYPSILOPHODON"] = Pole(
 
 # RUS 1728F-811, p. 64, TU-1A, minimum dimensions at 115 kV.
 PARKSOSAURUS = _entries["PARKSOSAURUS"] = Pole(
+    inventory=_poles.build,
     name="Parksosaurus",
     reference_pole=_REFERENCE_POLE,
     supports=(_TOP_SHIELD,),
@@ -220,6 +230,7 @@ PARKSOSAURUS = _entries["PARKSOSAURUS"] = Pole(
 
 # RUS 1728F-811, p. 64, TU-1A, minimum dimensions at 138 kV.
 THESCELOSAURUS = _entries["THESCELOSAURUS"] = Pole(
+    inventory=_poles.build,
     name="Thescelosaurus",
     reference_pole=_REFERENCE_POLE,
     supports=(_TOP_SHIELD,),
@@ -236,6 +247,7 @@ THESCELOSAURUS = _entries["THESCELOSAURUS"] = Pole(
 
 # RUS 1728F-811, p. 64, TU-1A, minimum dimensions at 161 kV.
 GASPARINISAURA = _entries["GASPARINISAURA"] = Pole(
+    inventory=_poles.build,
     name="Gasparinisaura",
     reference_pole=_REFERENCE_POLE,
     supports=(_TOP_SHIELD,),
@@ -252,6 +264,7 @@ GASPARINISAURA = _entries["GASPARINISAURA"] = Pole(
 
 # RUS 1728F-811, p. 64, TU-1AA, minimum dimensions at 69 kV.
 LESOTHOSAURUS = _entries["LESOTHOSAURUS"] = Pole(
+    inventory=_poles.build,
     name="Lesothosaurus",
     reference_pole=_REFERENCE_POLE,
     supports=(_TOP_SHIELD,),
@@ -268,6 +281,7 @@ LESOTHOSAURUS = _entries["LESOTHOSAURUS"] = Pole(
 
 # RUS 1728F-811, p. 64, TU-1AA, minimum dimensions at 115 kV.
 SCUTELLOSAURUS = _entries["SCUTELLOSAURUS"] = Pole(
+    inventory=_poles.build,
     name="Scutellosaurus",
     reference_pole=_REFERENCE_POLE,
     supports=(_TOP_SHIELD,),
@@ -284,6 +298,7 @@ SCUTELLOSAURUS = _entries["SCUTELLOSAURUS"] = Pole(
 
 # RUS 1728F-811, p. 64, TU-1AA, minimum dimensions at 138 kV.
 HETERODONTOSAURUS = _entries["HETERODONTOSAURUS"] = Pole(
+    inventory=_poles.build,
     name="Heterodontosaurus",
     reference_pole=_REFERENCE_POLE,
     supports=(_TOP_SHIELD,),
@@ -300,6 +315,7 @@ HETERODONTOSAURUS = _entries["HETERODONTOSAURUS"] = Pole(
 
 # RUS 1728F-811, p. 64, TU-1AA, minimum dimensions at 161 kV.
 FRUITADENS = _entries["FRUITADENS"] = Pole(
+    inventory=_poles.build,
     name="Fruitadens",
     reference_pole=_REFERENCE_POLE,
     supports=(_TOP_SHIELD,),
@@ -317,6 +333,7 @@ FRUITADENS = _entries["FRUITADENS"] = Pole(
 
 # RUS 1728F-811, p. 52, TS-115.
 CAMPTOSAURUS = _entries["CAMPTOSAURUS"] = Pole(
+    inventory=_poles.build,
     name="Camptosaurus",
     datum=PoleTop(()),
     voltages=(kv(115),),
@@ -383,6 +400,7 @@ CAMPTOSAURUS = _entries["CAMPTOSAURUS"] = Pole(
 
 # RUS 1728F-811, p. 53, TS-115A.
 IGUANODON = _entries["IGUANODON"] = Pole(
+    inventory=_poles.build,
     name="Iguanodon",
     datum=PoleTop(()),
     voltages=(kv(115),),
@@ -416,6 +434,7 @@ IGUANODON = _entries["IGUANODON"] = Pole(
 
 # RUS 1728F-811, p. 55, TS-138.
 TENONTOSAURUS = _entries["TENONTOSAURUS"] = Pole(
+    inventory=_poles.build,
     name="Tenontosaurus",
     datum=PoleTop(()),
     voltages=(kv(115), kv(138)),
@@ -482,6 +501,7 @@ TENONTOSAURUS = _entries["TENONTOSAURUS"] = Pole(
 
 # RUS 1728F-811, p. 56, TS-138A.
 MANTELLISAURUS = _entries["MANTELLISAURUS"] = Pole(
+    inventory=_poles.build,
     name="Mantellisaurus",
     datum=PoleTop(()),
     voltages=(kv(115), kv(138)),
@@ -515,6 +535,7 @@ MANTELLISAURUS = _entries["MANTELLISAURUS"] = Pole(
 
 # RUS 1728F-811, p. 58, TSZ-115.
 DYSALOTOSAURUS = _entries["DYSALOTOSAURUS"] = Pole(
+    inventory=_poles.build,
     name="Dysalotosaurus",
     datum=PoleTop(()),
     voltages=(kv(115),),
@@ -567,6 +588,7 @@ DYSALOTOSAURUS = _entries["DYSALOTOSAURUS"] = Pole(
 
 # RUS 1728F-811, p. 59, TSZ-115A.
 LEAELLYNASAURA = _entries["LEAELLYNASAURA"] = Pole(
+    inventory=_poles.build,
     name="Leaellynasaura",
     datum=PoleTop(()),
     voltages=(kv(115),),
@@ -615,6 +637,7 @@ LEAELLYNASAURA = _entries["LEAELLYNASAURA"] = Pole(
 
 # RUS 1728F-811, p. 61, TSZ-138.
 RHABDODON = _entries["RHABDODON"] = Pole(
+    inventory=_poles.build,
     name="Rhabdodon",
     datum=PoleTop(()),
     voltages=(kv(115), kv(138)),
@@ -667,6 +690,7 @@ RHABDODON = _entries["RHABDODON"] = Pole(
 
 # RUS 1728F-811, p. 62, TSZ-138A.
 ZALMOXES = _entries["ZALMOXES"] = Pole(
+    inventory=_poles.build,
     name="Zalmoxes",
     datum=PoleTop(()),
     voltages=(kv(115), kv(138)),
@@ -720,6 +744,7 @@ def _line_post(
     ``reach`` from the pole's axis."""
     top = -ft_in(9, 6)
     return Pole(
+        inventory=_poles.build,
         name=name,
         datum=PoleTop(()),
         voltages=voltages,
@@ -742,6 +767,7 @@ PANPHAGIA = _entries["PANPHAGIA"] = _line_post("Panphagia", (kv(115), kv(138)), 
 
 # Copel compact urban poles, Souza (2020), table 1 and figure 20.
 SATURNALIA = _entries["SATURNALIA"] = Pole(
+    inventory=_poles.build,
     name="Saturnalia",
     datum=LowestPhase(()),
     voltages=(kv(69),),
@@ -758,6 +784,7 @@ SATURNALIA = _entries["SATURNALIA"] = Pole(
 )
 
 BURIOLESTES = _entries["BURIOLESTES"] = Pole(
+    inventory=_poles.build,
     name="Buriolestes",
     datum=LowestPhase(()),
     voltages=(kv(138),),

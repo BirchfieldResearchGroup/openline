@@ -22,7 +22,7 @@ from openline.structures.panels import (
 from openline.structures.supports import Hold, Support, Wire
 from openline.units import degrees, ft_in, kv, m, mm
 
-from . import _patagotitan
+from . import _lattice, _patagotitan
 
 _entries: dict[str, Tower[Any]] = {}
 
@@ -164,6 +164,7 @@ def _apatosaurus() -> Tower[LowestCrossarm]:
     right_lower_chord = Chord((j035, j036, j037, j038, j039, j040, j041, j044, j042))
     right_upper_chord = Chord((j026, j024, j022, j018, j013))
     return Tower(
+        inventory=_lattice.build,
         name="Apatosaurus",
         datum=LowestCrossarm((m(19), m(25), m(29))),
         voltages=(kv(110),),
@@ -501,6 +502,7 @@ def _diplodocus() -> Tower[LowestCrossarm]:
     j095 = Point(m(-2.62), m(0), m(-18))
     j096 = Point(m(2.61), m(0), m(-18))
     return Tower(
+        inventory=_lattice.build,
         name="Diplodocus",
         datum=LowestCrossarm((m(18),)),
         voltages=(kv(110),),
@@ -790,6 +792,7 @@ def _saltasaurus() -> Tower[Ground]:
     j101 = Point(mm(-12291 / 2), mm(0), mm(0))
     j102 = Point(mm(12291 / 2), mm(0), mm(0))
     return Tower(
+        inventory=_lattice.build,
         name="Saltasaurus",
         datum=Ground((m(0),)),
         voltages=(kv(400),),
@@ -1132,6 +1135,7 @@ def _camarasaurus() -> Tower[Ground]:
     j113 = Point(mm(-14265 / 2), mm(0), mm(0))
     j114 = Point(mm(14265 / 2), mm(0), mm(0))
     return Tower(
+        inventory=_lattice.build,
         name="Camarasaurus",
         datum=Ground((m(0),)),
         voltages=(kv(400),),
@@ -1378,6 +1382,7 @@ CAMARASAURUS = _entries["CAMARASAURUS"] = _camarasaurus()
 
 
 AMARGASAURUS = _entries["AMARGASAURUS"] = Tower(
+    inventory=_lattice.build,
     name="Amargasaurus",
     datum=Ground((m(0),)),
     voltages=(kv(400),),
@@ -1600,6 +1605,7 @@ AMARGASAURUS = _entries["AMARGASAURUS"] = Tower(
 )
 
 RAPETOSAURUS = _entries["RAPETOSAURUS"] = Tower(
+    inventory=_lattice.build,
     name="Rapetosaurus",
     datum=Ground((m(0),)),
     voltages=(kv(400),),
@@ -1821,6 +1827,7 @@ RAPETOSAURUS = _entries["RAPETOSAURUS"] = Tower(
 )
 
 ALAMOSAURUS = _entries["ALAMOSAURUS"] = Tower(
+    inventory=_lattice.build,
     name="Alamosaurus",
     datum=Ground((m(0),)),
     voltages=(kv(400),),
@@ -2150,6 +2157,7 @@ def _brachiosaurus() -> Tower[LowestCrossarm]:
     j114 = Point(m(-5.29), m(0), m(-26))
     j115 = Point(m(5.29), m(0), m(-26))
     return Tower(
+        inventory=_lattice.build,
         name="Brachiosaurus",
         datum=LowestCrossarm((m(26), m(29), m(32), m(35), m(38), m(41), m(44), m(47), m(50))),
         voltages=(kv(380),),
@@ -2574,6 +2582,7 @@ def _giraffatitan() -> Tower[LowestCrossarm]:
     j114 = Point(m(-5.29), m(0), m(-35))
     j115 = Point(m(5.29), m(0), m(-35))
     return Tower(
+        inventory=_lattice.build,
         name="Giraffatitan",
         datum=LowestCrossarm((m(35), m(38), m(41), m(44))),
         voltages=(kv(380),),
@@ -3012,6 +3021,7 @@ def _europasaurus() -> Tower[LowestCrossarm]:
     j128 = Point(m(-7.14), m(0), m(-24))
     j129 = Point(m(7.14), m(0), m(-24))
     return Tower(
+        inventory=_lattice.build,
         name="Europasaurus",
         datum=LowestCrossarm((m(24), m(30), m(33), m(36), m(39), m(45))),
         voltages=(kv(380),),
@@ -3430,6 +3440,7 @@ def _sauroposeidon() -> Tower[LowestCrossarm]:
     j128 = Point(m(-6.43), m(0), m(-21))
     j129 = Point(m(6.43), m(0), m(-21))
     return Tower(
+        inventory=_lattice.build,
         name="Sauroposeidon",
         datum=LowestCrossarm((m(21), m(30), m(36), m(39))),
         voltages=(kv(380),),
@@ -3842,6 +3853,7 @@ def _dreadnoughtus() -> Tower[LowestCrossarm]:
     j128 = Point(m(-5.71), m(0), m(-27))
     j129 = Point(m(5.71), m(0), m(-27))
     return Tower(
+        inventory=_lattice.build,
         name="Dreadnoughtus",
         datum=LowestCrossarm((m(27), m(30), m(36), m(42), m(48))),
         voltages=(kv(380),),
@@ -4252,6 +4264,7 @@ def _argentinosaurus() -> Tower[LowestCrossarm]:
     j128 = Point(m(-6.78), m(0), m(-27))
     j129 = Point(m(6.78), m(0), m(-27))
     return Tower(
+        inventory=_lattice.build,
         name="Argentinosaurus",
         datum=LowestCrossarm((m(27),)),
         voltages=(kv(380),),
@@ -4663,6 +4676,7 @@ def _brachytrachelopan() -> Tower[LowestCrossarm]:
     j127 = Point(m(-4.18), m(0), m(-32))
     j128 = Point(m(4.18), m(0), m(-32))
     return Tower(
+        inventory=_lattice.build,
         name="Brachytrachelopan",
         datum=LowestCrossarm((m(32), m(35), m(38), m(41), m(50))),
         voltages=(kv(380),),
@@ -5137,6 +5151,7 @@ def _mamenchisaurus() -> Tower[LowestCrossarm]:
     j127 = Point(m(-4.18), m(0), m(-38))
     j128 = Point(m(4.18), m(0), m(-38))
     return Tower(
+        inventory=_lattice.build,
         name="Mamenchisaurus",
         datum=LowestCrossarm((m(38),)),
         voltages=(kv(380),),
@@ -5627,6 +5642,7 @@ def _omeisaurus() -> Tower[LowestCrossarm]:
     j141 = Point(m(-4.34), m(0), m(-30))
     j142 = Point(m(4.35), m(0), m(-30))
     return Tower(
+        inventory=_lattice.build,
         name="Omeisaurus",
         datum=LowestCrossarm((m(30),)),
         voltages=(kv(380),),
@@ -6096,6 +6112,7 @@ def _jobaria() -> Tower[LowestCrossarm]:
     j132 = Point(m(-3.7), m(0), m(-48))
     j133 = Point(m(3.7), m(0), m(-48))
     return Tower(
+        inventory=_lattice.build,
         name="Jobaria",
         datum=LowestCrossarm((m(48),)),
         voltages=(kv(380),),
@@ -6550,6 +6567,7 @@ def _nigersaurus() -> Tower[LowestCrossarm]:
     j133 = Point(m(-3.49), m(0), m(-30))
     j134 = Point(m(3.49), m(0), m(-30))
     return Tower(
+        inventory=_lattice.build,
         name="Nigersaurus",
         datum=LowestCrossarm((m(30),)),
         voltages=(kv(380),),
@@ -7022,6 +7040,7 @@ def _therizinosaurus() -> Tower[LowestCrossarm]:
     j143 = Point(m(-4.11), m(0), m(-26))
     j144 = Point(m(4.11), m(0), m(-26))
     return Tower(
+        inventory=_lattice.build,
         name="Therizinosaurus",
         datum=LowestCrossarm((m(26), m(29), m(32), m(35), m(38), m(41))),
         voltages=(kv(110), kv(380)),
@@ -7550,6 +7569,7 @@ def _deinocheirus() -> Tower[LowestCrossarm]:
     j143 = Point(m(-4.1), m(0), m(-32))
     j144 = Point(m(4.11), m(0), m(-32))
     return Tower(
+        inventory=_lattice.build,
         name="Deinocheirus",
         datum=LowestCrossarm((m(32),)),
         voltages=(kv(110), kv(380)),
@@ -8083,6 +8103,7 @@ def _gallimimus() -> Tower[LowestCrossarm]:
     j150 = Point(m(-5.63), m(0), m(-27))
     j151 = Point(m(5.63), m(0), m(-27))
     return Tower(
+        inventory=_lattice.build,
         name="Gallimimus",
         datum=LowestCrossarm((m(27), m(33))),
         voltages=(kv(110), kv(380)),
@@ -8566,6 +8587,7 @@ def _ornithomimus() -> Tower[LowestCrossarm]:
     j150 = Point(m(-5.04), m(0), m(-27))
     j151 = Point(m(5.05), m(0), m(-27))
     return Tower(
+        inventory=_lattice.build,
         name="Ornithomimus",
         datum=LowestCrossarm((m(27), m(33))),
         voltages=(kv(110), kv(380)),
@@ -9049,6 +9071,7 @@ def _struthiomimus() -> Tower[LowestCrossarm]:
     j150 = Point(m(-4.68), m(0), m(-27))
     j151 = Point(m(4.69), m(0), m(-27))
     return Tower(
+        inventory=_lattice.build,
         name="Struthiomimus",
         datum=LowestCrossarm((m(27), m(33))),
         voltages=(kv(110), kv(380)),
@@ -9532,6 +9555,7 @@ def _anserimimus() -> Tower[LowestCrossarm]:
     j150 = Point(m(-5.19), m(0), m(-21))
     j151 = Point(m(5.19), m(0), m(-21))
     return Tower(
+        inventory=_lattice.build,
         name="Anserimimus",
         datum=LowestCrossarm((m(21), m(27), m(30))),
         voltages=(kv(110), kv(380)),
@@ -9862,6 +9886,7 @@ ANSERIMIMUS = _entries["ANSERIMIMUS"] = _anserimimus()
 
 # EirGrid, p. 1: MT-008-002 and MT-008-003 are drawn to MT-008-001's outline.
 UTAHRAPTOR = _entries["UTAHRAPTOR"] = Tower(
+    inventory=_lattice.build,
     name="Utahraptor",
     datum=Ground((m(0),)),
     voltages=(kv(400),),
@@ -10108,6 +10133,7 @@ UTAHRAPTOR = _entries["UTAHRAPTOR"] = Tower(
 )
 
 DEINONYCHUS = _entries["DEINONYCHUS"] = Tower(
+    inventory=_lattice.build,
     name="Deinonychus",
     datum=Ground((m(0),)),
     voltages=(kv(400),),
@@ -10328,6 +10354,7 @@ DEINONYCHUS = _entries["DEINONYCHUS"] = Tower(
 
 
 TYRANNOSAURUS = _entries["TYRANNOSAURUS"] = Tower(
+    inventory=_lattice.build,
     name="Tyrannosaurus",
     datum=LowestCrossarm(()),
     voltages=(kv(765),),

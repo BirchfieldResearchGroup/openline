@@ -4,6 +4,7 @@ import json
 import math
 import struct
 from collections import Counter
+from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -17,10 +18,11 @@ from openline.catalog.structures.frame import TRICERATOPS
 from openline.catalog.structures.pole import BURIOLESTES
 from openline.catalog.structures.tower import PATAGOTITAN
 from openline.drawing._scene._primitives import prism, revolve, sides, sweep
-from openline.geometry._span import wire_path
+from openline.geometry.span import wire_path
 from openline.records import Missing
 from openline.structures import Structure
-from openline.structures.schedule import Bolt, Owner, Tube
+from openline.structures.components import Owner
+from openline.structures.solids import Bolt, Tube
 
 type Json = dict[str, Any]
 
@@ -100,16 +102,12 @@ def test_analytic_wires_preserve_knots_and_meet_chord_budget(
             assert abs(error) <= 0.00025
 
 
-def test_all_spatial_catalog_entries_export() -> None:
-    for structure in catalog.of(Structure):
-        model = geometry.assemble(structure)
-        expected = {i.mark for i in model.items if i.face is None}
-        if not expected:
-            with pytest.raises(Missing, match="spatial"):
-                drawing.scene(model)
-        else:
-            data = unpack(drawing.scene(model).glb())
-            assert {p["mark"] for p in occurrences(data).values()} == expected
+@pytest.mark.parametrize("structure", catalog.of(Structure), ids=lambda s: s.name)
+def test_all_spatial_catalog_entries_export(structure: Structure[Any]) -> None:
+    model = geometry.assemble(structure)
+    expected = {i.mark for i in model.items}
+    data = unpack(drawing.scene(model).glb())
+    assert {p["mark"] for p in occurrences(data).values()} == expected
 
 
 def test_all_fasteners_and_connections_retain_identity(tower_scene: drawing.Scene) -> None:
@@ -125,7 +123,7 @@ def test_all_fasteners_and_connections_retain_identity(tower_scene: drawing.Scen
     bolts = {k for k, p in parts.items() if p["name"] == "bolt"}
     assert len(bolts) == 2912
     assert len({nodes[n]["mesh"] for k in bolts for n in nodes[k]["children"]}) <= 20
-    assert {parts[k]["material"] for k in bolts} == {"FrameSteel"}
+    assert {parts[k]["material"] for k in bolts} == {"StructuralSteel"}
     assert {round(parts[k]["pitch"] * 1000, 2) for k in bolts} == {
         round(s.pitch.si * 1000, 2)
         for c in PATAGOTITAN.components.values()
@@ -145,7 +143,6 @@ def test_all_fasteners_and_connections_retain_identity(tower_scene: drawing.Scen
     assert all(x["core"]["diameter"] == pytest.approx(0.210) for x in stays)
     assert all(x["core"]["thickness"] == pytest.approx(0.020) for x in stays)
     assert sum(len(i.get("welds", ())) for j in joints for i in j["members"]) == 6208
-    assert all(v["stiffness"] == 2e6 for v in stays)
     assert {v["anchor"] for v in stays} <= {j["mark"] for j in joints}
     assert {j["mark"] for j in joints} == {j.mark for j in PATAGOTITAN.connections}
     assert not any(j.get("partial") for j in joints)
@@ -153,8 +150,6 @@ def test_all_fasteners_and_connections_retain_identity(tower_scene: drawing.Scen
     for joint in joints:
         for end in joint["members"]:
             assert parts[end["node"]]["mark"] in PATAGOTITAN.pieces
-            if end["at"] != "through":
-                assert end["legs"] == 2
         for plate in joint["parts"]:
             assert parts[plate]["mark"] in PATAGOTITAN.components
 
@@ -229,7 +224,7 @@ def test_save_rejects_unsupported_formats(
 
 def test_incomplete_or_invalid_scene() -> None:
     with pytest.raises(Missing, match="spatial"):
-        drawing.scene(BURIOLESTES)
+        drawing.scene(replace(BURIOLESTES, inventory=None))
     with pytest.raises(ValueError, match="already"):
         drawing.scene(geometry.assemble(TRICERATOPS), temperature=u.celsius(25))
     for value in (0.0, -1.0, math.inf, math.nan):
